@@ -25,9 +25,10 @@ export function Settings({tenant}: {tenant: string | null}) {
   const [s, setS] = useState<EnrichSettings | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [suffixes, setSuffixes] = useState('');
+  const [networks, setNetworks] = useState('');
   const [msg, setMsg] = useState<{ok: boolean; text: string} | null>(null);
   const [status, setStatus] = useState<EnrichStatus | null>(null);
-  const load = (x: EnrichSettings) => { setS(x); setSuffixes(x.internal_suffixes.join('\n')); setKeys({}); };
+  const load = (x: EnrichSettings) => { setS(x); setSuffixes(x.internal_suffixes.join('\n')); setNetworks(x.customer_networks.join('\n')); setKeys({}); };
   useEffect(() => { api.enrichSettings().then(load).catch(e => setMsg({ok: false, text: String(e.message ?? e)})); }, []);
   useEffect(() => {
     const tick = () => api.enrichStatus().then(setStatus).catch(() => undefined);
@@ -79,7 +80,9 @@ export function Settings({tenant}: {tenant: string | null}) {
           <Heading level={4} accessibilityLevel={2}>Privacy and automation</Heading>
           <TextArea label="Internal domain suffixes (never sent)" description="One per line, e.g. the customer's AD or intranet domains. Private IPs are never sent."
             value={suffixes} onChange={setSuffixes} rows={5} />
-          <HStack><Button label="Save suffixes" onClick={() => save({internal_suffixes: suffixes.split('\n')}, 'Suffixes saved')} /></HStack>
+          <TextArea label="Customer IP ranges (never sent, anonymised in exports)" description="The customer's own public ranges in CIDR form, one per line: egress NAT addresses, published servers. Private ranges are always internal."
+            value={networks} onChange={setNetworks} rows={4} />
+          <HStack><Button label="Save privacy settings" onClick={() => save({internal_suffixes: suffixes.split('\n'), customer_networks: networks.split('\n')}, 'Privacy settings saved')} /></HStack>
           <Switch label="Enrich P1/P2 IOCs automatically after each import" value={s.auto_enrich}
             onChange={v => save({auto_enrich: v}, v ? 'Automatic enrichment on' : 'Automatic enrichment off')} />
         </VStack>

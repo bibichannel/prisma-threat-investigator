@@ -72,6 +72,14 @@ What is sent: only public IPs, external domains, URLs and file hashes. Private/C
 names and domains under the internal suffixes set in Settings (add the customer's AD/intranet domains there)
 are never sent, and neither are user names.
 
+## Sharing outside the team
+
+The report editor offers anonymised PDF and Excel files and an anonymised raw-log CSV for the month. User
+names (with their AD domain prefix), private addresses, the customer's own public ranges (Settings → Customer
+IP ranges), internal host names, firewall rule names and the tenant name become stable aliases such as
+`user-3fa2c1`, `internal-91b0e4`, `rule-5d2a77`; the same value gets the same alias in every export from this
+installation. Public indicators stay. Packet captures are left out of the CSV.
+
 ## Data protection
 
 - `.gitignore` blocks CSV/XLSX/DuckDB files and the `data/`, `exports/`, `reports/` folders.

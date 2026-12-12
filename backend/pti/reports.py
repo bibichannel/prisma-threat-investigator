@@ -338,6 +338,7 @@ def to_pdf(c: dict) -> bytes:
     return out.getvalue()
 
 
-def filename(report: dict, ext: str) -> str:
-    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", f"threat-report-{report['tenant']}-{report['date_from'][:7]}")
-    return f"{safe}.{ext}"
+def filename(report: dict, ext: str, anonymised: bool = False) -> str:
+    who = "customer" if anonymised else report["tenant"]
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", f"threat-report-{who}-{report['date_from'][:7]}")
+    return f"{safe}{'-anonymised' if anonymised else ''}.{ext}"

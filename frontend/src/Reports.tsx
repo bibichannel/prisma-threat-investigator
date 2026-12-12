@@ -76,7 +76,7 @@ function Editor({report, onClose}: {report: Report; onClose: () => void}) {
     setR(saved); setDirty(false); setMsg({ok: true, text: 'Draft saved'});
     return saved;
   };
-  const download = (kind: 'pdf' | 'xlsx') => save().then(s => { window.location.href = api.reportUrl(s.id, kind); })
+  const download = (kind: 'pdf' | 'xlsx', anon = false) => save().then(s => { window.location.href = api.reportUrl(s.id, kind, anon); })
     .catch(e => setMsg({ok: false, text: String(e.message ?? e)}));
 
   return (
@@ -89,6 +89,15 @@ function Editor({report, onClose}: {report: Report; onClose: () => void}) {
           <Button variant="primary" label="Download PDF" onClick={() => download('pdf')} />
         </HStack>} />
       {msg && <Banner status={msg.ok ? 'success' : 'error'} title={msg.text} />}
+      <Card>
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <Text weight="semibold">Sharing outside the team?</Text>
+          <Button size="sm" label="Anonymised PDF" onClick={() => download('pdf', true)} />
+          <Button size="sm" label="Anonymised Excel" onClick={() => download('xlsx', true)} />
+          <Button size="sm" variant="ghost" label="Anonymised raw logs (CSV)" onClick={() => { window.location.href = api.logsExportUrl(r.tenant, r.date_from, r.date_to); }} />
+          <Text type="supporting" color="secondary">User names, internal and customer IPs, internal host names, rule and tenant names become stable aliases; public indicators stay.</Text>
+        </HStack>
+      </Card>
       <Card>
         <VStack gap={3}>
           <TextInput label="Title" value={r.title} onChange={v => edit({title: v})} />

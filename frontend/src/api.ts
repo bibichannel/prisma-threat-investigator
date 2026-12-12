@@ -24,7 +24,7 @@ export type SourceResult = {source: string; label: string; verdict: Verdict | nu
 export type Enrichment = {verdict: Verdict; flagged_by: string[]; checked_at: string | null; sources: SourceResult[]};
 export type Ioc = {type: IocType; value: string; shareable?: boolean; enrichment?: Enrichment | null};
 export type EnrichSource = {name: string; label: string; types: string[]; key: string | null; key_required: boolean; signup: string; usable: boolean};
-export type EnrichSettings = {sources: EnrichSource[]; keys: Record<string, boolean>; internal_suffixes: string[]; auto_enrich: boolean};
+export type EnrichSettings = {sources: EnrichSource[]; keys: Record<string, boolean>; internal_suffixes: string[]; customer_networks: string[]; auto_enrich: boolean};
 export type EnrichStatus = {running: boolean; tenant: string | null; done: number; total: number; errors: Record<string, string>; finished_at: string | null};
 export type Packet = {
   time: string; session_id: string | null; error?: string; captured_at?: string | null;
@@ -111,7 +111,7 @@ export const api = {
     get<SearchResult>('search', p),
   enrichCase: (id: string, force = false) => post<CaseDetail>(`cases/${encodeURIComponent(id)}/enrich?force=${force}`, {}),
   enrichSettings: () => get<EnrichSettings>('settings/enrichment'),
-  saveEnrichSettings: (body: {keys?: Record<string, string>; internal_suffixes?: string[]; auto_enrich?: boolean}) =>
+  saveEnrichSettings: (body: {keys?: Record<string, string>; internal_suffixes?: string[]; customer_networks?: string[]; auto_enrich?: boolean}) =>
     send<EnrichSettings>('PUT', 'settings/enrichment', body),
   enrichRun: (tenant: string) => post<EnrichStatus>('enrich/run', {tenant}),
   enrichStatus: () => get<EnrichStatus>('enrich/status'),
@@ -121,7 +121,9 @@ export const api = {
   reports: (tenant: string) => get<Report[]>('reports', {tenant}),
   newReport: (tenant: string, month: string) => post<Report>('reports', {tenant, month}),
   saveReport: (id: number, changes: Partial<Report>) => send<Report>('PUT', `reports/${id}`, changes),
-  reportUrl: (id: number, kind: 'pdf' | 'xlsx') => `/api/reports/${id}/${kind}`,
+  reportUrl: (id: number, kind: 'pdf' | 'xlsx', anonymize = false) => `/api/reports/${id}/${kind}${anonymize ? '?anonymize=true' : ''}`,
+  logsExportUrl: (tenant: string, date_from: string, date_to: string) =>
+    `/api/export/logs.csv?${new URLSearchParams({tenant, date_from, date_to, anonymize: 'true'})}`,
   pcapUrl: (id: string) => `/api/cases/${encodeURIComponent(id)}/packets.pcap`,
   async upload(tenant: string, file: File): Promise<ImportResult> {
     const body = new FormData();

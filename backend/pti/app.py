@@ -1,6 +1,8 @@
 """HTTP API. Listens on localhost only; serves the built frontend when present."""
 from __future__ import annotations
 
+import csv
+import io
 import shutil
 import tempfile
 import threading
@@ -17,6 +19,9 @@ from pydantic import BaseModel
 
 STATIC = Path(__file__).parent / "static"
 
+from .columns import SLS_COLUMNS, db_name
+from .period import Period
+from . import anonymize as anonymizer
 from . import cases, db, enrich, gaps, ingest, packets, reports, retention, search, stats, tenants, verdicts
 
 
@@ -32,6 +37,7 @@ class BulkStatusChange(StatusChange):
 class EnrichmentSettings(BaseModel):
     keys: dict[str, str] | None = None
     internal_suffixes: list[str] | None = None
+    customer_networks: list[str] | None = None
     auto_enrich: bool | None = None
 
 
@@ -150,7 +156,8 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
     def put_enrichment_settings(body: EnrichmentSettings):
         c = con.cursor()
         try:
-            enrich.update_settings(c, keys=body.keys, suffixes=body.internal_suffixes, auto=body.auto_enrich)
+            enrich.update_settings(c, keys=body.keys, suffixes=body.internal_suffixes, auto=body.auto_enrich,
+                                   networks=body.customer_networks)
         except enrich.InvalidSetting as e:
             raise HTTPException(status_code=422, detail=str(e))
         return enrich.settings(c)
@@ -227,20 +234,43 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
         _report(c, rid)
         return reports.update(c, rid, body.model_dump(exclude_none=True))
 
-    @app.get("/api/reports/{rid}/pdf")
-    def report_pdf(rid: int):
+    def _report_file(rid: int, kind: str, anon: bool) -> Response:
         c = con.cursor()
         r = _report(c, rid)
-        return Response(reports.to_pdf(reports.content(c, r)), media_type="application/pdf",
-                        headers={"Content-Disposition": f'attachment; filename="{reports.filename(r, "pdf")}"'})
+        body = reports.content(c, r)
+        if anon:
+            body = anonymizer.report_content(c, body)
+        data, media = ((reports.to_pdf(body), "application/pdf") if kind == "pdf" else
+                       (reports.to_xlsx(body), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+        name = reports.filename(r, kind, anonymised=anon)
+        return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.get("/api/reports/{rid}/pdf")
+    def report_pdf(rid: int, anonymize: bool = False):
+        return _report_file(rid, "pdf", anonymize)
 
     @app.get("/api/reports/{rid}/xlsx")
-    def report_xlsx(rid: int):
+    def report_xlsx(rid: int, anonymize: bool = False):
+        return _report_file(rid, "xlsx", anonymize)
+
+    @app.get("/api/export/logs.csv")
+    def export_logs(tenant: str, date_from: str | None = None, date_to: str | None = None, anonymize: bool = True):
+        """Raw logs of a period in the SLS column layout; anonymised unless asked otherwise."""
         c = con.cursor()
-        r = _report(c, rid)
-        return Response(reports.to_xlsx(reports.content(c, r)),
-                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        headers={"Content-Disposition": f'attachment; filename="{reports.filename(r, "xlsx")}"'})
+        period = Period(tenant, date_from, date_to)
+        cols = [db_name(col) for col in SLS_COLUMNS]
+        rows = c.execute(f"SELECT {', '.join(cols)} FROM logs {period.where} ORDER BY ts", period.params).fetchall()
+        p = anonymizer.Pseudonymizer(c, tenant) if anonymize else None
+        out = io.StringIO()
+        w = csv.DictWriter(out, fieldnames=SLS_COLUMNS)
+        w.writeheader()
+        for row in rows:
+            d = dict(zip(SLS_COLUMNS, row))
+            w.writerow(anonymizer.log_row(p, d) if p else d)
+        suffix = "-anonymised" if anonymize else ""
+        name = f"threat-logs-{'customer' if anonymize else tenant}-{date_from or 'all'}{suffix}.csv"
+        return Response(out.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.get("/api/tenants/saved")
     def get_saved_tenants():
