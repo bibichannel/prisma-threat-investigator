@@ -100,6 +100,58 @@ def classify(*, category, top_severity, actions, inbound, malware, count, days):
     return tier, score, "; ".join(reasons)
 
 
+ALLOWED_ACTIONS = ("alert", "allow")
+_RANK = {"P1": 0, "P2": 1, "P3": 2}
+_FLOOR = {"P1": 75, "P2": 45}
+
+
+def linked_indicators(con, tenant: str) -> dict[tuple, tuple[bool, str, str]]:
+    """Cases whose indicator was blocked in one case but allowed in another.
+
+    Indicators: the attacking IP of inbound traffic, queried domains, URL domains and file
+    hashes (proxy/VPN and noise categories excluded). Returns
+    {(entity, category, threat): (allowed_here, indicator, other entity)}.
+    """
+    skip = [*NOISE_CATEGORIES, "dns-proxy"]
+    rows = con.execute(f"""
+        WITH g AS ({GROUPED_LOGS} WHERE tenant = ?),
+        ind AS (
+            SELECT entity, category, threat, action, source_address AS ioc FROM g WHERE inbound
+            UNION ALL SELECT entity, category, threat, action, file_name FROM g WHERE category LIKE 'dns%'
+            UNION ALL SELECT entity, category, threat, action, url_domain FROM g
+            UNION ALL SELECT entity, category, threat, action, file_hash FROM g
+        ),
+        per_case AS (
+            SELECT ioc, entity, category, threat,
+                   bool_or(coalesce(action, '') IN ({', '.join('?' * len(ALLOWED_ACTIONS))})) AS allowed
+            FROM ind
+            WHERE coalesce(ioc, '') <> '' AND category NOT IN ({', '.join('?' * len(skip))})
+            GROUP BY ALL
+        )
+        SELECT p.ioc, p.entity, p.category, p.threat, p.allowed, o.entity
+        FROM per_case p JOIN per_case o
+          ON o.ioc = p.ioc AND o.allowed <> p.allowed
+         AND (o.entity, o.category, o.threat) <> (p.entity, p.category, p.threat)
+        ORDER BY p.ioc, o.entity
+    """, [tenant, *ALLOWED_ACTIONS, *skip]).fetchall()
+    links: dict[tuple, tuple[bool, str, str]] = {}
+    for ioc, entity, category, threat, allowed, other in rows:
+        links.setdefault((entity, category, threat), (allowed, ioc, other))
+    return links
+
+
+def escalate(tier: str, score: int, reason: str, link: tuple[bool, str, str] | None) -> tuple[str, int, str]:
+    """Raise a case that shares an indicator with a case of the opposite outcome."""
+    if not link:
+        return tier, score, reason
+    allowed_here, ioc, other = link
+    target, why = (("P1", f"{ioc} was blocked for {other} but allowed here") if allowed_here
+                   else ("P2", f"{ioc} was allowed for {other}"))
+    if _RANK[target] < _RANK[tier]:
+        tier, score = target, max(score, _FLOOR[target])
+    return tier, score, f"{why}; {reason}"
+
+
 def rebuild(con: duckdb.DuckDBPyConnection, tenant: str) -> None:
     """Recompute every case of a tenant from its logs, keeping existing case ids."""
     rows = con.execute(f"""
@@ -111,11 +163,13 @@ def rebuild(con: duckdb.DuckDBPyConnection, tenant: str) -> None:
                bool_or(subtype = ?)
         FROM g GROUP BY ALL
     """, [tenant, MALWARE_SUBTYPE]).fetchall()
+    links = linked_indicators(con, tenant)
     for entity, category, threat, inbound, count, days, first, last, sevs, acts, malware in rows:
         top = max(sevs or ["Informational"], key=lambda s: SEV_WEIGHT.get(s, 0))
         acts = acts or []
         tier, score, reason = classify(category=category, top_severity=top, actions=set(acts), inbound=inbound,
                                        malware=malware, count=count, days=days)
+        tier, score, reason = escalate(tier, score, reason, links.get((entity, category, threat)))
         key = case_key(tenant, entity, category, threat)
         mitre, mitre_name = MITRE.get(category, ("", ""))
         existing = con.execute("SELECT id, status, verdict_log_count FROM cases WHERE case_key = ?", [key]).fetchone()
