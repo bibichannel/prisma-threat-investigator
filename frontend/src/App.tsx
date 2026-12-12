@@ -5,10 +5,11 @@ import {Selector} from '@astryxdesign/core/Selector';
 import {VStack} from '@astryxdesign/core/VStack';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Button} from '@astryxdesign/core/Button';
-import {ArrowUpTrayIcon, HomeIcon, QueueListIcon, MagnifyingGlassIcon} from '@heroicons/react/24/outline';
+import {ArrowUpTrayIcon, Cog6ToothIcon, HomeIcon, QueueListIcon, MagnifyingGlassIcon} from '@heroicons/react/24/outline';
 import {api, type TenantInfo} from './api';
 import {Imports, Overview, Queue} from './pages';
 import {Search} from './Search';
+import {Settings} from './Settings';
 
 const pageFromHash = () => window.location.hash.replace(/^#/, '') || 'overview';
 
@@ -41,11 +42,12 @@ export function App() {
       </SideNavSection>
       <SideNavSection title="Data">
         <SideNavItem label="Import logs" icon={ArrowUpTrayIcon} isSelected={page === 'imports'} onClick={() => go('imports')} />
+        <SideNavItem label="Settings" icon={Cog6ToothIcon} isSelected={page === 'settings'} onClick={() => go('settings')} />
       </SideNavSection>
     </SideNav>
   );
 
-  const needsData = page !== 'imports' && !tenant;
+  const needsData = page !== 'imports' && page !== 'settings' && !tenant;
   return (
     <AppShell sideNav={nav} contentPadding={8}>
       <VStack gap={0} paddingBlockEnd={10}>
@@ -56,6 +58,7 @@ export function App() {
         {!needsData && page === 'overview' && <Overview tenant={tenant!} go={go} />}
         {!needsData && page === 'queue' && <Queue key={tenant} tenant={tenant!} />}
         {!needsData && page === 'search' && <Search tenants={tenants.map(t => t.tenant)} />}
+        {page === 'settings' && <Settings tenant={tenant} />}
         {page === 'imports' && <Imports onImported={t => { refreshTenants().then(() => setTenant(t)); }} />}
       </VStack>
     </AppShell>

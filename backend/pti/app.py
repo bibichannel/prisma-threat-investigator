@@ -4,16 +4,20 @@ from __future__ import annotations
 import shutil
 import tempfile
 import threading
+from contextlib import asynccontextmanager
 from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
 from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
+import httpx
 from pydantic import BaseModel
 
 STATIC = Path(__file__).parent / "static"
 
-from . import cases, db, ingest, packets, retention, search, stats, tenants, verdicts
+from . import cases, db, enrich, ingest, packets, retention, search, stats, tenants, verdicts
 
 
 class StatusChange(BaseModel):
@@ -25,11 +29,30 @@ class BulkStatusChange(StatusChange):
     ids: list[str]
 
 
-def create_app(db_path: Path | str) -> FastAPI:
-    app = FastAPI(title="Prisma Threat Investigator")
+class EnrichmentSettings(BaseModel):
+    keys: dict[str, str] | None = None
+    internal_suffixes: list[str] | None = None
+    auto_enrich: bool | None = None
+
+
+class EnrichRun(BaseModel):
+    tenant: str
+
+
+def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Callable[[], datetime] | None = None,
+               sleep: Callable[[float], None] | None = None) -> FastAPI:
+    """`http`, `clock` and `sleep` are replaced in tests so that no lookup reaches the internet."""
     con = db.connect(db_path)
     packets.index_payloads(con)  # databases from before payload search
     lock = threading.Lock()
+    enricher = enrich.Enricher(con, http=http, clock=clock, **({"sleep": sleep} if sleep else {}))
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        yield
+        enricher.shutdown()
+
+    app = FastAPI(title="Prisma Threat Investigator", lifespan=lifespan)
 
     @app.post("/api/imports")
     def create_import(tenant: str = Form(...), file: UploadFile = File(...)):
@@ -45,6 +68,8 @@ def create_app(db_path: Path | str) -> FastAPI:
                 retention.purge(c, tenant)
                 packets.index_payloads(c)
                 cases.rebuild(c, tenant)
+                if enrich.auto_enrich(c):
+                    enricher.schedule(tenant)
         except (ingest.ImportRejected, tenants.InvalidTenant) as e:
             raise HTTPException(status_code=422, detail=str(e))
         finally:
@@ -84,10 +109,45 @@ def create_app(db_path: Path | str) -> FastAPI:
 
     @app.get("/api/cases/{case_id}")
     def get_case(case_id: str):
-        case = cases.get_case(con.cursor(), case_id)
+        c = con.cursor()
+        case = cases.get_case(c, case_id)
         if case is None:
             raise HTTPException(status_code=404, detail="Case not found")
+        enricher.attach(c, case["iocs"])
         return case
+
+    @app.post("/api/cases/{case_id}/enrich")
+    def enrich_case(case_id: str, force: bool = False):
+        """Look up this case's IOCs now (blocking); cached answers younger than 7 days are reused."""
+        c = con.cursor()
+        case = cases.get_case(c, case_id)
+        if case is None:
+            raise HTTPException(status_code=404, detail="Case not found")
+        enricher.enrich(c, case["iocs"], force=force)
+        enricher.attach(c, case["iocs"])
+        return case
+
+    @app.get("/api/settings/enrichment")
+    def get_enrichment_settings():
+        return enrich.settings(con.cursor())
+
+    @app.put("/api/settings/enrichment")
+    def put_enrichment_settings(body: EnrichmentSettings):
+        c = con.cursor()
+        try:
+            enrich.update_settings(c, keys=body.keys, suffixes=body.internal_suffixes, auto=body.auto_enrich)
+        except enrich.InvalidSetting as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        return enrich.settings(c)
+
+    @app.post("/api/enrich/run", status_code=202)
+    def run_enrichment(body: EnrichRun):
+        enricher.schedule(body.tenant)
+        return enricher.status
+
+    @app.get("/api/enrich/status")
+    def enrichment_status():
+        return enricher.status
 
     @app.get("/api/cases/{case_id}/packets.pcap")
     def get_case_pcap(case_id: str):

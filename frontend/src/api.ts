@@ -18,7 +18,13 @@ export type CaseDetail = Case & {
   events: CaseEvent[];
 };
 export type IocType = 'domain' | 'ip' | 'hash' | 'url' | 'command' | 'user_agent';
-export type Ioc = {type: IocType; value: string};
+export type Verdict = 'malicious' | 'suspicious' | 'harmless' | 'unknown';
+export type SourceResult = {source: string; label: string; verdict: Verdict | null; summary: string | null; link: string | null; error: string | null; fetched_at: string | null};
+export type Enrichment = {verdict: Verdict; flagged_by: string[]; checked_at: string | null; sources: SourceResult[]};
+export type Ioc = {type: IocType; value: string; shareable?: boolean; enrichment?: Enrichment | null};
+export type EnrichSource = {name: string; label: string; types: string[]; key: string | null; key_required: boolean; signup: string; usable: boolean};
+export type EnrichSettings = {sources: EnrichSource[]; keys: Record<string, boolean>; internal_suffixes: string[]; auto_enrich: boolean};
+export type EnrichStatus = {running: boolean; tenant: string | null; done: number; total: number; errors: Record<string, string>; finished_at: string | null};
 export type Packet = {
   time: string; session_id: string | null; error?: string; captured_at?: string | null;
   ip?: {version: number; src: string; dst: string; ttl: number; protocol: string};
@@ -62,7 +68,11 @@ async function get<T>(path: string, params: Record<string, string | undefined> =
 }
 
 async function post<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(`/api/${path}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  return send<T>('POST', path, body);
+}
+
+async function send<T>(method: string, path: string, body: unknown): Promise<T> {
+  const res = await fetch(`/api/${path}`, {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? res.statusText);
   return res.json();
 }
@@ -80,6 +90,12 @@ export const api = {
   caseDetail: (id: string) => get<CaseDetail>(`cases/${encodeURIComponent(id)}`),
   search: (p: {q: string; tenant?: string; tier?: string; action?: string; date_from?: string; date_to?: string}) =>
     get<SearchResult>('search', p),
+  enrichCase: (id: string, force = false) => post<CaseDetail>(`cases/${encodeURIComponent(id)}/enrich?force=${force}`, {}),
+  enrichSettings: () => get<EnrichSettings>('settings/enrichment'),
+  saveEnrichSettings: (body: {keys?: Record<string, string>; internal_suffixes?: string[]; auto_enrich?: boolean}) =>
+    send<EnrichSettings>('PUT', 'settings/enrichment', body),
+  enrichRun: (tenant: string) => post<EnrichStatus>('enrich/run', {tenant}),
+  enrichStatus: () => get<EnrichStatus>('enrich/status'),
   pcapUrl: (id: string) => `/api/cases/${encodeURIComponent(id)}/packets.pcap`,
   async upload(tenant: string, file: File): Promise<ImportResult> {
     const body = new FormData();

@@ -1,0 +1,272 @@
+"""Enrichment of case IOCs: which IOCs may leave the machine, the 7-day cache and the background job.
+
+Only public IPs, external domains, URLs and file hashes are sent; usernames, private addresses and
+domains under the configured internal suffixes never are.
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from collections import deque
+from datetime import datetime, timedelta, timezone
+from typing import Callable
+
+import httpx
+
+from . import cases, packets
+from .sources import BY_NAME, KEY_NAMES, SOURCES, VERDICT_RANK, RateLimited, SourceError, Source, url_host
+
+TTL = timedelta(days=7)
+TYPES = ("ip", "domain", "url", "hash")
+AUTO_TIERS = ("P1", "P2")
+JOB_LIMIT = 300  # IOCs per background run; the rest waits for the next import or a manual run
+DEFAULT_INTERNAL = [".local", ".lan", ".internal", ".intranet", ".localdomain", ".home.arpa", ".corp"]
+
+
+class InvalidSetting(ValueError):
+    pass
+
+
+# ---- settings (local DuckDB; keys can also come from PTI_KEY_<NAME> environment variables) ----
+
+def _setting(con, name: str, default=None):
+    row = con.execute("SELECT value FROM settings WHERE name = ?", [name]).fetchone()
+    return json.loads(row[0]) if row else default
+
+
+def _put(con, name: str, value) -> None:
+    if value is None:
+        con.execute("DELETE FROM settings WHERE name = ?", [name])
+    else:
+        con.execute("INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)", [name, json.dumps(value)])
+
+
+def api_key(con, name: str | None) -> str | None:
+    if not name:
+        return None
+    return _setting(con, f"key.{name}") or os.environ.get(f"PTI_KEY_{name.upper()}") or None
+
+
+def internal_suffixes(con) -> list[str]:
+    return _setting(con, "internal_suffixes", DEFAULT_INTERNAL)
+
+
+def auto_enrich(con) -> bool:
+    return _setting(con, "auto_enrich", True)
+
+
+def settings(con) -> dict:
+    keys = {k: api_key(con, k) is not None for k in KEY_NAMES}
+    return {
+        "sources": [{"name": s.name, "label": s.label, "types": list(s.types), "key": s.key,
+                     "key_required": s.key_required, "signup": s.signup,
+                     "usable": not s.key_required or keys.get(s.key, False)} for s in SOURCES],
+        "keys": keys,
+        "internal_suffixes": internal_suffixes(con),
+        "auto_enrich": auto_enrich(con),
+    }
+
+
+def update_settings(con, keys: dict | None = None, suffixes: list[str] | None = None,
+                    auto: bool | None = None) -> None:
+    for name in keys or {}:
+        if name not in KEY_NAMES:
+            raise InvalidSetting(f"unknown API key name: {name}")
+    for name, value in (keys or {}).items():
+        _put(con, f"key.{name}", (value or "").strip() or None)
+    if suffixes is not None:
+        _put(con, "internal_suffixes", [s.strip().lower() for s in suffixes if s.strip()])
+    if auto is not None:
+        _put(con, "auto_enrich", bool(auto))
+
+
+# ---- what may be sent ------------------------------------------------------------------------
+
+def shareable(kind: str, value: str, suffixes: list[str]) -> bool:
+    if kind not in TYPES or not value:
+        return False
+    if kind == "hash":
+        return True
+    host = url_host(value) if kind == "url" else value
+    if kind == "ip" or _is_ip(host):
+        return packets.routable(host)
+    host = (host or "").lower().rstrip(".")
+    if "." not in host:
+        return False  # single-label names are internal
+    return not any(host == s.lstrip(".") or host.endswith("." + s.lstrip(".")) for s in suffixes)
+
+
+def _is_ip(text: str | None) -> bool:
+    import ipaddress
+    try:
+        ipaddress.ip_address(text)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+# ---- the engine --------------------------------------------------------------------------------
+
+class Enricher:
+    def __init__(self, con, http: httpx.Client | None = None, clock: Callable[[], datetime] | None = None,
+                 sleep: Callable[[float], None] = time.sleep):
+        self.con = con
+        self.http = http or httpx.Client(timeout=15.0, headers={"User-Agent": "prisma-threat-investigator"})
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.sleep = sleep
+        self._lock = threading.Lock()
+        self._pending: deque[str] = deque()
+        self._worker: threading.Thread | None = None
+        self._stop = threading.Event()
+        self.status = {"running": False, "tenant": None, "done": 0, "total": 0, "errors": {}, "finished_at": None}
+
+    def _now(self) -> datetime:
+        return self.clock().astimezone(timezone.utc).replace(tzinfo=None)
+
+    # -- lookups --
+
+    def enrich(self, con, iocs: list[dict], force=False, throttle=False, skip: set[str] | None = None,
+               errors: dict | None = None) -> None:
+        """Look up each shareable IOC in every usable source, unless a fresh cached answer exists."""
+        suffixes = internal_suffixes(con)
+        last_call: dict[str, float] = {}
+        for ioc in iocs:
+            if self._stop.is_set():
+                return
+            if not shareable(ioc["type"], ioc["value"], suffixes):
+                continue
+            fresh = set() if force else self._fresh(con, ioc["type"], ioc["value"])
+            for src in SOURCES:
+                if ioc["type"] not in src.types or src.name in fresh or src.name in (skip or set()):
+                    continue
+                key = api_key(con, src.key)
+                if src.key_required and not key:
+                    continue
+                if throttle and src.min_interval:
+                    wait = src.min_interval - (time.monotonic() - last_call.get(src.name, -1e9))
+                    if wait > 0:
+                        self.sleep(wait)
+                last_call[src.name] = time.monotonic()
+                self._lookup(con, src, ioc["type"], ioc["value"], key, skip, errors)
+
+    def _lookup(self, con, src: Source, kind, value, key, skip, errors) -> None:
+        verdict = summary = link = error = None
+        details = {}
+        try:
+            f = src.lookup(self.http, kind, value, key, now=self.clock())
+            verdict, summary, link, details = f.verdict, f.summary, f.link, f.details
+        except RateLimited as e:
+            error = str(e)
+            if skip is not None:
+                skip.add(src.name)  # don't hammer a source that said stop
+        except (SourceError, httpx.HTTPError) as e:
+            error = str(e) or type(e).__name__
+        except (KeyError, TypeError, ValueError, IndexError, AttributeError) as e:
+            error = f"unexpected answer ({type(e).__name__})"
+        if error and errors is not None:
+            errors[src.name] = error
+        con.execute("""INSERT OR REPLACE INTO enrichment
+                       (kind, value, source, fetched_at, verdict, summary, link, details, error)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    [kind, value, src.name, self._now(), verdict, summary, link, json.dumps(details), error])
+
+    def _fresh(self, con, kind, value) -> set[str]:
+        rows = con.execute("""SELECT source FROM enrichment
+                              WHERE kind = ? AND value = ? AND error IS NULL AND fetched_at >= ?""",
+                           [kind, value, self._now() - TTL]).fetchall()
+        return {r[0] for r in rows}
+
+    # -- results --
+
+    def attach(self, con, iocs: list[dict]) -> list[dict]:
+        """Add `shareable` and the cached `enrichment` (or None) to each IOC."""
+        suffixes = internal_suffixes(con)
+        for ioc in iocs:
+            ioc["shareable"] = shareable(ioc["type"], ioc["value"], suffixes)
+            rows = con.execute("""SELECT source, fetched_at, verdict, summary, link, error FROM enrichment
+                                  WHERE kind = ? AND value = ?""", [ioc["type"], ioc["value"]]).fetchall() \
+                if ioc["shareable"] else []
+            ioc["enrichment"] = _summarise(rows) if rows else None
+        return iocs
+
+    # -- background job for a tenant's P1/P2 cases --
+
+    def schedule(self, tenant: str) -> None:
+        with self._lock:
+            if tenant not in self._pending:
+                self._pending.append(tenant)
+            self.status["running"] = True
+            if not (self._worker and self._worker.is_alive()):
+                self._worker = threading.Thread(target=self._work, daemon=True, name="enrich")
+                self._worker.start()
+
+    def _work(self) -> None:
+        con = self.con.cursor()
+        try:
+            while not self._stop.is_set():
+                with self._lock:
+                    if not self._pending:
+                        self.status.update(running=False, finished_at=self._now().isoformat())
+                        return
+                    tenant = self._pending.popleft()
+                self._run(con, tenant)
+        finally:
+            with self._lock:
+                self.status["running"] = bool(self._pending) and not self._stop.is_set()
+            con.close()
+
+    def _run(self, con, tenant: str) -> None:
+        iocs = self.tier_iocs(con, tenant)
+        errors: dict = {}
+        self.status.update(tenant=tenant, done=0, total=len(iocs), errors=errors)
+        skip: set[str] = set()
+        for ioc in iocs:
+            if self._stop.is_set():
+                return
+            try:
+                self.enrich(con, [ioc], throttle=True, skip=skip, errors=errors)
+            except Exception as e:  # noqa: BLE001 - keep the job alive; show the error
+                errors["job"] = f"{type(e).__name__}: {e}"
+            self.status["done"] += 1
+
+    def tier_iocs(self, con, tenant: str) -> list[dict]:
+        """Shareable IOCs of open P1/P2 cases, worst case first, capped at JOB_LIMIT."""
+        suffixes = internal_suffixes(con)
+        seen, out = set(), []
+        for c in cases.list_cases(con, tenant=tenant, limit=100000):
+            if c["tier"] not in AUTO_TIERS:
+                continue
+            for ioc in (cases.get_case(con, c["id"]) or {}).get("iocs", []):
+                k = (ioc["type"], ioc["value"])
+                if k not in seen and shareable(*k, suffixes):
+                    seen.add(k)
+                    out.append({"type": ioc["type"], "value": ioc["value"]})
+            if len(out) >= JOB_LIMIT:
+                break
+        return out[:JOB_LIMIT]
+
+    def shutdown(self) -> None:
+        self._stop.set()
+        if self._worker:
+            self._worker.join(timeout=5)
+
+
+def _summarise(rows) -> dict:
+    sources = []
+    for name, fetched_at, verdict, summary, link, error in rows:
+        src = BY_NAME.get(name)
+        sources.append({"source": name, "label": src.label if src else name, "verdict": verdict,
+                        "summary": summary, "link": link, "error": error,
+                        "fetched_at": fetched_at and fetched_at.isoformat()})
+    order = [s.name for s in SOURCES]
+    sources.sort(key=lambda s: order.index(s["source"]) if s["source"] in order else 99)
+    ok = [s for s in sources if not s["error"]]
+    verdict = max((s["verdict"] for s in ok), key=lambda v: VERDICT_RANK.get(v, 0), default="unknown")
+    return {
+        "verdict": verdict,
+        "flagged_by": [s["label"] for s in ok if s["verdict"] in ("malicious", "suspicious")],
+        "checked_at": max((s["fetched_at"] for s in sources if s["fetched_at"]), default=None),
+        "sources": sources,
+    }

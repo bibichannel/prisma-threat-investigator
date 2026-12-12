@@ -1,0 +1,104 @@
+import {useEffect, useState} from 'react';
+import {VStack} from '@astryxdesign/core/VStack';
+import {HStack} from '@astryxdesign/core/HStack';
+import {Text} from '@astryxdesign/core/Text';
+import {Heading} from '@astryxdesign/core/Heading';
+import {Card} from '@astryxdesign/core/Card';
+import {Badge} from '@astryxdesign/core/Badge';
+import {Banner} from '@astryxdesign/core/Banner';
+import {Button} from '@astryxdesign/core/Button';
+import {Link} from '@astryxdesign/core/Link';
+import {Switch} from '@astryxdesign/core/Switch';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {TextArea} from '@astryxdesign/core/TextArea';
+import {Spinner} from '@astryxdesign/core/Spinner';
+import {ProgressBar} from '@astryxdesign/core/ProgressBar';
+import {api, type EnrichSettings, type EnrichStatus} from './api';
+import {PageHeader} from './ui';
+
+const KEY_LABEL: Record<string, string> = {
+  virustotal: 'VirusTotal', abuseipdb: 'AbuseIPDB', otx: 'AlienVault OTX (optional)',
+  abusech: 'abuse.ch Auth-Key (URLhaus, ThreatFox, MalwareBazaar)', greynoise: 'GreyNoise (optional)', ipinfo: 'IPinfo token',
+};
+
+export function Settings({tenant}: {tenant: string | null}) {
+  const [s, setS] = useState<EnrichSettings | null>(null);
+  const [keys, setKeys] = useState<Record<string, string>>({});
+  const [suffixes, setSuffixes] = useState('');
+  const [msg, setMsg] = useState<{ok: boolean; text: string} | null>(null);
+  const [status, setStatus] = useState<EnrichStatus | null>(null);
+  const load = (x: EnrichSettings) => { setS(x); setSuffixes(x.internal_suffixes.join('\n')); setKeys({}); };
+  useEffect(() => { api.enrichSettings().then(load).catch(e => setMsg({ok: false, text: String(e.message ?? e)})); }, []);
+  useEffect(() => {
+    const tick = () => api.enrichStatus().then(setStatus).catch(() => undefined);
+    tick();
+    const t = setInterval(tick, 2000);
+    return () => clearInterval(t);
+  }, []);
+  if (!s) return msg ? <Banner status="error" title="Could not load settings" description={msg.text} /> : <Spinner />;
+
+  const save = (body: Parameters<typeof api.saveEnrichSettings>[0], text: string) =>
+    api.saveEnrichSettings(body).then(x => { load(x); setMsg({ok: true, text}); })
+      .catch(e => setMsg({ok: false, text: String(e.message ?? e)}));
+  const changed = Object.fromEntries(Object.entries(keys).filter(([, v]) => v.trim()));
+
+  return (
+    <VStack gap={5}>
+      <PageHeader title="Settings" sub="Threat-intel sources used to enrich IOCs. Keys are stored only in the local database file." />
+      {msg && <Banner status={msg.ok ? 'success' : 'error'} title={msg.text} />}
+      <Card>
+        <VStack gap={4}>
+          <Heading level={4} accessibilityLevel={2}>API keys</Heading>
+          {Object.keys(s.keys).map(k => (
+            <HStack key={k} gap={3} vAlign="end" wrap="wrap">
+              <TextInput type="password" width={420} label={KEY_LABEL[k] ?? k} value={keys[k] ?? ''}
+                placeholder={s.keys[k] ? '•••••••• saved' : 'not set'} onChange={v => setKeys({...keys, [k]: v})} />
+              {s.keys[k] && <Button variant="ghost" label="Remove" onClick={() => save({keys: {[k]: ''}}, 'Key removed')} />}
+            </HStack>
+          ))}
+          <HStack><Button variant="primary" label="Save keys" isDisabled={!Object.keys(changed).length}
+            onClick={() => save({keys: changed}, 'Keys saved')} /></HStack>
+          <Text type="supporting" color="secondary">Keys can also be set as environment variables PTI_KEY_VIRUSTOTAL, PTI_KEY_ABUSEIPDB, PTI_KEY_ABUSECH… before starting the tool.</Text>
+        </VStack>
+      </Card>
+      <Card>
+        <VStack gap={2}>
+          <Heading level={4} accessibilityLevel={2}>Sources</Heading>
+          {s.sources.map(src => (
+            <HStack key={src.name} gap={2} vAlign="center" wrap="wrap">
+              <Badge variant={src.usable ? 'success' : 'neutral'} label={src.usable ? 'Active' : 'Needs key'} />
+              <Text weight="semibold">{src.label}</Text>
+              <Text type="supporting" color="secondary">{src.types.join(', ')}</Text>
+              <Link href={src.signup} isExternalLink>sign up</Link>
+            </HStack>
+          ))}
+        </VStack>
+      </Card>
+      <Card>
+        <VStack gap={3}>
+          <Heading level={4} accessibilityLevel={2}>Privacy and automation</Heading>
+          <TextArea label="Internal domain suffixes (never sent)" description="One per line, e.g. the customer's AD or intranet domains. Private IPs are never sent."
+            value={suffixes} onChange={setSuffixes} rows={5} />
+          <HStack><Button label="Save suffixes" onClick={() => save({internal_suffixes: suffixes.split('\n')}, 'Suffixes saved')} /></HStack>
+          <Switch label="Enrich P1/P2 IOCs automatically after each import" value={s.auto_enrich}
+            onChange={v => save({auto_enrich: v}, v ? 'Automatic enrichment on' : 'Automatic enrichment off')} />
+        </VStack>
+      </Card>
+      <Card>
+        <VStack gap={3}>
+          <Heading level={4} accessibilityLevel={2}>Background run</Heading>
+          {status?.running ? (
+            <ProgressBar label={`Enriching ${status.tenant ?? ''}: ${status.done}/${status.total} IOCs`}
+              value={status.total ? (100 * status.done) / status.total : 0} />
+          ) : (
+            <Text color="secondary">{status?.finished_at ? `Last run: ${status.tenant} · ${status.done}/${status.total} IOCs` : 'No run yet.'}</Text>
+          )}
+          {status && Object.entries(status.errors).map(([k, v]) => <Text key={k} type="supporting" color="secondary">{k}: {v}</Text>)}
+          {tenant && <HStack><Button label={`Enrich P1/P2 of ${tenant} now`} isDisabled={status?.running}
+            onClick={() => api.enrichRun(tenant).then(setStatus)} /></HStack>}
+          <Text type="supporting" color="secondary">Free tiers are slow (VirusTotal: 4 lookups per minute), so a run waits between calls. Up to 300 IOCs per run, worst cases first.</Text>
+        </VStack>
+      </Card>
+    </VStack>
+  );
+}
