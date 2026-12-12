@@ -23,6 +23,7 @@ SHELL_COMMANDS = ["wget", "curl", "tftp", "chmod +x", "busybox", "/bin/sh", "bas
                   "powershell", "base64 -d", "certutil", "python -c", "perl -e"]
 _URL = re.compile(rb"(?:https?|ftp)://[^\s'\"<>;|`]+", re.I)
 _IPV4 = re.compile(rb"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+_INTERNAL = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7")
 _REQUEST_LINE = re.compile(rb"^(GET|POST|PUT|DELETE|HEAD|OPTIONS|PATCH|CONNECT) (\S+) HTTP/1\.[01]\r?\n")
 
 
@@ -33,7 +34,7 @@ class PacketError(ValueError):
 def frame(packet_b64: str) -> tuple[int | None, bytes]:
     """Return (capture epoch seconds, Ethernet frame) from one "Packet" value."""
     try:
-        raw = base64.b64decode(packet_b64, validate=True)
+        raw = base64.b64decode("".join(packet_b64.split()), validate=True)
     except (binascii.Error, ValueError) as e:
         raise PacketError(f"not valid base64: {e}") from e
     if len(raw) > PAN_HEADER + 14 and int.from_bytes(raw[PAN_HEADER + 12:PAN_HEADER + 14], "big") in (
@@ -54,7 +55,8 @@ def _find_ipv4_header(raw: bytes) -> int | None:
     """Offset of the first plausible IPv4 header: checksum valid, or (when the
     checksum was offloaded) version 4, no options, TOS 0, known protocol, TTL > 0."""
     loose = None
-    for i in range(len(raw) - 20):
+    start = PAN_HEADER if len(raw) > PAN_HEADER + 20 else 0  # skip the capture header itself
+    for i in range(start, len(raw) - 19):
         if raw[i] != 0x45 or raw[i + 9] not in IP_PROTOCOLS:
             continue
         words = struct.unpack_from("!10H", raw, i)
@@ -72,8 +74,8 @@ def decode(packet_b64: str) -> dict:
     try:
         epoch, eth = frame(packet_b64)
         out = _decode_frame(eth)
-    except (PacketError, struct.error, ValueError) as e:
-        return {"error": str(e)}
+    except (PacketError, struct.error, ValueError, IndexError) as e:
+        return {"error": str(e) or "truncated or malformed frame"}
     out["captured_at"] = datetime.fromtimestamp(epoch, timezone.utc).isoformat() if epoch else None
     return out
 
@@ -131,13 +133,21 @@ def _http(payload: bytes) -> dict | None:
             "host": headers.get(b"host"), "user_agent": headers.get(b"user-agent")}
 
 
+def _is_ip(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text)
+        return True
+    except ValueError:
+        return False
+
+
 def routable(text: str | None) -> bool:
     """True for addresses outside private, loopback, link-local and multicast ranges."""
     try:
         ip = ipaddress.ip_address(text)
     except (TypeError, ValueError):
         return False
-    rfc1918 = any(ip in ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+    rfc1918 = any(ip in ipaddress.ip_network(n) for n in _INTERNAL)
     return not (rfc1918 or ip.is_loopback or ip.is_unspecified or ip.is_link_local or ip.is_multicast)
 
 
@@ -153,15 +163,15 @@ def indicators(payload: bytes, own_ips: set[str] = frozenset()) -> list[dict]:
         url = m.group().decode("latin-1").rstrip(".,)")
         add("url", url)
         host = re.sub(r"^[a-z]+://", "", url, flags=re.I).split("/")[0].split(":")[0]
-        add("ip" if routable(host) else "domain", host)
+        if _is_ip(host):
+            add("ip", host if routable(host) else None)
+        else:
+            add("domain", host)
     for m in _IPV4.finditer(payload):
         ip = m.group().decode()
         if ip not in own_ips and routable(ip):
             add("ip", ip)
-    http = _http(payload)
-    if http and http["host"]:
-        host = http["host"].split(":")[0]
-        add("ip" if routable(host) else "domain", host)
+    http = _http(payload)  # the Host header names the target (often the customer's own asset): not an IOC
     if http and http["user_agent"]:
         add("user_agent", http["user_agent"])
     lowered = payload.lower()

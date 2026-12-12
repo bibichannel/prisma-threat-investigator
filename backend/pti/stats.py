@@ -8,6 +8,7 @@ TIERS = ("P1", "P2", "P3")
 ALLOWED_ACTIONS = ("alert", "allow")
 HIGH = ("High", "Critical")
 SPECIAL_IOC_PER_TYPE = 25
+_REAL_TARGET = "coalesce(destination_address, '') NOT IN ('', '0.0.0.0', '::', '127.0.0.1', '::1')"
 
 
 def _tiered(tenant_filter: str) -> str:
@@ -54,19 +55,25 @@ def impact(con, tenant: str) -> dict:
     allowed = ", ".join(f"'{a}'" for a in ALLOWED_ACTIONS)
     high = ", ".join(f"'{h}'" for h in HIGH)
     compromised = con.execute(
-        "SELECT count(DISTINCT entity) FROM cases WHERE tenant = ? AND tier = 'P1' AND NOT inbound", [tenant]
+        """SELECT count(DISTINCT entity) FROM cases WHERE tenant = ? AND tier = 'P1'
+           AND (NOT inbound OR actions LIKE '%alert%' OR actions LIKE '%allow%')""", [tenant]
     ).fetchone()[0]
     high_allowed, high_blocked = con.execute(f"""
-        SELECT count(*) FILTER (WHERE action IN ({allowed})), count(*) FILTER (WHERE action NOT IN ({allowed}))
+        SELECT count(*) FILTER (WHERE action IN ({allowed})),
+               count(*) FILTER (WHERE coalesce(action, '') NOT IN ({allowed}))
         FROM logs WHERE tenant = ? AND severity IN ({high})
     """, [tenant]).fetchone()
     targets = con.execute(f"""
         SELECT destination_address, count(DISTINCT source_address), count(*), mode(threat_name_firewall),
                count(*) FILTER (WHERE action IN ({allowed}))
         FROM logs WHERE tenant = ? AND from_zone = 'untrust'
-          AND coalesce(destination_address, '') NOT IN ('', '0.0.0.0', '::', '127.0.0.1', '::1')
+          AND {_REAL_TARGET}
         GROUP BY 1 ORDER BY 3 DESC LIMIT 10
     """, [tenant]).fetchall()
+    target_count, source_count = con.execute(f"""
+        SELECT count(DISTINCT destination_address), count(DISTINCT source_address)
+        FROM logs WHERE tenant = ? AND from_zone = 'untrust' AND {_REAL_TARGET}
+    """, [tenant]).fetchone()
     sev_action = con.execute("""
         SELECT severity, action, count(*) FROM logs WHERE tenant = ? GROUP BY ALL ORDER BY 3 DESC
     """, [tenant]).fetchall()
@@ -78,6 +85,8 @@ def impact(con, tenant: str) -> dict:
         "compromised_hosts": compromised,
         "high_allowed": high_allowed,
         "high_blocked": high_blocked,
+        "inbound_target_count": target_count,
+        "inbound_source_count": source_count,
         "inbound_targets": [{"target": d, "attackers": a, "logs": n, "top_threat": th, "allowed": al}
                             for d, a, n, th, al in targets],
         "severity_action": [{"severity": s, "action": a, "logs": n} for s, a, n in sev_action],
@@ -87,7 +96,7 @@ def impact(con, tenant: str) -> dict:
 
 
 def _special_iocs(con, tenant: str, tiered_sql: str) -> list[dict]:
-    """Indicators from P1/P2 cases (excluding proxy/VPN and noise) and from packet payloads."""
+    """Indicators from P1/P2 cases and from packet payloads of any case (proxy/VPN and noise excluded)."""
     noise = ", ".join(f"'{c}'" for c in (*NOISE_CATEGORIES, "dns-proxy"))
     found: dict[tuple, dict] = {}
     rank = {"P1": 0, "P2": 1, "P3": 2}
@@ -109,7 +118,7 @@ def _special_iocs(con, tenant: str, tiered_sql: str) -> list[dict]:
         GROUP BY ALL
     """, [tenant]).fetchall()
     for entity, tier, inbound, category, file_name, url_domain, file_hash, src, dst, n in rows:
-        if category.startswith("dns"):
+        if (category or "").startswith("dns"):
             add("domain", file_name, entity, tier, "dns", n)
         add("domain", url_domain, entity, tier, "url", n)
         add("hash", file_hash, entity, tier, "file", n)
@@ -117,7 +126,8 @@ def _special_iocs(con, tenant: str, tiered_sql: str) -> list[dict]:
         if packets.routable(ext):
             add("ip", ext, entity, tier, "traffic", n)
     for entity, tier, packet in con.execute(f"""
-        SELECT entity, tier, packet FROM ({tiered_sql}) WHERE coalesce(packet, '') <> ''
+        SELECT entity, tier, packet FROM ({tiered_sql})
+        WHERE coalesce(packet, '') <> '' AND coalesce(category, '') NOT IN ({noise})
     """, [tenant]).fetchall():
         for ioc in packets.decode(packet).get("iocs", []):
             if ioc["type"] in ("url", "domain", "ip", "command"):

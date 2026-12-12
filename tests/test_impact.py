@@ -66,3 +66,22 @@ def test_placeholder_addresses_are_not_listed_as_inbound_targets(client):
                                  user=None, src="203.0.113.90", dst=d, from_zone="untrust", action="drop")
                            for d in ("0.0.0.0", "127.0.0.1", "192.0.2.30")]))
     assert [t["target"] for t in impact(client)["inbound_targets"]] == ["192.0.2.30"]
+
+
+def test_allowed_inbound_exploit_counts_target_as_likely_compromised(client):
+    upload(client, to_csv([Event(category="code-execution", threat="Web Shell Upload", severity="Critical",
+                                 subtype="vulnerability", user=None, src="203.0.113.70", dst="192.0.2.50",
+                                 from_zone="untrust", action="alert")]))
+    assert impact(client)["compromised_hosts"] == 1
+
+
+def test_inbound_totals_count_distinct_targets_and_sources(client):
+    load_mix(client)
+    im = impact(client)
+    assert im["inbound_target_count"] == 2
+    assert im["inbound_source_count"] == 4 + 2
+
+
+def test_logs_without_action_count_as_blocked(client):
+    upload(client, to_csv([Event(category="code-execution", threat="X", severity="High", action="")]))
+    assert impact(client)["high_blocked"] == 1

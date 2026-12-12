@@ -26,6 +26,7 @@ export type Packet = {
 export type SpecialIoc = Ioc & {hosts: number; logs: number; tier: Tier; source: string};
 export type Impact = {
   compromised_hosts: number; high_allowed: number; high_blocked: number;
+  inbound_target_count: number; inbound_source_count: number;
   inbound_targets: {target: string; attackers: number; logs: number; top_threat: string; allowed: number}[];
   severity_action: {severity: string; action: string; logs: number}[];
   mitre: {technique: string; name: string; cases: number; logs: number}[];

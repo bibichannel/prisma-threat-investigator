@@ -106,12 +106,14 @@ def rebuild(con: duckdb.DuckDBPyConnection, tenant: str) -> None:
         WITH g AS ({GROUPED_LOGS} WHERE tenant = ?)
         SELECT entity, category, threat, bool_or(inbound), count(*),
                count(DISTINCT CAST(ts AS DATE)), min(ts), max(ts),
-               list(DISTINCT severity), list(DISTINCT action),
+               list(DISTINCT severity) FILTER (WHERE severity IS NOT NULL),
+               list(DISTINCT action) FILTER (WHERE coalesce(action, '') <> ''),
                bool_or(subtype = ?)
         FROM g GROUP BY ALL
     """, [tenant, MALWARE_SUBTYPE]).fetchall()
     for entity, category, threat, inbound, count, days, first, last, sevs, acts, malware in rows:
-        top = max(sevs, key=lambda s: SEV_WEIGHT.get(s, 0))
+        top = max(sevs or ["Informational"], key=lambda s: SEV_WEIGHT.get(s, 0))
+        acts = acts or []
         tier, score, reason = classify(category=category, top_severity=top, actions=set(acts), inbound=inbound,
                                        malware=malware, count=count, days=days)
         key = case_key(tenant, entity, category, threat)

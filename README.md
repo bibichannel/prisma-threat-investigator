@@ -22,10 +22,14 @@ Options: `pti --db /other/path.duckdb --port 8765 --no-browser`.
 ## Usage
 
 1. **Import logs**: pick a tenant and a CSV/XLSX export from SLS. Re-importing the same file does not create duplicate logs.
-2. **Overview**: log count, cases per tier, daily logs, top log sources.
+2. **Overview**: impact first (likely compromised hosts, High/Critical allowed vs blocked, assets attacked from
+   the internet, special IOCs, severity × action, MITRE techniques), then volume (cases per tier, daily logs,
+   top log sources).
 3. **Case queue**: cases grouped by user/host, filtered by tier, searchable by user/threat/case ID.
    Open a case to see why it got its tier, MITRE mapping, IOCs (with VirusTotal, AbuseIPDB… lookup links),
-   a suggested playbook and the evidence logs.
+   a suggested playbook and the evidence logs. Packet captures from the SLS "Packet" column are decoded
+   (addresses, ports, flags, payload as text/hex, HTTP fields, URLs/IPs/commands in the payload) and can be
+   downloaded as a `.pcap` for Wireshark.
 
 ## Tier rules
 

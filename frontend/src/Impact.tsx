@@ -23,14 +23,13 @@ const axis = {fontSize: 12, fill: 'var(--color-text-secondary)'};
 
 /** Impact of threats on the environment: KPIs, special indicators, inbound targets, severity × action, MITRE. */
 export function Impact({data}: {data: ImpactData}) {
-  const inboundAttackers = data.inbound_targets.reduce((n, t) => n + t.attackers, 0);
   return (
     <VStack gap={5}>
       <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={4}>
-        <Stat label="Likely compromised hosts" value={fmt(data.compromised_hosts)} hint="Internal users/hosts with a P1 case" />
+        <Stat label="Likely compromised hosts" value={fmt(data.compromised_hosts)} hint="Users/hosts with a P1 case, incl. assets hit by allowed inbound attacks" />
         <Stat label="High/Critical allowed" value={fmt(data.high_allowed)} hint="Logs that reached the target (action alert/allow)" />
         <Stat label="High/Critical blocked" value={fmt(data.high_blocked)} hint="Logs stopped by the firewall" />
-        <Stat label="Inbound attacks" value={fmt(data.inbound_targets.length)} hint={`targets hit by ${fmt(inboundAttackers)} source IPs (top 10)`} />
+        <Stat label="Assets attacked from the internet" value={fmt(data.inbound_target_count)} hint={`by ${fmt(data.inbound_source_count)} distinct source IPs`} />
       </Grid>
       <SpecialIocs iocs={data.special_iocs} />
       <Grid columns={{minWidth: 420, max: 2, repeat: 'fit'}} gap={4}>
@@ -45,13 +44,13 @@ export function Impact({data}: {data: ImpactData}) {
 function SpecialIocs({iocs}: {iocs: SpecialIoc[]}) {
   const [type, setType] = useState<string>('domain');
   const counts = useMemo(() => Object.fromEntries(IOC_TABS.map(([t]) => [t, iocs.filter(i => i.type === t).length])), [iocs]);
-  const rows = iocs.filter(i => i.type === type).map(i => ({id: i.value, ...i}));
+  const rows = iocs.filter(i => i.type === type).map(i => ({id: `${i.type}:${i.value}`, ...i}));
   return (
     <Card>
       <VStack gap={3}>
         <VStack gap={1}>
           <Heading level={4} accessibilityLevel={2}>Special IOCs</Heading>
-          <Text type="supporting" color="secondary">From P1/P2 cases (Proxy/VPN and noise excluded) and from decoded packet payloads, worst first.</Text>
+          <Text type="supporting" color="secondary">From P1/P2 cases and from decoded packet payloads of any case (Proxy/VPN and noise excluded), worst first.</Text>
         </VStack>
         <TabList value={type} onChange={setType} size="sm" hasDivider>
           {IOC_TABS.map(([t, name]) => <Tab key={t} value={t} label={name} endContent={<Text type="supporting" color="secondary">{counts[t]}</Text>} />)}

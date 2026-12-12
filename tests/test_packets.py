@@ -89,3 +89,27 @@ def test_capture_with_unusual_link_header_still_decodes(client):
     [pkt] = detail(client)["packets"]
     assert pkt["ip"]["src"] == "203.0.113.7"
     assert pkt["payload_text"] == "payload"
+
+
+def test_truncated_frame_is_reported_not_fatal(client):
+    raw = base64.b64decode(pan_packet("203.0.113.7", "10.1.0.80", b"x"))[:36 + 16]  # cut inside the IP header
+    upload(client, to_csv([Event(category="info-leak", threat="Scan", packet=base64.b64encode(raw).decode())]))
+    res = client.get(f"/api/cases/{only_case(client)['id']}")
+    assert res.status_code == 200
+    assert res.json()["packets"][0]["error"]
+    assert client.get("/api/overview", params={"tenant": "tenant-a"}).status_code == 200
+
+
+def test_private_ip_in_url_is_not_a_domain_and_host_header_is_not_an_ioc(client):
+    req = b"GET /x HTTP/1.1\r\nHost: target.test\r\n\r\nfetch http://10.0.0.5/a.sh"
+    upload(client, to_csv([Event(category="code-execution", threat="Exploit", severity="High",
+                                 packet=pan_packet("203.0.113.8", "192.0.2.40", req))]))
+    iocs = {(i["type"], i["value"]) for i in detail(client)["packets"][0]["iocs"]}
+    assert ("url", "http://10.0.0.5/a.sh") in iocs
+    assert not any(v in ("10.0.0.5", "target.test") for t, v in iocs if t in ("domain", "ip"))
+
+
+def test_base64_split_over_lines_still_decodes(client):
+    b64 = pan_packet("203.0.113.9", "10.1.0.81", b"hello")
+    upload(client, to_csv([Event(category="info-leak", threat="Scan", packet=b64[:40] + "\n" + b64[40:])]))
+    assert detail(client)["packets"][0]["payload_text"] == "hello"
