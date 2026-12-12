@@ -9,10 +9,20 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 STATIC = Path(__file__).parent / "static"
 
-from . import cases, db, ingest, packets, stats, tenants
+from . import cases, db, ingest, packets, stats, tenants, verdicts
+
+
+class StatusChange(BaseModel):
+    status: str | None = None
+    note: str | None = None
+
+
+class BulkStatusChange(StatusChange):
+    ids: list[str]
 
 
 def create_app(db_path: Path | str) -> FastAPI:
@@ -47,8 +57,27 @@ def create_app(db_path: Path | str) -> FastAPI:
         return [dict(zip(keys, r)) for r in rows]
 
     @app.get("/api/cases")
-    def list_cases(tenant: str | None = None, tier: str | None = None, limit: int = 1000):
-        return cases.list_cases(con.cursor(), tenant=tenant, tier=tier, limit=limit)
+    def list_cases(tenant: str | None = None, tier: str | None = None, status: str | None = None, limit: int = 1000):
+        return cases.list_cases(con.cursor(), tenant=tenant, tier=tier, status=status, limit=limit)
+
+    def change_status(ids: list[str], change: StatusChange) -> int:
+        try:
+            with lock:
+                return verdicts.set_status(con.cursor(), ids, change.status, change.note)
+        except verdicts.InvalidStatus as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+    @app.post("/api/cases/status")
+    def bulk_status(change: BulkStatusChange):
+        return {"updated": change_status(change.ids, change)}
+
+    @app.post("/api/cases/{case_id}/status")
+    def case_status(case_id: str, change: StatusChange):
+        if not verdicts.exists(con.cursor(), case_id):
+            raise HTTPException(status_code=404, detail="Case not found")
+        change_status([case_id], change)
+        with lock:
+            return cases.get_case(con.cursor(), case_id)
 
     @app.get("/api/cases/{case_id}")
     def get_case(case_id: str):
@@ -66,8 +95,9 @@ def create_app(db_path: Path | str) -> FastAPI:
                         headers={"Content-Disposition": f'attachment; filename="{case_id}.pcap"'})
 
     @app.get("/api/queue")
-    def get_queue(tenant: str | None = None, tier: str | None = None, q: str | None = None):
-        return cases.queue(con.cursor(), tenant=tenant, tier=tier, q=q)
+    def get_queue(tenant: str | None = None, tier: str | None = None, q: str | None = None,
+                  status: str | None = None):
+        return cases.queue(con.cursor(), tenant=tenant, tier=tier, q=q, status=status)
 
     @app.get("/api/overview")
     def get_overview(tenant: str):

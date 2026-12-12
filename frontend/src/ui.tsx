@@ -7,7 +7,7 @@ import {Card} from '@astryxdesign/core/Card';
 import {Badge} from '@astryxdesign/core/Badge';
 import {Icon} from '@astryxdesign/core/Icon';
 import {StopIcon} from '@heroicons/react/24/solid';
-import type {Tier} from './api';
+import type {Status, Tier} from './api';
 
 export const TIER: Record<Tier, {label: string; color: string; badge: 'error' | 'warning' | 'neutral'}> = {
   P1: {label: 'P1 · Act now', color: 'var(--color-data-categorical-red)', badge: 'error'},
@@ -49,5 +49,27 @@ export function PageHeader({title, sub, end}: {title: string; sub?: string; end?
       </VStack>
       {end}
     </HStack>
+  );
+}
+
+export const STATUS: Record<Status, {label: string; badge: 'neutral' | 'info' | 'success' | 'warning' | 'purple'}> = {
+  new: {label: 'New', badge: 'neutral'},
+  investigating: {label: 'Investigating', badge: 'info'},
+  tp_resolved: {label: 'TP resolved', badge: 'success'},
+  false_positive: {label: 'False positive', badge: 'warning'},
+  risk_accepted: {label: 'Risk accepted', badge: 'purple'},
+};
+export const STATUS_OPTIONS = (Object.keys(STATUS) as Status[]).map(value => ({value, label: STATUS[value].label}));
+
+export function StatusBadge({status}: {status: Status}) {
+  return <Badge variant={STATUS[status].badge} label={STATUS[status].label} />;
+}
+/** Badges shown next to a case: recurring true positive, new logs after a verdict. */
+export function FollowUpBadges({recurring, newSince}: {recurring: boolean; newSince: number}) {
+  return (
+    <>
+      {recurring && <Badge variant="error" label="Recurring" />}
+      {!recurring && newSince > 0 && <Badge variant="neutral" label={`+${newSince} since verdict`} />}
+    </>
   );
 }

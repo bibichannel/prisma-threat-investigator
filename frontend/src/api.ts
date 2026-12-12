@@ -5,13 +5,17 @@ export type Case = {
   id: string; tenant: string; entity: string; category: string; threat: string; inbound: boolean;
   tier: Tier; score: number; reason: string; log_count: number; days: number; top_severity: string;
   actions: string[]; first_ts: string; last_ts: string; mitre: string; mitre_name: string;
+  status: Status; new_since_verdict: number; recurring: boolean;
 };
+export type Status = 'new' | 'investigating' | 'tp_resolved' | 'false_positive' | 'risk_accepted';
+export type CaseEvent = {at: string; status: Status | null; note: string | null; by: string | null};
 export type CaseDetail = Case & {
   evidence: Record<string, string | null>[];
   timeline: Record<string, number>;
   iocs: Ioc[];
   playbook: string[];
   packets: Packet[];
+  events: CaseEvent[];
 };
 export type IocType = 'domain' | 'ip' | 'hash' | 'url' | 'command' | 'user_agent';
 export type Ioc = {type: IocType; value: string};
@@ -51,12 +55,21 @@ async function get<T>(path: string, params: Record<string, string | undefined> =
   return res.json();
 }
 
+async function post<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`/api/${path}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? res.statusText);
+  return res.json();
+}
+
 export const api = {
   tenants: () => get<TenantInfo[]>('tenants'),
   savedTenants: () => get<string[]>('tenants/saved'),
   imports: () => get<ImportRow[]>('imports'),
   overview: (tenant: string) => get<Overview>('overview', {tenant}),
-  queue: (tenant: string, tier?: string, q?: string) => get<Group[]>('queue', {tenant, tier, q}),
+  queue: (tenant: string, tier?: string, q?: string, status?: string) => get<Group[]>('queue', {tenant, tier, q, status}),
+  setStatus: (id: string, status: Status | null, note: string | null) =>
+    post<CaseDetail>(`cases/${encodeURIComponent(id)}/status`, {status, note}),
+  bulkStatus: (ids: string[], status: Status, note: string | null) => post<{updated: number}>('cases/status', {ids, status, note}),
   caseDetail: (id: string) => get<CaseDetail>(`cases/${encodeURIComponent(id)}`),
   pcapUrl: (id: string) => `/api/cases/${encodeURIComponent(id)}/packets.pcap`,
   async upload(tenant: string, file: File): Promise<ImportResult> {

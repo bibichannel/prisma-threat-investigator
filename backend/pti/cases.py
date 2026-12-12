@@ -12,7 +12,7 @@ import math
 
 import duckdb
 
-from . import packets, playbooks
+from . import packets, playbooks, verdicts
 
 SEV_WEIGHT = {"Critical": 40, "High": 30, "Medium": 15, "Low": 6, "Informational": 2}
 P1_CATEGORIES = {"dns-c2", "botnet", "dns-malware", "cryptominer", "dns-phishing", "hacktool"}
@@ -118,31 +118,44 @@ def rebuild(con: duckdb.DuckDBPyConnection, tenant: str) -> None:
                                        malware=malware, count=count, days=days)
         key = case_key(tenant, entity, category, threat)
         mitre, mitre_name = MITRE.get(category, ("", ""))
-        values = [tenant, entity, category, threat, inbound, tier, score, reason, count, days, top,
-                  ",".join(sorted(acts)), first, last, mitre, mitre_name]
-        existing = con.execute("SELECT id FROM cases WHERE case_key = ?", [key]).fetchone()
+        existing = con.execute("SELECT id, status, verdict_log_count FROM cases WHERE case_key = ?", [key]).fetchone()
+        status, verdict_count = (existing[1], existing[2]) if existing else ("new", None)
+        shown_tier, shown_score, shown_reason = verdicts.effective(
+            base_tier=tier, base_score=score, base_reason=reason, status=status, log_count=count,
+            verdict_log_count=verdict_count)
+        values = {"tenant": tenant, "entity": entity, "category": category, "threat": threat, "inbound": inbound,
+                  "tier": shown_tier, "score": shown_score, "reason": shown_reason, "log_count": count,
+                  "days": days, "top_severity": top, "actions": ",".join(sorted(acts)), "first_ts": first,
+                  "last_ts": last, "mitre": mitre, "mitre_name": mitre_name,
+                  "base_tier": tier, "base_score": score, "base_reason": reason}
         if existing:
-            con.execute("""UPDATE cases SET tenant=?, entity=?, category=?, threat=?, inbound=?, tier=?, score=?,
-                           reason=?, log_count=?, days=?, top_severity=?, actions=?, first_ts=?, last_ts=?, mitre=?,
-                           mitre_name=? WHERE id=?""", values + [existing[0]])
+            con.execute(f"UPDATE cases SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ?",
+                        [*values.values(), existing[0]])
         else:
             n = con.execute("SELECT nextval('case_seq')").fetchone()[0]
-            con.execute("INSERT INTO cases VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        [f"CASE-{n:06d}", key] + values)
+            values.update(id=f"CASE-{n:06d}", case_key=key, status="new")
+            con.execute(f"INSERT INTO cases ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})",
+                        list(values.values()))
 
 
 CASE_FIELDS = ["id", "tenant", "entity", "category", "threat", "inbound", "tier", "score", "reason", "log_count",
-               "days", "top_severity", "actions", "first_ts", "last_ts", "mitre", "mitre_name"]
+               "days", "top_severity", "actions", "first_ts", "last_ts", "mitre", "mitre_name", "status",
+               "verdict_log_count"]
 
 
 def _case_dict(row) -> dict:
     d = dict(zip(CASE_FIELDS, row))
     d["actions"] = d["actions"].split(",") if d["actions"] else []
+    d.update(verdicts.follow_up(d["status"], d["log_count"], d.pop("verdict_log_count")))
     return d
 
 
-def list_cases(con, tenant=None, tier=None, limit=1000) -> list[dict]:
+def list_cases(con, tenant=None, tier=None, status=None, limit=1000) -> list[dict]:
     where, params = [], []
+    if status == "open":
+        where.append(f"status IN ({', '.join('?' * len(verdicts.OPEN))})"); params.extend(verdicts.OPEN)
+    elif status:
+        where.append("status = ?"); params.append(status)
     if tenant:
         where.append("tenant = ?"); params.append(tenant)
     if tier:
@@ -176,6 +189,7 @@ def get_case(con, case_id: str) -> dict | None:
     cols = [d[0] for d in cur.description]
     evidence = [dict(zip(cols, r)) for r in cur.fetchall()]
     case["evidence"] = evidence
+    case["events"] = verdicts.events(con, case_id)
     case["timeline"] = dict(con.execute(f"""
         WITH g AS ({GROUPED_LOGS} WHERE tenant = ?)
         SELECT strftime(CAST(ts AS DATE), '%Y-%m-%d'), count(*) FROM g
@@ -230,9 +244,9 @@ def _iocs(evidence: list[dict], inbound: bool, is_dns: bool) -> list[dict]:
     return out
 
 
-def queue(con, tenant=None, tier=None, q=None) -> list[dict]:
+def queue(con, tenant=None, tier=None, q=None, status=None) -> list[dict]:
     """Cases grouped by entity (user/host), worst entity first."""
-    cases = list_cases(con, tenant=tenant, tier=tier, limit=100000)
+    cases = list_cases(con, tenant=tenant, tier=tier, status=status, limit=100000)
     if q:
         needle = q.lower()
         cases = [c for c in cases if needle in f"{c['id']} {c['entity']} {c['threat']} {c['category']}".lower()]

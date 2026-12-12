@@ -13,7 +13,8 @@ import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {ResponsiveContainer, BarChart, Bar, Tooltip, XAxis} from 'recharts';
 import {api, day, fmt, type CaseDetail} from './api';
-import {ScorePill, TierBadge, TIER} from './ui';
+import {FollowUpBadges, ScorePill, StatusBadge, TierBadge, TIER} from './ui';
+import {StatusEditor} from './StatusEditor';
 import {LOOKUP} from './lookup';
 import {Packets} from './Packets';
 
@@ -22,7 +23,7 @@ const EVIDENCE_COLS: [string, string, number | 'flex'][] = [
   ['destination_port', 'Port', 60], ['file_name', 'File / domain', 'flex'], ['url_domain', 'URL', 'flex'],
   ['action', 'Action', 90], ['severity', 'Severity', 100], ['rule', 'Rule', 'flex'], ['application', 'App', 110],
 ];
-export function CasePanel({id}: {id: string}) {
+export function CasePanel({id, onChanged}: {id: string; onChanged?: () => void}) {
   const [c, setC] = useState<CaseDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<Record<number, boolean>>({});
@@ -47,12 +48,15 @@ export function CasePanel({id}: {id: string}) {
           <Text type="supporting" color="secondary">Risk score</Text>
           <ScorePill score={c.score} />
           {c.inbound && <Badge variant="purple" label="Inbound" />}
+          <StatusBadge status={c.status} />
+          <FollowUpBadges recurring={c.recurring} newSince={c.new_since_verdict} />
         </HStack>
         <Heading level={3} accessibilityLevel={2}>{c.threat}</Heading>
         <Text color="secondary">{c.entity} · {fmt(c.log_count)} logs over {c.days} days · {day(c.first_ts)} → {day(c.last_ts)}</Text>
       </VStack>
       <Banner status={c.tier === 'P1' ? 'error' : c.tier === 'P2' ? 'warning' : 'info'} collapsible={false}
         title={`Why ${TIER[c.tier].label}`} description={c.reason} />
+      <StatusEditor key={c.id + c.events.length} c={c} onSaved={u => { setC(u); onChanged?.(); }} />
       <MetadataList columns="single">
         <MetadataListItem label="Category">{c.category}</MetadataListItem>
         <MetadataListItem label="Highest severity">{c.top_severity}</MetadataListItem>
@@ -66,7 +70,7 @@ export function CasePanel({id}: {id: string}) {
             <BarChart data={timeline} margin={{top: 2, right: 0, left: 0, bottom: 0}}>
               <XAxis dataKey="d" hide />
               <Tooltip formatter={(v: number) => [fmt(v), 'log']} />
-              <Bar dataKey="v" fill="var(--color-data-categorical-blue)" radius={[2, 2, 0, 0]} isAnimationActive={false} />
+              <Bar dataKey="v" fill="var(--color-data-categorical-blue)" radius={[2, 2, 0, 0]} maxBarSize={24} isAnimationActive={false} />
             </BarChart>
           </ResponsiveContainer>
         </VStack>
