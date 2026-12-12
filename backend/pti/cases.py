@@ -266,9 +266,45 @@ def get_case(con, case_id: str) -> dict | None:
                 known.add((i["type"], i["value"])); case["iocs"].append(i)
     order = {"url": 0, "domain": 1, "hash": 2, "ip": 3}  # most specific first; stable within a type
     case["iocs"].sort(key=lambda i: order.get(i["type"], 4))
+    case["related"] = related_cases(con, case["id"], tenant, case["iocs"])
     case["playbook"] = playbooks.for_case(category=category, inbound=case["inbound"],
                                           has_file=not is_dns and any(e.get("file_name") for e in evidence))
     return case
+
+
+RELATED_IOCS = 20
+RELATED_LIMIT = 20
+
+
+def related_cases(con, case_id: str, tenant: str, iocs: list[dict]) -> list[dict]:
+    """Other cases of the tenant whose logs mention one of this case's IOCs (how far it spread)."""
+    parts, params = [], []
+    for ioc in iocs[:RELATED_IOCS]:
+        kind, value = ioc["type"], ioc["value"]
+        if kind == "ip":
+            cond, args = "(source_address = ? OR destination_address = ?)", [value, value]
+        elif kind == "domain":
+            cond, args = "(file_name = ? OR url_domain = ? OR url_domain LIKE ?)", [value, value, f"{value}/%"]
+        elif kind == "hash":
+            cond, args = "file_hash = ?", [value]
+        elif kind == "url":
+            cond, args = "url_domain = ?", [value]
+        else:
+            continue
+        parts.append(f"SELECT entity, category, threat, ? AS ioc FROM g WHERE {cond}")
+        params += [value, *args]
+    if not parts:
+        return []
+    rows = con.execute(f"""
+        WITH g AS ({GROUPED_LOGS} WHERE tenant = ?), hits AS ({' UNION ALL '.join(parts)})
+        SELECT c.id, c.entity, c.threat, c.tier, c.status, list(DISTINCT h.ioc ORDER BY h.ioc)
+        FROM hits h JOIN cases c
+          ON c.tenant = ? AND c.entity = h.entity AND c.category = h.category AND c.threat = h.threat
+        WHERE c.id <> ?
+        GROUP BY c.id, c.entity, c.threat, c.tier, c.status, c.score ORDER BY c.score DESC, c.id LIMIT {RELATED_LIMIT}
+    """, [tenant, *params, tenant, case_id]).fetchall()
+    return [{"id": i, "entity": e, "threat": t, "tier": tier, "status": st, "shared": shared}
+            for i, e, t, tier, st, shared in rows]
 
 
 def case_packets(con, case_id: str) -> list[str] | None:

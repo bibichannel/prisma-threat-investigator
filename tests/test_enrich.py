@@ -273,3 +273,12 @@ def test_background_run_leaves_part_of_the_daily_quota_for_manual_lookups(client
     status = wait_for_enrichment(client)
     assert [r.url.host for r in web.calls].count("www.virustotal.com") == 4
     assert "daily quota" in status["errors"]["virustotal"]
+
+
+def test_customer_ip_ranges_are_never_sent(client, web):
+    r = client.put("/api/settings/enrichment", json={"customer_networks": ["198.51.100.0/28"]})
+    assert r.json()["customer_networks"] == ["198.51.100.0/28"]
+    upload(client, to_csv(high_allowed()))                       # target 198.51.100.7 is in the customer's range
+    wait_for_enrichment(client)
+    assert all("198.51.100.7" not in str(r.url) for r in web.calls)
+    assert client.put("/api/settings/enrichment", json={"customer_networks": ["nope"]}).status_code == 422

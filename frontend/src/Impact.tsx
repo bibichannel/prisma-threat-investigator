@@ -89,7 +89,7 @@ function InboundTargets({rows}: {rows: ImpactData['inbound_targets']}) {
   );
 }
 
-function SeverityAction({cells}: {cells: ImpactData['severity_action']}) {
+export function SeverityAction({cells}: {cells: ImpactData['severity_action']}) {
   const actions = useMemo(() => {
     const total: Record<string, number> = {};
     cells.forEach(c => { total[c.action] = (total[c.action] ?? 0) + c.logs; });
@@ -139,7 +139,7 @@ function SeverityAction({cells}: {cells: ImpactData['severity_action']}) {
   );
 }
 
-function Mitre({rows}: {rows: ImpactData['mitre']}) {
+export function Mitre({rows}: {rows: ImpactData['mitre']}) {
   const data = rows.slice(0, 10).map(r => ({...r, label: `${r.technique} ${r.name}`}));
   if (!data.length) return null;
   return (

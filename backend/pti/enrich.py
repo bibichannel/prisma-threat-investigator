@@ -61,6 +61,11 @@ def internal_suffixes(con) -> list[str]:
     return _setting(con, "internal_suffixes", DEFAULT_INTERNAL)
 
 
+def customer_networks(con) -> list[str]:
+    """The customer's own public ranges (egress NAT, published servers): treated as internal."""
+    return _setting(con, "customer_networks", [])
+
+
 def auto_enrich(con) -> bool:
     return _setting(con, "auto_enrich", True)
 
@@ -73,15 +78,25 @@ def settings(con) -> dict:
                      "usable": not s.key_required or keys.get(s.key, False)} for s in SOURCES],
         "keys": keys,
         "internal_suffixes": internal_suffixes(con),
+        "customer_networks": customer_networks(con),
         "auto_enrich": auto_enrich(con),
     }
 
 
 def update_settings(con, keys: dict | None = None, suffixes: list[str] | None = None,
-                    auto: bool | None = None) -> None:
+                    auto: bool | None = None, networks: list[str] | None = None) -> None:
     for name in keys or {}:
         if name not in KEY_NAMES:
             raise InvalidSetting(f"unknown API key name: {name}")
+    cleaned = []
+    for n in networks or []:
+        if n.strip():
+            try:
+                cleaned.append(str(ipaddress.ip_network(n.strip(), strict=False)))
+            except ValueError as e:
+                raise InvalidSetting(f"not an IP range: {n}") from e
+    if networks is not None:
+        _put(con, "customer_networks", cleaned)
     for name, value in (keys or {}).items():
         _put(con, f"key.{name}", (value or "").strip() or None)
     if suffixes is not None:
@@ -92,18 +107,38 @@ def update_settings(con, keys: dict | None = None, suffixes: list[str] | None = 
 
 # ---- what may be sent ------------------------------------------------------------------------
 
-def shareable(kind: str, value: str, suffixes: list[str]) -> bool:
-    if kind not in TYPES or not value:
-        return False
-    if kind == "hash":
-        return True
-    host = url_host(value) if kind == "url" else value
-    if kind == "ip" or _is_ip(host):
-        return packets.routable(host)
-    host = (host or "").lower().rstrip(".")
-    if "." not in host:
-        return False  # single-label names are internal
-    return not any(host == s.lstrip(".") or host.endswith("." + s.lstrip(".")) for s in suffixes)
+class Privacy:
+    """What may leave the machine: public IPs outside the customer's ranges, external domains, URLs, hashes."""
+
+    def __init__(self, suffixes: list[str], networks: list[str] = ()):
+        self.suffixes = suffixes
+        self.networks = [ipaddress.ip_network(n) for n in networks]
+
+    def internal_ip(self, ip: str) -> bool:
+        if not packets.routable(ip):
+            return True
+        addr = ipaddress.ip_address(ip)
+        return any(addr.version == n.version and addr in n for n in self.networks)
+
+    def internal_host(self, host: str) -> bool:
+        host = (host or "").lower().rstrip(".")
+        if "." not in host:
+            return True  # single-label names are internal
+        return any(host == s.lstrip(".") or host.endswith("." + s.lstrip(".")) for s in self.suffixes)
+
+    def shareable(self, kind: str, value: str) -> bool:
+        if kind not in TYPES or not value:
+            return False
+        if kind == "hash":
+            return True
+        host = url_host(value) if kind == "url" else value
+        if kind == "ip" or _is_ip(host):
+            return not self.internal_ip(host)
+        return not self.internal_host(host)
+
+
+def privacy(con) -> Privacy:
+    return Privacy(internal_suffixes(con), customer_networks(con))
 
 
 def _is_ip(text: str | None) -> bool:
@@ -147,11 +182,11 @@ class Enricher:
     def enrich(self, con, iocs: list[dict], force=False, throttle=False, skip: set[str] | None = None,
                errors: dict | None = None) -> None:
         """Look up each shareable IOC in every usable source, unless a fresh cached answer exists."""
-        suffixes = internal_suffixes(con)
+        priv = privacy(con)
         for ioc in iocs:
             if self._stop.is_set():
                 return
-            if not shareable(ioc["type"], ioc["value"], suffixes):
+            if not priv.shareable(ioc["type"], ioc["value"]):
                 continue
             fresh = set() if force else self._fresh(con, ioc["type"], ioc["value"])
             for src in SOURCES:
@@ -231,15 +266,7 @@ class Enricher:
     # -- results --
 
     def attach(self, con, iocs: list[dict]) -> list[dict]:
-        """Add `shareable` and the cached `enrichment` (or None) to each IOC."""
-        suffixes = internal_suffixes(con)
-        for ioc in iocs:
-            ioc["shareable"] = shareable(ioc["type"], ioc["value"], suffixes)
-            rows = con.execute("""SELECT source, fetched_at, verdict, summary, link, error FROM enrichment
-                                  WHERE kind = ? AND value = ?""", [ioc["type"], ioc["value"]]).fetchall() \
-                if ioc["shareable"] else []
-            ioc["enrichment"] = _summarise(rows) if rows else None
-        return iocs
+        return attach(con, iocs)
 
     # -- background job for a tenant's P1/P2 cases --
 
@@ -292,7 +319,7 @@ class Enricher:
 
         Order: P1 before P2, then traffic that was let through (alert/allow) before blocked traffic,
         then hashes and URLs before domains before IPs, then the case score."""
-        suffixes = internal_suffixes(con)
+        priv = privacy(con)
         best: dict[tuple[str, str], tuple] = {}
         for c in cases.list_cases(con, tenant=tenant, status="open", limit=100000):
             if c["tier"] not in AUTO_TIERS:
@@ -300,7 +327,7 @@ class Enricher:
             allowed = bool(ALLOWED_ACTIONS & set(c["actions"]))
             for ioc in (cases.get_case(con, c["id"]) or {}).get("iocs", []):
                 k = (ioc["type"], ioc["value"])
-                if not shareable(*k, suffixes):
+                if not priv.shareable(*k):
                     continue
                 rank = (AUTO_TIERS.index(c["tier"]), 0 if allowed else 1, TYPE_ORDER.get(ioc["type"], 9), -c["score"])
                 if k not in best or rank < best[k]:
@@ -312,6 +339,18 @@ class Enricher:
         self._stop.set()
         if self._worker:
             self._worker.join(timeout=5)
+
+
+def attach(con, iocs: list[dict]) -> list[dict]:
+    """Add `shareable` and the cached `enrichment` (or None) to each IOC."""
+    priv = privacy(con)
+    for ioc in iocs:
+        ioc["shareable"] = priv.shareable(ioc["type"], ioc["value"])
+        rows = con.execute("""SELECT source, fetched_at, verdict, summary, link, error FROM enrichment
+                              WHERE kind = ? AND value = ?""", [ioc["type"], ioc["value"]]).fetchall() \
+            if ioc["shareable"] else []
+        ioc["enrichment"] = _summarise(rows) if rows else None
+    return iocs
 
 
 def _summarise(rows) -> dict:

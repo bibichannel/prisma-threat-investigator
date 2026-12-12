@@ -27,11 +27,19 @@ Options: `pti --db /other/path.duckdb --port 8765 --no-browser`.
 2. **Overview**: impact first (likely compromised hosts, High/Critical allowed vs blocked, assets attacked from
    the internet, special IOCs, severity × action, MITRE techniques), then volume (cases per tier, daily logs,
    top log sources), and a month-over-month table (logs, High/Critical allowed, new and active cases per tier).
-3. **Search**: one box for IP, domain, URL, file hash, user, threat name or case ID, across cases and raw logs
+3. **Insights**: per month, the policy gaps found in the logs (High/Critical only alerted, proxy/VPN only
+   sinkholed, inbound threats only alerted, undecrypted TLS, noise categories, an indicator blocked in one place
+   but allowed in another) with evidence, rules involved, example cases and a recommendation; plus categories,
+   weekday × hour pattern, severity × action, MITRE techniques and top users. This is the report material.
+4. **Reports**: pick a month to get a draft (P1 cases that are not false positives and every policy gap
+   preselected, key findings written from the numbers), choose cases and policy changes, edit the title, key
+   findings and assessment, then download the English PDF (executive page + appendix: cases, IOCs with
+   enrichment, policy changes, statistics, methodology) or the Excel file (Cases, IOCs, Policy changes, Statistics).
+5. **Search**: one box for IP, domain, URL, file hash, user, threat name or case ID, across cases and raw logs
    (including decoded packet payloads), filtered by tenant, tier, action and dates.
-4. **Case queue**: cases grouped by user/host, filtered by tier, searchable by user/threat/case ID.
+6. **Case queue**: cases grouped by user/host, filtered by tier, searchable by user/threat/case ID.
    Open a case to see why it got its tier, MITRE mapping, IOCs (with VirusTotal, AbuseIPDB… lookup links),
-   a suggested playbook and the evidence logs. Packet captures from the SLS "Packet" column are decoded
+   a suggested playbook, other cases that share an IOC, and the evidence logs. Packet captures from the SLS "Packet" column are decoded
    (addresses, ports, flags, payload as text/hex, HTTP fields, URLs/IPs/commands in the payload) and can be
    downloaded as a `.pcap` for Wireshark.
 
@@ -63,6 +71,14 @@ demand. Answers are cached for 7 days.
 What is sent: only public IPs, external domains, URLs and file hashes. Private/CGNAT addresses, single-label
 names and domains under the internal suffixes set in Settings (add the customer's AD/intranet domains there)
 are never sent, and neither are user names.
+
+## Sharing outside the team
+
+The report editor offers anonymised PDF and Excel files and an anonymised raw-log CSV for the month. User
+names (with their AD domain prefix), private addresses, the customer's own public ranges (Settings → Customer
+IP ranges), internal host names, firewall rule names and the tenant name become stable aliases such as
+`user-3fa2c1`, `internal-91b0e4`, `rule-5d2a77`; the same value gets the same alias in every export from this
+installation. Public indicators stay. Packet captures are left out of the CSV.
 
 ## Data protection
 

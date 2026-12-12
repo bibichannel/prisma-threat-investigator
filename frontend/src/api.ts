@@ -14,6 +14,7 @@ export type CaseDetail = Case & {
   timeline: Record<string, number>;
   iocs: Ioc[];
   playbook: string[];
+  related: RelatedCase[];
   packets: Packet[];
   events: CaseEvent[];
 };
@@ -23,7 +24,7 @@ export type SourceResult = {source: string; label: string; verdict: Verdict | nu
 export type Enrichment = {verdict: Verdict; flagged_by: string[]; checked_at: string | null; sources: SourceResult[]};
 export type Ioc = {type: IocType; value: string; shareable?: boolean; enrichment?: Enrichment | null};
 export type EnrichSource = {name: string; label: string; types: string[]; key: string | null; key_required: boolean; signup: string; usable: boolean};
-export type EnrichSettings = {sources: EnrichSource[]; keys: Record<string, boolean>; internal_suffixes: string[]; auto_enrich: boolean};
+export type EnrichSettings = {sources: EnrichSource[]; keys: Record<string, boolean>; internal_suffixes: string[]; customer_networks: string[]; auto_enrich: boolean};
 export type EnrichStatus = {running: boolean; tenant: string | null; done: number; total: number; errors: Record<string, string>; finished_at: string | null};
 export type Packet = {
   time: string; session_id: string | null; error?: string; captured_at?: string | null;
@@ -52,6 +53,24 @@ export type Overview = {
   months: MonthRow[];
 };
 export type MonthRow = {month: string; logs: number; high_allowed: number; new_cases: number; active_cases: Record<Tier, number>};
+export type Gap = {
+  id: string; severity: 'High' | 'Medium' | 'Low'; title: string; evidence: string; recommendation: string;
+  logs: number; users: number; share: number; rules: string[]; categories: string[]; case_ids: string[]; indicators?: string[];
+};
+export type PeriodStats = {
+  tenant: string; date_from: string | null; date_to: string | null;
+  kpis: {logs: number; high_allowed: number; high_blocked: number; cases: Record<Tier, number>};
+  categories: {category: string; logs: number; cases: number; allowed: number}[];
+  hour_of_week: number[][];
+  top_users: {entity: string; logs: number}[];
+  mitre: Impact['mitre'];
+  severity_action: Impact['severity_action'];
+};
+export type Report = {
+  id: number; tenant: string; date_from: string; date_to: string; created_at: string; updated_at: string;
+  title: string; key_points: string[]; narrative: string; case_ids: string[]; gap_ids: string[];
+};
+export type RelatedCase = {id: string; entity: string; threat: string; tier: Tier; status: Status; shared: string[]};
 export type SearchResult = {
   query: string; kind: 'ip' | 'domain' | 'hash' | 'case' | 'text'; total_logs: number;
   logs: (Record<string, string | null> & {case_id: string})[]; cases: Case[];
@@ -92,10 +111,19 @@ export const api = {
     get<SearchResult>('search', p),
   enrichCase: (id: string, force = false) => post<CaseDetail>(`cases/${encodeURIComponent(id)}/enrich?force=${force}`, {}),
   enrichSettings: () => get<EnrichSettings>('settings/enrichment'),
-  saveEnrichSettings: (body: {keys?: Record<string, string>; internal_suffixes?: string[]; auto_enrich?: boolean}) =>
+  saveEnrichSettings: (body: {keys?: Record<string, string>; internal_suffixes?: string[]; customer_networks?: string[]; auto_enrich?: boolean}) =>
     send<EnrichSettings>('PUT', 'settings/enrichment', body),
   enrichRun: (tenant: string) => post<EnrichStatus>('enrich/run', {tenant}),
   enrichStatus: () => get<EnrichStatus>('enrich/status'),
+  gaps: (tenant: string, date_from?: string, date_to?: string) => get<Gap[]>('gaps', {tenant, date_from, date_to}),
+  stats: (tenant: string, date_from?: string, date_to?: string) => get<PeriodStats>('stats', {tenant, date_from, date_to}),
+  cases: (tenant: string, date_from?: string, date_to?: string) => get<Case[]>('cases', {tenant, date_from, date_to}),
+  reports: (tenant: string) => get<Report[]>('reports', {tenant}),
+  newReport: (tenant: string, month: string) => post<Report>('reports', {tenant, month}),
+  saveReport: (id: number, changes: Partial<Report>) => send<Report>('PUT', `reports/${id}`, changes),
+  reportUrl: (id: number, kind: 'pdf' | 'xlsx', anonymize = false) => `/api/reports/${id}/${kind}${anonymize ? '?anonymize=true' : ''}`,
+  logsExportUrl: (tenant: string, date_from: string, date_to: string) =>
+    `/api/export/logs.csv?${new URLSearchParams({tenant, date_from, date_to, anonymize: 'true'})}`,
   pcapUrl: (id: string) => `/api/cases/${encodeURIComponent(id)}/packets.pcap`,
   async upload(tenant: string, file: File): Promise<ImportResult> {
     const body = new FormData();

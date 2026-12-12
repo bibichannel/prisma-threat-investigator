@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from . import packets
 from .cases import GROUPED_LOGS, NOISE_CATEGORIES
+from .period import Period
 
 TIERS = ("P1", "P2", "P3")
 ALLOWED_ACTIONS = ("alert", "allow")
@@ -170,3 +171,47 @@ def tenants(con) -> list[dict]:
     """).fetchall()
     return [{"tenant": t, "logs": n, "first_ts": a and a.isoformat(), "last_ts": b and b.isoformat()}
             for t, n, a, b in rows]
+
+
+def period_stats(con, tenant: str, date_from: str | None = None, date_to: str | None = None) -> dict:
+    """Numbers for one tenant and period: report material (KPIs, categories, time pattern, MITRE, top users)."""
+    p = Period(tenant, date_from, date_to)
+    allowed = ", ".join(f"'{a}'" for a in ALLOWED_ACTIONS)
+    high = ", ".join(f"'{h}'" for h in HIGH)
+    tiered = f"""
+        WITH g AS ({GROUPED_LOGS} {p.where})
+        SELECT g.*, c.id AS case_id, c.tier, c.mitre, c.mitre_name FROM g JOIN cases c
+          ON c.tenant = g.tenant AND c.entity = g.entity AND c.category = g.category AND c.threat = g.threat
+    """
+    logs, high_allowed, high_blocked = con.execute(f"""
+        SELECT count(*), count(*) FILTER (WHERE severity IN ({high}) AND action IN ({allowed})),
+               count(*) FILTER (WHERE severity IN ({high}) AND coalesce(action, '') NOT IN ({allowed}))
+        FROM logs {p.where}""", p.params).fetchone()
+    by_tier = dict(con.execute(f"SELECT tier, count(DISTINCT case_id) FROM ({tiered}) GROUP BY tier",
+                               p.params).fetchall())
+    categories = con.execute(f"""
+        SELECT category, count(*), count(DISTINCT case_id), count(*) FILTER (WHERE action IN ({allowed}))
+        FROM ({tiered}) GROUP BY category ORDER BY 2 DESC, 1""", p.params).fetchall()
+    week = [[0] * 24 for _ in range(7)]
+    for dow, hour, n in con.execute(f"""
+        SELECT isodow(ts) - 1, hour(ts), count(*) FROM logs {p.where} AND ts IS NOT NULL GROUP BY ALL""",
+                                    p.params).fetchall():
+        week[dow][hour] = n
+    top = con.execute(f"""
+        WITH g AS ({GROUPED_LOGS} {p.where})
+        SELECT entity, count(*) AS n FROM g GROUP BY entity ORDER BY n DESC, entity LIMIT 10""", p.params).fetchall()
+    mitre = con.execute(f"""
+        SELECT mitre, any_value(mitre_name), count(DISTINCT case_id), count(*) FROM ({tiered})
+        WHERE coalesce(mitre, '') <> '' GROUP BY mitre ORDER BY 4 DESC""", p.params).fetchall()
+    sev_action = con.execute(f"""
+        SELECT severity, action, count(*) FROM logs {p.where} GROUP BY ALL ORDER BY 3 DESC""", p.params).fetchall()
+    return {
+        "tenant": tenant, "date_from": date_from, "date_to": date_to,
+        "kpis": {"logs": logs, "high_allowed": high_allowed, "high_blocked": high_blocked,
+                 "cases": {t: by_tier.get(t, 0) for t in TIERS}},
+        "categories": [{"category": c, "logs": n, "cases": k, "allowed": a} for c, n, k, a in categories],
+        "hour_of_week": week,
+        "top_users": [{"entity": e, "logs": n} for e, n in top],
+        "mitre": [{"technique": m, "name": nm, "cases": c, "logs": n} for m, nm, c, n in mitre],
+        "severity_action": [{"severity": s, "action": a, "logs": n} for s, a, n in sev_action],
+    }

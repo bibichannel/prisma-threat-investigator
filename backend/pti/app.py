@@ -1,6 +1,8 @@
 """HTTP API. Listens on localhost only; serves the built frontend when present."""
 from __future__ import annotations
 
+import csv
+import io
 import shutil
 import tempfile
 import threading
@@ -17,7 +19,10 @@ from pydantic import BaseModel
 
 STATIC = Path(__file__).parent / "static"
 
-from . import cases, db, enrich, ingest, packets, retention, search, stats, tenants, verdicts
+from .columns import SLS_COLUMNS, db_name
+from .period import Period
+from . import anonymize as anonymizer
+from . import cases, db, enrich, gaps, ingest, packets, reports, retention, search, stats, tenants, verdicts
 
 
 class StatusChange(BaseModel):
@@ -32,11 +37,25 @@ class BulkStatusChange(StatusChange):
 class EnrichmentSettings(BaseModel):
     keys: dict[str, str] | None = None
     internal_suffixes: list[str] | None = None
+    customer_networks: list[str] | None = None
     auto_enrich: bool | None = None
 
 
 class EnrichRun(BaseModel):
     tenant: str
+
+
+class NewReport(BaseModel):
+    tenant: str
+    month: str
+
+
+class ReportChanges(BaseModel):
+    title: str | None = None
+    key_points: list[str] | None = None
+    narrative: str | None = None
+    case_ids: list[str] | None = None
+    gap_ids: list[str] | None = None
 
 
 def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Callable[[], datetime] | None = None,
@@ -85,8 +104,10 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
         return [dict(zip(keys, r)) for r in rows]
 
     @app.get("/api/cases")
-    def list_cases(tenant: str | None = None, tier: str | None = None, status: str | None = None, limit: int = 1000):
-        return cases.list_cases(con.cursor(), tenant=tenant, tier=tier, status=status, limit=limit)
+    def list_cases(tenant: str | None = None, tier: str | None = None, status: str | None = None,
+                   date_from: str | None = None, date_to: str | None = None, limit: int = 1000):
+        return cases.list_cases(con.cursor(), tenant=tenant, tier=tier, status=status, date_from=date_from,
+                                date_to=date_to, limit=limit)
 
     def change_status(ids: list[str], change: StatusChange) -> int:
         try:
@@ -135,7 +156,8 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
     def put_enrichment_settings(body: EnrichmentSettings):
         c = con.cursor()
         try:
-            enrich.update_settings(c, keys=body.keys, suffixes=body.internal_suffixes, auto=body.auto_enrich)
+            enrich.update_settings(c, keys=body.keys, suffixes=body.internal_suffixes, auto=body.auto_enrich,
+                                   networks=body.customer_networks)
         except enrich.InvalidSetting as e:
             raise HTTPException(status_code=422, detail=str(e))
         return enrich.settings(c)
@@ -176,6 +198,79 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
     @app.get("/api/overview")
     def get_overview(tenant: str):
         return stats.overview(con.cursor(), tenant)
+
+    @app.get("/api/gaps")
+    def get_gaps(tenant: str, date_from: str | None = None, date_to: str | None = None):
+        return gaps.detect(con.cursor(), tenant, date_from, date_to)
+
+    @app.get("/api/stats")
+    def get_stats(tenant: str, date_from: str | None = None, date_to: str | None = None):
+        return stats.period_stats(con.cursor(), tenant, date_from, date_to)
+
+    @app.post("/api/reports", status_code=201)
+    def create_report(body: NewReport):
+        try:
+            return reports.create(con.cursor(), body.tenant, body.month)
+        except reports.InvalidReport as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+    @app.get("/api/reports")
+    def list_reports(tenant: str | None = None):
+        return reports.list_reports(con.cursor(), tenant)
+
+    def _report(c, rid: int) -> dict:
+        r = reports.get(c, rid)
+        if r is None:
+            raise HTTPException(status_code=404, detail="Report not found")
+        return r
+
+    @app.get("/api/reports/{rid}")
+    def get_report(rid: int):
+        return _report(con.cursor(), rid)
+
+    @app.put("/api/reports/{rid}")
+    def update_report(rid: int, body: ReportChanges):
+        c = con.cursor()
+        _report(c, rid)
+        return reports.update(c, rid, body.model_dump(exclude_none=True))
+
+    def _report_file(rid: int, kind: str, anon: bool) -> Response:
+        c = con.cursor()
+        r = _report(c, rid)
+        body = reports.content(c, r)
+        if anon:
+            body = anonymizer.report_content(c, body)
+        data, media = ((reports.to_pdf(body), "application/pdf") if kind == "pdf" else
+                       (reports.to_xlsx(body), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+        name = reports.filename(r, kind, anonymised=anon)
+        return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.get("/api/reports/{rid}/pdf")
+    def report_pdf(rid: int, anonymize: bool = False):
+        return _report_file(rid, "pdf", anonymize)
+
+    @app.get("/api/reports/{rid}/xlsx")
+    def report_xlsx(rid: int, anonymize: bool = False):
+        return _report_file(rid, "xlsx", anonymize)
+
+    @app.get("/api/export/logs.csv")
+    def export_logs(tenant: str, date_from: str | None = None, date_to: str | None = None, anonymize: bool = True):
+        """Raw logs of a period in the SLS column layout; anonymised unless asked otherwise."""
+        c = con.cursor()
+        period = Period(tenant, date_from, date_to)
+        cols = [db_name(col) for col in SLS_COLUMNS]
+        rows = c.execute(f"SELECT {', '.join(cols)} FROM logs {period.where} ORDER BY ts", period.params).fetchall()
+        p = anonymizer.Pseudonymizer(c, tenant) if anonymize else None
+        out = io.StringIO()
+        w = csv.DictWriter(out, fieldnames=SLS_COLUMNS)
+        w.writeheader()
+        for row in rows:
+            d = dict(zip(SLS_COLUMNS, row))
+            w.writerow(anonymizer.log_row(p, d) if p else d)
+        suffix = "-anonymised" if anonymize else ""
+        name = f"threat-logs-{'customer' if anonymize else tenant}-{date_from or 'all'}{suffix}.csv"
+        return Response(out.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.get("/api/tenants/saved")
     def get_saved_tenants():

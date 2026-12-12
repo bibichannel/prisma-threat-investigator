@@ -6,6 +6,7 @@ import {Heading} from '@astryxdesign/core/Heading';
 import {Badge} from '@astryxdesign/core/Badge';
 import {Banner} from '@astryxdesign/core/Banner';
 import {Spinner} from '@astryxdesign/core/Spinner';
+import {List, ListItem} from '@astryxdesign/core/List';
 import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
 import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
@@ -21,12 +22,14 @@ const EVIDENCE_COLS: [string, string, number | 'flex'][] = [
   ['destination_port', 'Port', 60], ['file_name', 'File / domain', 'flex'], ['url_domain', 'URL', 'flex'],
   ['action', 'Action', 90], ['severity', 'Severity', 100], ['rule', 'Rule', 'flex'], ['application', 'App', 110],
 ];
-export function CasePanel({id, onChanged}: {id: string; onChanged?: () => void}) {
+export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () => void}) {
+  const [id, setId] = useState(start);  // a related case opens in the same panel
   const [c, setC] = useState<CaseDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<Record<number, boolean>>({});
+  useEffect(() => { setId(start); }, [start]);
   useEffect(() => {
-    setC(null); setErr(null);
+    setC(null); setErr(null); setDone({});
     api.caseDetail(id).then(setC).catch(e => setErr(String(e.message ?? e)));
   }, [id]);
   if (err) return <Banner status="error" title="Could not load the case" description={err} />;
@@ -74,6 +77,17 @@ export function CasePanel({id, onChanged}: {id: string; onChanged?: () => void})
         </VStack>
       )}
       <Iocs c={c} onEnriched={setC} />
+      {c.related.length > 0 && (
+        <VStack gap={2}>
+          <Heading level={4} accessibilityLevel={3}>Other cases with the same IOC ({c.related.length})</Heading>
+          <List hasDividers density="compact">
+            {c.related.map(r => (
+              <ListItem key={r.id} label={`${r.entity} · ${r.threat}`} description={`${r.id} · shares ${r.shared.join(', ')}`}
+                onClick={() => setId(r.id)} endContent={<HStack gap={1}><StatusBadge status={r.status} /><TierBadge tier={r.tier} /></HStack>} />
+            ))}
+          </List>
+        </VStack>
+      )}
       {c.packets.length > 0 && <Packets caseId={c.id} packets={c.packets} />}
       <VStack gap={2}>
         <Heading level={4} accessibilityLevel={3}>Suggested playbook</Heading>
