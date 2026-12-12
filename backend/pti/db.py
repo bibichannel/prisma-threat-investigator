@@ -58,6 +58,13 @@ CREATE TABLE IF NOT EXISTS purged (
     PRIMARY KEY (tenant, entity, category, threat)
 );
 ALTER TABLE imports ADD COLUMN IF NOT EXISTS expired INTEGER;
+CREATE SEQUENCE IF NOT EXISTS report_seq;
+CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY DEFAULT nextval('report_seq'),
+    tenant VARCHAR, date_from DATE, date_to DATE,
+    created_at TIMESTAMP DEFAULT current_timestamp, updated_at TIMESTAMP DEFAULT current_timestamp,
+    title VARCHAR, key_points VARCHAR, narrative VARCHAR, case_ids VARCHAR, gap_ids VARCHAR
+);
 CREATE TABLE IF NOT EXISTS settings (name VARCHAR PRIMARY KEY, value VARCHAR);
 CREATE TABLE IF NOT EXISTS enrichment (
     kind VARCHAR, value VARCHAR, source VARCHAR,

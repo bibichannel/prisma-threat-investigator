@@ -66,6 +66,10 @@ export type PeriodStats = {
   mitre: Impact['mitre'];
   severity_action: Impact['severity_action'];
 };
+export type Report = {
+  id: number; tenant: string; date_from: string; date_to: string; created_at: string; updated_at: string;
+  title: string; key_points: string[]; narrative: string; case_ids: string[]; gap_ids: string[];
+};
 export type RelatedCase = {id: string; entity: string; threat: string; tier: Tier; status: Status; shared: string[]};
 export type SearchResult = {
   query: string; kind: 'ip' | 'domain' | 'hash' | 'case' | 'text'; total_logs: number;
@@ -113,6 +117,11 @@ export const api = {
   enrichStatus: () => get<EnrichStatus>('enrich/status'),
   gaps: (tenant: string, date_from?: string, date_to?: string) => get<Gap[]>('gaps', {tenant, date_from, date_to}),
   stats: (tenant: string, date_from?: string, date_to?: string) => get<PeriodStats>('stats', {tenant, date_from, date_to}),
+  cases: (tenant: string, date_from?: string, date_to?: string) => get<Case[]>('cases', {tenant, date_from, date_to}),
+  reports: (tenant: string) => get<Report[]>('reports', {tenant}),
+  newReport: (tenant: string, month: string) => post<Report>('reports', {tenant, month}),
+  saveReport: (id: number, changes: Partial<Report>) => send<Report>('PUT', `reports/${id}`, changes),
+  reportUrl: (id: number, kind: 'pdf' | 'xlsx') => `/api/reports/${id}/${kind}`,
   pcapUrl: (id: string) => `/api/cases/${encodeURIComponent(id)}/packets.pcap`,
   async upload(tenant: string, file: File): Promise<ImportResult> {
     const body = new FormData();

@@ -31,9 +31,13 @@ Options: `pti --db /other/path.duckdb --port 8765 --no-browser`.
    sinkholed, inbound threats only alerted, undecrypted TLS, noise categories, an indicator blocked in one place
    but allowed in another) with evidence, rules involved, example cases and a recommendation; plus categories,
    weekday × hour pattern, severity × action, MITRE techniques and top users. This is the report material.
-4. **Search**: one box for IP, domain, URL, file hash, user, threat name or case ID, across cases and raw logs
+4. **Reports**: pick a month to get a draft (P1 cases that are not false positives and every policy gap
+   preselected, key findings written from the numbers), choose cases and policy changes, edit the title, key
+   findings and assessment, then download the English PDF (executive page + appendix: cases, IOCs with
+   enrichment, policy changes, statistics, methodology) or the Excel file (Cases, IOCs, Policy changes, Statistics).
+5. **Search**: one box for IP, domain, URL, file hash, user, threat name or case ID, across cases and raw logs
    (including decoded packet payloads), filtered by tenant, tier, action and dates.
-5. **Case queue**: cases grouped by user/host, filtered by tier, searchable by user/threat/case ID.
+6. **Case queue**: cases grouped by user/host, filtered by tier, searchable by user/threat/case ID.
    Open a case to see why it got its tier, MITRE mapping, IOCs (with VirusTotal, AbuseIPDB… lookup links),
    a suggested playbook, other cases that share an IOC, and the evidence logs. Packet captures from the SLS "Packet" column are decoded
    (addresses, ports, flags, payload as text/hex, HTTP fields, URLs/IPs/commands in the payload) and can be

@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 STATIC = Path(__file__).parent / "static"
 
-from . import cases, db, enrich, gaps, ingest, packets, retention, search, stats, tenants, verdicts
+from . import cases, db, enrich, gaps, ingest, packets, reports, retention, search, stats, tenants, verdicts
 
 
 class StatusChange(BaseModel):
@@ -37,6 +37,19 @@ class EnrichmentSettings(BaseModel):
 
 class EnrichRun(BaseModel):
     tenant: str
+
+
+class NewReport(BaseModel):
+    tenant: str
+    month: str
+
+
+class ReportChanges(BaseModel):
+    title: str | None = None
+    key_points: list[str] | None = None
+    narrative: str | None = None
+    case_ids: list[str] | None = None
+    gap_ids: list[str] | None = None
 
 
 def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Callable[[], datetime] | None = None,
@@ -85,8 +98,10 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
         return [dict(zip(keys, r)) for r in rows]
 
     @app.get("/api/cases")
-    def list_cases(tenant: str | None = None, tier: str | None = None, status: str | None = None, limit: int = 1000):
-        return cases.list_cases(con.cursor(), tenant=tenant, tier=tier, status=status, limit=limit)
+    def list_cases(tenant: str | None = None, tier: str | None = None, status: str | None = None,
+                   date_from: str | None = None, date_to: str | None = None, limit: int = 1000):
+        return cases.list_cases(con.cursor(), tenant=tenant, tier=tier, status=status, date_from=date_from,
+                                date_to=date_to, limit=limit)
 
     def change_status(ids: list[str], change: StatusChange) -> int:
         try:
@@ -184,6 +199,48 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
     @app.get("/api/stats")
     def get_stats(tenant: str, date_from: str | None = None, date_to: str | None = None):
         return stats.period_stats(con.cursor(), tenant, date_from, date_to)
+
+    @app.post("/api/reports", status_code=201)
+    def create_report(body: NewReport):
+        try:
+            return reports.create(con.cursor(), body.tenant, body.month)
+        except reports.InvalidReport as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+    @app.get("/api/reports")
+    def list_reports(tenant: str | None = None):
+        return reports.list_reports(con.cursor(), tenant)
+
+    def _report(c, rid: int) -> dict:
+        r = reports.get(c, rid)
+        if r is None:
+            raise HTTPException(status_code=404, detail="Report not found")
+        return r
+
+    @app.get("/api/reports/{rid}")
+    def get_report(rid: int):
+        return _report(con.cursor(), rid)
+
+    @app.put("/api/reports/{rid}")
+    def update_report(rid: int, body: ReportChanges):
+        c = con.cursor()
+        _report(c, rid)
+        return reports.update(c, rid, body.model_dump(exclude_none=True))
+
+    @app.get("/api/reports/{rid}/pdf")
+    def report_pdf(rid: int):
+        c = con.cursor()
+        r = _report(c, rid)
+        return Response(reports.to_pdf(reports.content(c, r)), media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{reports.filename(r, "pdf")}"'})
+
+    @app.get("/api/reports/{rid}/xlsx")
+    def report_xlsx(rid: int):
+        c = con.cursor()
+        r = _report(c, rid)
+        return Response(reports.to_xlsx(reports.content(c, r)),
+                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{reports.filename(r, "xlsx")}"'})
 
     @app.get("/api/tenants/saved")
     def get_saved_tenants():

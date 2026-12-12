@@ -231,15 +231,7 @@ class Enricher:
     # -- results --
 
     def attach(self, con, iocs: list[dict]) -> list[dict]:
-        """Add `shareable` and the cached `enrichment` (or None) to each IOC."""
-        suffixes = internal_suffixes(con)
-        for ioc in iocs:
-            ioc["shareable"] = shareable(ioc["type"], ioc["value"], suffixes)
-            rows = con.execute("""SELECT source, fetched_at, verdict, summary, link, error FROM enrichment
-                                  WHERE kind = ? AND value = ?""", [ioc["type"], ioc["value"]]).fetchall() \
-                if ioc["shareable"] else []
-            ioc["enrichment"] = _summarise(rows) if rows else None
-        return iocs
+        return attach(con, iocs)
 
     # -- background job for a tenant's P1/P2 cases --
 
@@ -312,6 +304,18 @@ class Enricher:
         self._stop.set()
         if self._worker:
             self._worker.join(timeout=5)
+
+
+def attach(con, iocs: list[dict]) -> list[dict]:
+    """Add `shareable` and the cached `enrichment` (or None) to each IOC."""
+    suffixes = internal_suffixes(con)
+    for ioc in iocs:
+        ioc["shareable"] = shareable(ioc["type"], ioc["value"], suffixes)
+        rows = con.execute("""SELECT source, fetched_at, verdict, summary, link, error FROM enrichment
+                              WHERE kind = ? AND value = ?""", [ioc["type"], ioc["value"]]).fetchall() \
+            if ioc["shareable"] else []
+        ioc["enrichment"] = _summarise(rows) if rows else None
+    return iocs
 
 
 def _summarise(rows) -> dict:
