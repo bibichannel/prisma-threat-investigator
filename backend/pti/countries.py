@@ -41,7 +41,7 @@ NAMES = {
     "BZ": "Belize",
     "CA": "Canada",
     "CC": "Cocos (Keeling) Islands",
-    "CD": "Congo",
+    "CD": "DR Congo",
     "CF": "Central African Republic",
     "CG": "Congo",
     "CH": "Switzerland",

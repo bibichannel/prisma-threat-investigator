@@ -1,8 +1,11 @@
 """Prisma Access locations, countries (threat map), monthly trend, MTTR and the analyst triage view."""
+import io
 from dataclasses import replace
 
+from openpyxl import load_workbook
+
 from conftest import upload
-from fakelog import Event, high_allowed, inbound_blocked, malware_dns, to_csv
+from fakelog import at_location as at, high_allowed, in_month, inbound_blocked, malware_dns, to_csv
 
 PERIOD = {"date_from": "2026-11-01", "date_to": "2026-11-30"}
 
@@ -11,10 +14,6 @@ def get(client, path, **params):
     r = client.get(path, params={"tenant": "tenant-a", **params})
     assert r.status_code == 200, r.text
     return r.json()
-
-
-def at(events, location):
-    return [replace(e, location=location) for e in events]
 
 
 # ---- Prisma Access locations ---------------------------------------------------------------
@@ -61,7 +60,7 @@ def test_countries_of_inbound_attackers_and_of_allowed_outbound_traffic(client):
 # ---- trend, MTTR, false-positive rate --------------------------------------------------------
 
 def test_monthly_trend_with_time_to_resolve_and_false_positive_rate(client, clock):
-    october = [replace(e, time=e.time.replace("2026-11", "2026-10")) for e in high_allowed(user="corp\\olga")]
+    october = in_month(high_allowed(user="corp\\olga"), "2026-10")
     upload(client, to_csv(october + high_allowed() + malware_dns()))
     ids = {c["entity"]: c["id"] for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()}
     clock.advance(hours=6)
@@ -108,15 +107,13 @@ def test_report_for_one_location_with_trend_locations_and_countries(client):
     dave = [c["id"] for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()
             if c["entity"] == "corp\\dave"]
     assert rep["case_ids"] == dave
-    from openpyxl import load_workbook
-    import io
     wb = load_workbook(io.BytesIO(client.get(f"/api/reports/{rep['id']}/xlsx").content))
     assert {"Trend", "Locations", "Countries"} <= set(wb.sheetnames)
 
 
 def test_site_names_in_prisma_access_location_are_anonymised(client):
-    upload(client, to_csv(at(high_allowed(), "Acmecorp:AP-TOKYO-1")))
+    upload(client, to_csv(at(high_allowed(), "Branchsite:AP-TOKYO-1")))
     csv_text = client.get("/api/export/logs.csv", params={"tenant": "tenant-a", "anonymize": "true"}).text
-    assert "Acmecorp" not in csv_text and "site-" in csv_text
+    assert "Branchsite" not in csv_text and "site-" in csv_text
     rows = {r["location"] for r in get(client, "/api/locations", **PERIOD)}
-    assert rows == {"Acmecorp:AP-TOKYO-1"}       # the tool itself shows real names
+    assert rows == {"Branchsite:AP-TOKYO-1"}       # the tool itself shows real names

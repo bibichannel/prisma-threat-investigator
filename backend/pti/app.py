@@ -70,7 +70,8 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
 
     def now() -> datetime:
         """Naive UTC, as stored in DuckDB TIMESTAMP columns."""
-        return (clock or (lambda: datetime.now(timezone.utc)))().astimezone(timezone.utc).replace(tzinfo=None)
+        t = clock() if clock else datetime.now(timezone.utc)
+        return t.astimezone(timezone.utc).replace(tzinfo=None) if t.tzinfo else t
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -117,6 +118,8 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
     def list_cases(tenant: str | None = None, tier: str | None = None, status: str | None = None,
                    date_from: str | None = None, date_to: str | None = None, location: str | None = None,
                    limit: int = 1000):
+        if location and not tenant:
+            raise HTTPException(status_code=422, detail="location needs a tenant")
         c = con.cursor()
         found = cases.list_cases(c, tenant=tenant, tier=tier, status=status, date_from=date_from, date_to=date_to,
                                  limit=limit if not location else 1_000_000)

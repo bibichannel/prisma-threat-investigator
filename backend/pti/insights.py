@@ -106,7 +106,9 @@ def trend(con, tenant: str, location: str | None = None, months: int = TREND_MON
                     WHERE status IN ({_in(verdicts.VERDICTS)}) GROUP BY case_id)
         SELECT s.month, c.status, c.opened_at, v.at
         FROM started s JOIN cases c ON c.id = s.case_id LEFT JOIN verdict v ON v.case_id = s.case_id
-        WHERE c.status IN ({_in(verdicts.VERDICTS)})""", p.params).fetchall()
+        WHERE c.status IN ({_in(verdicts.VERDICTS)})
+          AND c.opened_import IS NOT NULL  -- cases from before opening times were recorded have no real one
+        """, p.params).fetchall()
     per_month: dict[str, list] = {}
     for month, status, opened, decided_at in decisions:
         per_month.setdefault(month, []).append((status, opened, decided_at))

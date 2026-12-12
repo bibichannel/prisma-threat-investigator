@@ -11,7 +11,7 @@ import csv
 import io
 import ipaddress
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 COLUMNS = [
     "Time Generated", "Severity", "Subtype", "Threat Name Firewall", "Threat ID", "Threat Category",
@@ -99,6 +99,15 @@ def to_xlsx(events: list[Event], sheet: str = "Raw Logs") -> bytes:
 
 
 # ---- Ready-made scenarios -------------------------------------------------------------
+
+def at_location(events: list[Event], location: str) -> list[Event]:
+    """The same events seen at another Prisma Access location (region, remote network or service connection)."""
+    return [replace(e, location=location) for e in events]
+
+
+def in_month(events: list[Event], month: str) -> list[Event]:
+    """The same events moved from November 2026 to another month ("2026-10")."""
+    return [replace(e, time=e.time.replace("2026-11", month)) for e in events]
 
 def malware_dns(user="corp\\bob", n=3, day=4) -> list[Event]:
     return [Event(time=f"2026-11-{day:02d} 10:0{i}:00 UTC", severity="Medium", threat="generic:evil-cdn.test",

@@ -62,18 +62,24 @@ export function Insights({tenant}: {tenant: string}) {
   useEffect(() => {
     if (!month) return;
     const [from, to] = monthRange(month);
-    api.locations(tenant, from, to).then(setSites).catch(e => setErr(String(e.message ?? e)));
+    let alive = true;
+    api.locations(tenant, from, to).then(s => alive && setSites(s)).catch(e => setErr(String(e.message ?? e)));
+    return () => { alive = false; };
   }, [tenant, month]);
   useEffect(() => {
     if (!month) return;
     const [from, to] = monthRange(month);
     setGaps(null); setStats(null); setGeo(null);
+    let alive = true;  // a slower answer for an earlier choice must not overwrite the current one
     Promise.all([api.gaps(tenant, from, to, loc), api.stats(tenant, from, to, loc), api.geo(tenant, from, to, loc)])
-      .then(([g, s, m]) => { setGaps(g); setStats(s); setGeo(m); }).catch(e => setErr(String(e.message ?? e)));
+      .then(([g, s, m]) => { if (alive) { setGaps(g); setStats(s); setGeo(m); } }).catch(e => setErr(String(e.message ?? e)));
+    return () => { alive = false; };
   }, [tenant, month, loc]);
   useEffect(() => {
     setTrend(null);
-    api.trend(tenant, loc).then(setTrend).catch(e => setErr(String(e.message ?? e)));
+    let alive = true;
+    api.trend(tenant, loc).then(t => alive && setTrend(t)).catch(e => setErr(String(e.message ?? e)));
+    return () => { alive = false; };
   }, [tenant, loc]);
 
   if (err) return <Banner status="error" title="Could not load insights" description={err} />;

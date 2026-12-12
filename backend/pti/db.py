@@ -82,5 +82,6 @@ CREATE TABLE IF NOT EXISTS enrichment (
 
 def connect(path: Path | str) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(str(path))
+    con.execute("SET TimeZone = 'UTC'")  # current_timestamp defaults store UTC, like the app clock
     con.execute(SCHEMA)
     return con
