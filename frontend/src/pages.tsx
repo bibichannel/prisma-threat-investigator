@@ -18,10 +18,10 @@ import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip} from 'recharts';
-import {api, day, fmt, type Group, type ImportResult, type ImportRow, type Overview as OV, type Tier} from './api';
+import {api, day, fmt, type Group, type Status, type ImportResult, type ImportRow, type Overview as OV, type Tier} from './api';
 import {CasePanel} from './CasePanel';
 import {Impact} from './Impact';
-import {LegendItem, PageHeader, ScorePill, Stat, TIER, TierBadge} from './ui';
+import {FollowUpBadges, LegendItem, PageHeader, STATUS_OPTIONS, ScorePill, Stat, StatusBadge, TIER, TierBadge} from './ui';
 
 const axis = {fontSize: 12, fill: 'var(--color-text-secondary)'};
 
@@ -104,10 +104,14 @@ export function Queue({tenant}: {tenant: string}) {
   const [tier, setTier] = useState('P1');
   const [q, setQ] = useState('');
   const [debounced, setDebounced] = useState('');
+  const [status, setStatus] = useState('open');
+  const [rev, setRev] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   useEffect(() => { const t = setTimeout(() => setDebounced(q), 250); return () => clearTimeout(t); }, [q]);
-  const {data: groups, err} = useLoad<Group[]>(() => api.queue(tenant, tier === 'all' ? undefined : tier, debounced || undefined), [tenant, tier, debounced]);
-  const {data: ov} = useLoad<OV>(() => api.overview(tenant), [tenant]);
+  const {data: groups, err} = useLoad<Group[]>(
+    () => api.queue(tenant, tier === 'all' ? undefined : tier, debounced || undefined, status === 'all' ? undefined : status),
+    [tenant, tier, debounced, status, rev]);
+  const {data: ov} = useLoad<OV>(() => api.overview(tenant), [tenant, rev]);
   return (
     <VStack gap={4}>
       <PageHeader title="Investigation queue" sub="Cases are grouped by user/host so each machine is handled once." />
@@ -116,11 +120,13 @@ export function Queue({tenant}: {tenant: string}) {
           {(['P1', 'P2', 'P3'] as Tier[]).map(t => <SegmentedControlItem key={t} value={t} label={ov ? `${t} (${fmt(ov.cases[t])})` : t} />)}
           <SegmentedControlItem value="all" label="All" />
         </SegmentedControl>
+        <Selector label="Status" isLabelHidden value={status} onChange={v => setStatus(v ?? 'open')} width={200}
+          options={[{value: 'open', label: 'Open (new + investigating)'}, ...STATUS_OPTIONS, {value: 'all', label: 'All statuses'}]} />
         <TextInput label="Search" isLabelHidden startIcon="search" placeholder="User, host, threat, case ID…" value={q} onChange={setQ} width={320} hasClear />
       </HStack>
       {err && <Banner status="error" title="Could not load the queue" description={err} />}
       {!groups ? <Spinner /> : groups.length === 0 ? (
-        <EmptyState title="No cases" description="Try another priority or search term." />
+        <EmptyState title="No cases" description="Try another priority, status or search term." />
       ) : (
         <>
           <Text type="supporting" color="secondary">{fmt(groups.length)} user/host</Text>
@@ -142,9 +148,11 @@ export function Queue({tenant}: {tenant: string}) {
                     {g.cases.map(c => (
                       <ListItem key={c.id} label={c.threat}
                         description={`${c.id} · ${fmt(c.log_count)} log · ${c.actions.join(', ')} · ${day(c.first_ts)} → ${day(c.last_ts)}`}
-                        startContent={<ScorePill score={c.score} />} endContent={<TierBadge tier={c.tier} />} onClick={() => setOpen(c.id)} />
+                        startContent={<ScorePill score={c.score} />} onClick={() => setOpen(c.id)}
+                        endContent={<HStack gap={1}><FollowUpBadges recurring={c.recurring} newSince={c.new_since_verdict} /><StatusBadge status={c.status} /><TierBadge tier={c.tier} /></HStack>} />
                     ))}
                   </List>
+                  <BulkStatus ids={g.cases.map(c => c.id)} onDone={() => setRev(r => r + 1)} />
                 </Collapsible>
               </Card>
             ))}
@@ -152,9 +160,24 @@ export function Queue({tenant}: {tenant: string}) {
         </>
       )}
       <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={760} padding={6}>
-        {open && <CasePanel id={open} />}
+        {open && <CasePanel id={open} onChanged={() => setRev(r => r + 1)} />}
       </Drawer>
     </VStack>
+  );
+}
+
+function BulkStatus({ids, onDone}: {ids: string[]; onDone: () => void}) {
+  const [status, setStatus] = useState<Status>('investigating');
+  const [busy, setBusy] = useState(false);
+  const apply = async () => {
+    setBusy(true);
+    try { await api.bulkStatus(ids, status, null); onDone(); } finally { setBusy(false); }
+  };
+  return (
+    <HStack gap={2} vAlign="end" wrap="wrap">
+      <Selector label="Set status of all cases" value={status} options={STATUS_OPTIONS} onChange={v => v && setStatus(v as Status)} width={200} />
+      <Button label={`Apply to ${ids.length} case${ids.length > 1 ? 's' : ''}`} isLoading={busy} onClick={apply} />
+    </HStack>
   );
 }
 

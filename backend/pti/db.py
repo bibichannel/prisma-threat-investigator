@@ -35,6 +35,21 @@ CREATE TABLE IF NOT EXISTS cases (
     log_count INTEGER, days INTEGER, top_severity VARCHAR, actions VARCHAR,
     first_ts TIMESTAMP, last_ts TIMESTAMP, mitre VARCHAR, mitre_name VARCHAR
 );
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS base_tier VARCHAR;
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS base_score INTEGER;
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS base_reason VARCHAR;
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS status VARCHAR DEFAULT 'new';
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS verdict_log_count INTEGER;
+UPDATE cases SET base_tier = tier, base_score = score, base_reason = reason WHERE base_tier IS NULL;
+UPDATE cases SET status = 'new' WHERE status IS NULL;
+CREATE SEQUENCE IF NOT EXISTS event_seq;
+CREATE TABLE IF NOT EXISTS case_events (
+    id INTEGER PRIMARY KEY DEFAULT nextval('event_seq'),
+    case_id VARCHAR NOT NULL,
+    created_at TIMESTAMP DEFAULT current_timestamp,
+    status VARCHAR,
+    note VARCHAR
+);
 """
 
 

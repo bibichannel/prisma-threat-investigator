@@ -1,0 +1,54 @@
+import {useState} from 'react';
+import {VStack} from '@astryxdesign/core/VStack';
+import {HStack} from '@astryxdesign/core/HStack';
+import {Text} from '@astryxdesign/core/Text';
+import {Heading} from '@astryxdesign/core/Heading';
+import {Button} from '@astryxdesign/core/Button';
+import {Banner} from '@astryxdesign/core/Banner';
+import {Selector} from '@astryxdesign/core/Selector';
+import {TextArea} from '@astryxdesign/core/TextArea';
+import {api, day, type CaseDetail, type Status} from './api';
+import {STATUS_OPTIONS, StatusBadge} from './ui';
+
+/** Status, verdict note and history of one case. */
+export function StatusEditor({c, onSaved}: {c: CaseDetail; onSaved: (c: CaseDetail) => void}) {
+  const [status, setStatus] = useState<Status>(c.status);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const changed = status !== c.status || note.trim() !== '';
+  const save = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const updated = await api.setStatus(c.id, status !== c.status ? status : null, note.trim() || null);
+      setNote(''); onSaved(updated);
+    } catch (e: any) { setErr(String(e.message ?? e)); }
+    finally { setBusy(false); }
+  };
+  return (
+    <VStack gap={3}>
+      <Heading level={4} accessibilityLevel={3}>Status and verdict</Heading>
+      <HStack gap={3} vAlign="end" wrap="wrap">
+        <Selector label="Status" value={status} options={STATUS_OPTIONS} onChange={v => v && setStatus(v as Status)} width={220} />
+        <Button variant="primary" label="Save" isLoading={busy} isDisabled={!changed} onClick={save} />
+      </HStack>
+      <TextArea label="Note" value={note} onChange={setNote} placeholder="What you checked, why this verdict…" />
+      {status === 'false_positive' && status !== c.status && (
+        <Text type="supporting" color="secondary">The case drops to P3 and stays there in later imports; new logs are still counted.</Text>
+      )}
+      {err && <Banner status="error" title="Could not save" description={err} />}
+      {c.events.length > 0 && (
+        <VStack gap={2}>
+          <Text weight="semibold">History</Text>
+          {[...c.events].reverse().map((e, i) => (
+            <HStack key={i} gap={2} vAlign="start" wrap="wrap">
+              <Text type="supporting" color="secondary">{day(e.at)}</Text>
+              {e.status && <StatusBadge status={e.status} />}
+              {e.note && <Text type="supporting">{e.note}</Text>}
+            </HStack>
+          ))}
+        </VStack>
+      )}
+    </VStack>
+  );
+}
