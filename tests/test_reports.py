@@ -27,11 +27,11 @@ def pdf_text(client, rid):
     return " ".join(p.extract_text() for p in PdfReader(io.BytesIO(r.content)).pages)
 
 
-def test_new_draft_preselects_p1_cases_and_all_gaps(client):
+def test_new_draft_preselects_p1_and_p2_cases_and_all_gaps(client):
     ids = setup(client)
     d = draft(client)
     assert (d["tenant"], d["date_from"], d["date_to"]) == ("tenant-a", "2026-11-01", "2026-11-30")
-    assert set(d["case_ids"]) == {ids["corp\\bob"], ids["corp\\dave"]}          # P1 only
+    assert d["case_ids"] == [ids["corp\\bob"], ids["corp\\dave"], ids["corp\\carol"]]   # P1 then P2, by score
     assert set(d["gap_ids"]) == {"G1", "G2"}
     assert d["title"] == "Threat investigation report: tenant-a, November 2026"
     assert any("2 High/Critical" in p for p in d["key_points"])
@@ -42,7 +42,7 @@ def test_false_positives_are_not_preselected(client):
     ids = setup(client)
     dave = ids["corp\\dave"]
     client.post(f"/api/cases/{dave}/status", json={"status": "false_positive"})
-    assert draft(client)["case_ids"] == [ids["corp\\bob"]]
+    assert draft(client)["case_ids"] == [ids["corp\\bob"], ids["corp\\carol"]]
 
 
 def test_draft_edits_are_kept(client):
@@ -68,7 +68,7 @@ def test_pdf_has_executive_page_and_appendix_with_only_selected_content(client):
                    "Reviewed with the IT team.", "corp\\dave", "High/Critical threats are only alerted",
                    "Appendix", "Methodology", "MITRE"):
         assert needle in text, needle
-    assert "corp\\bob" not in text                                    # not selected
+    assert ids["corp\\bob"] not in text                               # case not selected
     assert "Proxy/VPN avoidance is only sinkholed" not in text        # gap not selected
 
 
@@ -81,7 +81,7 @@ def test_excel_has_the_four_sheets(client):
     assert wb.sheetnames == ["Cases", "IOCs", "Policy changes", "Statistics"]
     cases = list(wb["Cases"].values)
     assert cases[0][:4] == ("Case", "Priority", "User / host", "Threat")
-    assert {row[2] for row in cases[1:]} == {"corp\\bob", "corp\\dave"}
+    assert {row[2] for row in cases[1:]} == {"corp\\bob", "corp\\dave", "corp\\carol"}
     iocs = list(wb["IOCs"].values)
     assert "Verdict" in iocs[0] and any("evil-cdn.test" in row for row in iocs[1:])
     gaps = list(wb["Policy changes"].values)

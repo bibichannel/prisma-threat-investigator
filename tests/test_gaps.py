@@ -71,3 +71,9 @@ def test_gaps_follow_the_period(client):
     upload(client, to_csv(high_allowed() + malware_dns(day=20)))
     assert "G1" not in gaps(client, date_from="2026-11-10", date_to="2026-11-30")
     assert "G1" in gaps(client, date_from="2026-11-01", date_to="2026-11-09")
+
+
+def test_bad_dates_are_rejected(client):
+    upload(client, to_csv(malware_dns()))
+    assert client.get("/api/gaps", params={"tenant": "tenant-a", "date_from": "November"}).status_code == 422
+    assert client.get("/api/stats", params={"tenant": "tenant-a", "date_to": "2026-13-01"}).status_code == 422

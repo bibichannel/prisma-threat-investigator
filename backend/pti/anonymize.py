@@ -19,14 +19,17 @@ from . import enrich
 _USER = re.compile(r"(?<![\w.\\-])[A-Za-z0-9_.-]+\\[A-Za-z0-9_.$@-]+")
 _IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 _HOST = re.compile(r"(?<![\w.-])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,63}(?![\w-])")
+_IPV6 = re.compile(r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])")
+_UNC = re.compile(r"\\\\([A-Za-z0-9_.-]+)")  # \\server\share
+MIN_LEARNED = 3  # shorter learned values are too likely to hit unrelated words
 _IP_PORT = re.compile(r"^\[?([0-9a-fA-F:.]+)\]?:\d+$")
 
 
 def secret(con) -> bytes:
-    value = enrich._setting(con, "anon_secret")
+    value = enrich.get_setting(con, "anon_secret")
     if not value:
         value = _secrets.token_hex(32)
-        enrich._put(con, "anon_secret", value)
+        enrich.put_setting(con, "anon_secret", value)
     return bytes.fromhex(value)
 
 
@@ -36,8 +39,14 @@ class Pseudonymizer:
         self._privacy = enrich.privacy(con)
         self._known: dict[str, str] = {}
         self._cache: dict[tuple[str, str], str] = {}
+        self._pattern: re.Pattern | None = None
         if tenant:
-            self._known[tenant] = "customer"
+            self._remember(tenant, "customer")
+
+    def _remember(self, value: str, alias: str) -> None:
+        if value and len(value) >= MIN_LEARNED and value.lower() not in self._known:
+            self._known[value.lower()] = alias
+            self._pattern = None
 
     def _alias(self, kind: str, value: str) -> str:
         key = (kind, value.lower())
@@ -55,23 +64,26 @@ class Pseudonymizer:
         m = _IP_PORT.match(value)  # inbound "Source User" values are "IP:port"
         if m and _is_ip(m.group(1)):
             return self.ip(m.group(1))
-        name = value.split("\\", 1)[-1]  # drop the AD domain prefix
+        prefix, _, name = value.rpartition("\\")  # drop the AD domain prefix
         alias = self._alias("user", name)
-        self._known[value] = alias
+        self._remember(value, alias)
+        self._remember(name, alias)  # the bare name, as written in notes
+        if prefix:
+            self._remember(prefix, self._alias("domain", prefix))
         return alias
 
     def ip(self, value: str | None) -> str | None:
         if not value or not _is_ip(value) or not self._privacy.internal_ip(value):
             return value
         alias = self._alias("internal", value)
-        self._known[value] = alias
+        self._remember(value, alias)
         return alias
 
     def rule(self, value: str | None) -> str | None:
         if not value:
             return value
         alias = self._alias("rule", value)
-        self._known[value] = alias
+        self._remember(value, alias)
         return alias
 
     def entity(self, value: str | None) -> str | None:
@@ -94,12 +106,16 @@ class Pseudonymizer:
         where users, addresses and rules have their own columns) and keeps exports of big months fast."""
         if not isinstance(value, str) or not value:
             return value
-        if known:
-            for original in sorted(self._known, key=len, reverse=True):
-                if original and original in value:
-                    value = value.replace(original, self._known[original])
+        if known and self._known:
+            if self._pattern is None:  # whole words only, any case: "bob" must not touch "bobcat.test"
+                words = sorted(self._known, key=len, reverse=True)
+                self._pattern = re.compile(r"(?<![\w.-])(" + "|".join(map(re.escape, words)) + r")(?![\w-])",
+                                           re.IGNORECASE)
+            value = self._pattern.sub(lambda m: self._known[m.group(0).lower()], value)
         value = _USER.sub(lambda m: self.user(m.group(0)), value)
         value = _IPV4.sub(lambda m: self.ip(m.group(0)), value)
+        value = _IPV6.sub(lambda m: self.ip(m.group(0)) if _is_ip(m.group(0)) else m.group(0), value)
+        value = _UNC.sub(lambda m: "\\\\" + self._alias("host", m.group(1)) + ".internal", value)
         return _HOST.sub(lambda m: self._host(m.group(0)), value)
 
     def _host(self, host: str) -> str:

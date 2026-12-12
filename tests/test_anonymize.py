@@ -66,3 +66,15 @@ def test_customer_public_ranges_are_anonymised_too(client):
     r = client.get(f"/api/reports/{rid}/xlsx", params={"anonymize": True})
     wb = load_workbook(io.BytesIO(r.content))
     assert not [v for ws in wb for row in ws.values for v in row if v and "198.51.100.7" in str(v)]
+
+
+def test_names_written_by_hand_are_replaced_without_touching_public_indicators(client):
+    rid = setup(client)
+    client.put(f"/api/reports/{rid}", json={
+        "title": "TENANT-A November", "key_points": ["Dave and BOB were notified.", "Indicator bobcat.test is public."],
+        "narrative": "Host \\\\fs01\\share and fd00::1 were checked."})
+    text = " ".join(p.extract_text() for p in PdfReader(io.BytesIO(
+        client.get(f"/api/reports/{rid}/pdf", params={"anonymize": True}).content)).pages)
+    for s in ("TENANT-A", "Dave", "BOB ", "fs01", "fd00::1"):
+        assert s not in text, s
+    assert "bobcat.test" in text
