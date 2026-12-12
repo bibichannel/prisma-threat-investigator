@@ -9,8 +9,27 @@ export type Case = {
 export type CaseDetail = Case & {
   evidence: Record<string, string | null>[];
   timeline: Record<string, number>;
-  iocs: {type: 'domain' | 'ip' | 'hash'; value: string}[];
+  iocs: Ioc[];
   playbook: string[];
+  packets: Packet[];
+};
+export type IocType = 'domain' | 'ip' | 'hash' | 'url' | 'command' | 'user_agent';
+export type Ioc = {type: IocType; value: string};
+export type Packet = {
+  time: string; session_id: string | null; error?: string; captured_at?: string | null;
+  ip?: {version: number; src: string; dst: string; ttl: number; protocol: string};
+  transport?: {protocol: string; src_port?: number; dst_port?: number; flags?: string[]};
+  payload_length?: number; payload_text?: string; payload_hex?: string;
+  http?: {method: string; path: string; host: string | null; user_agent: string | null} | null;
+  iocs?: Ioc[];
+};
+export type SpecialIoc = Ioc & {hosts: number; logs: number; tier: Tier; source: string};
+export type Impact = {
+  compromised_hosts: number; high_allowed: number; high_blocked: number;
+  inbound_targets: {target: string; attackers: number; logs: number; top_threat: string; allowed: number}[];
+  severity_action: {severity: string; action: string; logs: number}[];
+  mitre: {technique: string; name: string; cases: number; logs: number}[];
+  special_iocs: SpecialIoc[];
 };
 export type Group = {entity: string; cases: Case[]; max_score: number; log_count: number; tiers: Tier[]; categories: string[]};
 export type Overview = {
@@ -18,6 +37,7 @@ export type Overview = {
   cases: Record<Tier, number>; tier_logs: Record<Tier, number>;
   daily: ({day: string} & Record<Tier, number>)[];
   top_entities: {entity: string; logs: number}[];
+  impact: Impact;
 };
 export type TenantInfo = {tenant: string; logs: number; first_ts: string; last_ts: string};
 export type ImportRow = {id: number; tenant: string; filename: string; imported_at: string; rows: number; duplicates: number; first_ts: string; last_ts: string};
@@ -37,6 +57,7 @@ export const api = {
   overview: (tenant: string) => get<Overview>('overview', {tenant}),
   queue: (tenant: string, tier?: string, q?: string) => get<Group[]>('queue', {tenant, tier, q}),
   caseDetail: (id: string) => get<CaseDetail>(`cases/${encodeURIComponent(id)}`),
+  pcapUrl: (id: string) => `/api/cases/${encodeURIComponent(id)}/packets.pcap`,
   async upload(tenant: string, file: File): Promise<ImportResult> {
     const body = new FormData();
     body.append('tenant', tenant);

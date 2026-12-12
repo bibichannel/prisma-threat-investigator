@@ -7,12 +7,12 @@ import threading
 from dataclasses import asdict
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
 
 STATIC = Path(__file__).parent / "static"
 
-from . import cases, db, ingest, stats, tenants
+from . import cases, db, ingest, packets, stats, tenants
 
 
 def create_app(db_path: Path | str) -> FastAPI:
@@ -56,6 +56,14 @@ def create_app(db_path: Path | str) -> FastAPI:
         if case is None:
             raise HTTPException(status_code=404, detail="Case not found")
         return case
+
+    @app.get("/api/cases/{case_id}/packets.pcap")
+    def get_case_pcap(case_id: str):
+        raw = cases.case_packets(con.cursor(), case_id)
+        if not raw:
+            raise HTTPException(status_code=404, detail="No packet captures for this case")
+        return Response(packets.to_pcap(raw), media_type="application/vnd.tcpdump.pcap",
+                        headers={"Content-Disposition": f'attachment; filename="{case_id}.pcap"'})
 
     @app.get("/api/queue")
     def get_queue(tenant: str | None = None, tier: str | None = None, q: str | None = None):

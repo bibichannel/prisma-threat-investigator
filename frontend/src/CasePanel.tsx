@@ -14,20 +14,14 @@ import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {ResponsiveContainer, BarChart, Bar, Tooltip, XAxis} from 'recharts';
 import {api, day, fmt, type CaseDetail} from './api';
 import {ScorePill, TierBadge, TIER} from './ui';
+import {LOOKUP} from './lookup';
+import {Packets} from './Packets';
 
 const EVIDENCE_COLS: [string, string, number | 'flex'][] = [
   ['time_generated', 'Time', 190], ['source_address', 'Source', 130], ['destination_address', 'Destination', 130],
   ['destination_port', 'Port', 60], ['file_name', 'File / domain', 'flex'], ['url_domain', 'URL', 'flex'],
   ['action', 'Action', 90], ['severity', 'Severity', 100], ['rule', 'Rule', 'flex'], ['application', 'App', 110],
 ];
-const LOOKUP: Record<string, (v: string) => [string, string][]> = {
-  domain: v => [['VirusTotal', `https://www.virustotal.com/gui/domain/${v}`], ['urlscan', `https://urlscan.io/search/#${v}`],
-    ['Talos', `https://talosintelligence.com/reputation_center/lookup?search=${v}`], ['PAN URL', `https://urlfiltering.paloaltonetworks.com/query/?url=${v}`]],
-  ip: v => [['VirusTotal', `https://www.virustotal.com/gui/ip-address/${v}`], ['AbuseIPDB', `https://www.abuseipdb.com/check/${v}`],
-    ['GreyNoise', `https://viz.greynoise.io/ip/${v}`], ['Shodan', `https://www.shodan.io/host/${v}`]],
-  hash: v => [['VirusTotal', `https://www.virustotal.com/gui/file/${v}`], ['MalwareBazaar', `https://bazaar.abuse.ch/browse.php?search=sha256%3A${v}`]],
-};
-
 export function CasePanel({id}: {id: string}) {
   const [c, setC] = useState<CaseDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -81,15 +75,16 @@ export function CasePanel({id}: {id: string}) {
         <Heading level={4} accessibilityLevel={3}>IOC</Heading>
         {c.iocs.length === 0 && <Text color="secondary">No public IOCs in the evidence.</Text>}
         {c.iocs.slice(0, 12).map(i => (
-          <HStack key={i.value} gap={2} vAlign="center" wrap="wrap">
+          <HStack key={`${i.type}:${i.value}`} gap={2} vAlign="center" wrap="wrap">
             <Token size="sm" label={`${i.type}: ${i.value}`} />
-            {LOOKUP[i.type](i.value).map(([name, href]) => (
+            {(LOOKUP[i.type]?.(i.value) ?? []).map(([name, href]) => (
               <Link key={name} href={href} isExternalLink>{name}</Link>
             ))}
           </HStack>
         ))}
         <Text type="supporting" color="secondary">Automatic enrichment (VirusTotal, AbuseIPDB, OTX…) arrives in step 3. For now, use the quick links to look up manually.</Text>
       </VStack>
+      {c.packets.length > 0 && <Packets caseId={c.id} packets={c.packets} />}
       <VStack gap={2}>
         <Heading level={4} accessibilityLevel={3}>Suggested playbook</Heading>
         {c.playbook.map((s, i) => (

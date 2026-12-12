@@ -1,9 +1,13 @@
 """Aggregate numbers for the overview screen."""
 from __future__ import annotations
 
-from .cases import GROUPED_LOGS
+from . import packets
+from .cases import GROUPED_LOGS, NOISE_CATEGORIES
 
 TIERS = ("P1", "P2", "P3")
+ALLOWED_ACTIONS = ("alert", "allow")
+HIGH = ("High", "Critical")
+SPECIAL_IOC_PER_TYPE = 25
 
 
 def _tiered(tenant_filter: str) -> str:
@@ -40,7 +44,93 @@ def overview(con, tenant: str) -> dict:
         "tier_logs": {k: tier_logs.get(k, 0) for k in TIERS},
         "daily": list(daily.values()),
         "top_entities": [{"entity": e, "logs": n} for e, n in top],
+        "impact": impact(con, tenant),
     }
+
+
+def impact(con, tenant: str) -> dict:
+    """How far threats reached into the environment, and the indicators that matter."""
+    t = _tiered("WHERE tenant = ?")
+    allowed = ", ".join(f"'{a}'" for a in ALLOWED_ACTIONS)
+    high = ", ".join(f"'{h}'" for h in HIGH)
+    compromised = con.execute(
+        "SELECT count(DISTINCT entity) FROM cases WHERE tenant = ? AND tier = 'P1' AND NOT inbound", [tenant]
+    ).fetchone()[0]
+    high_allowed, high_blocked = con.execute(f"""
+        SELECT count(*) FILTER (WHERE action IN ({allowed})), count(*) FILTER (WHERE action NOT IN ({allowed}))
+        FROM logs WHERE tenant = ? AND severity IN ({high})
+    """, [tenant]).fetchone()
+    targets = con.execute(f"""
+        SELECT destination_address, count(DISTINCT source_address), count(*), mode(threat_name_firewall),
+               count(*) FILTER (WHERE action IN ({allowed}))
+        FROM logs WHERE tenant = ? AND from_zone = 'untrust'
+          AND coalesce(destination_address, '') NOT IN ('', '0.0.0.0', '::', '127.0.0.1', '::1')
+        GROUP BY 1 ORDER BY 3 DESC LIMIT 10
+    """, [tenant]).fetchall()
+    sev_action = con.execute("""
+        SELECT severity, action, count(*) FROM logs WHERE tenant = ? GROUP BY ALL ORDER BY 3 DESC
+    """, [tenant]).fetchall()
+    mitre = con.execute("""
+        SELECT mitre, any_value(mitre_name), count(*), sum(log_count) FROM cases
+        WHERE tenant = ? AND mitre <> '' GROUP BY mitre ORDER BY 4 DESC
+    """, [tenant]).fetchall()
+    return {
+        "compromised_hosts": compromised,
+        "high_allowed": high_allowed,
+        "high_blocked": high_blocked,
+        "inbound_targets": [{"target": d, "attackers": a, "logs": n, "top_threat": th, "allowed": al}
+                            for d, a, n, th, al in targets],
+        "severity_action": [{"severity": s, "action": a, "logs": n} for s, a, n in sev_action],
+        "mitre": [{"technique": m, "name": nm, "cases": c, "logs": n} for m, nm, c, n in mitre],
+        "special_iocs": _special_iocs(con, tenant, t),
+    }
+
+
+def _special_iocs(con, tenant: str, tiered_sql: str) -> list[dict]:
+    """Indicators from P1/P2 cases (excluding proxy/VPN and noise) and from packet payloads."""
+    noise = ", ".join(f"'{c}'" for c in (*NOISE_CATEGORIES, "dns-proxy"))
+    found: dict[tuple, dict] = {}
+    rank = {"P1": 0, "P2": 1, "P3": 2}
+
+    def add(kind, value, entity, tier, source, logs=1):
+        if not value:
+            return
+        item = found.setdefault((kind, value), {"type": kind, "value": value, "hosts": set(), "logs": 0,
+                                                "tier": tier, "source": source})
+        item["hosts"].add(entity)
+        item["logs"] += logs
+        if rank[tier] < rank[item["tier"]]:
+            item["tier"] = tier
+
+    rows = con.execute(f"""
+        SELECT entity, tier, inbound, category, file_name, url_domain, file_hash, source_address,
+               destination_address, count(*)
+        FROM ({tiered_sql}) WHERE tier IN ('P1', 'P2') AND category NOT IN ({noise})
+        GROUP BY ALL
+    """, [tenant]).fetchall()
+    for entity, tier, inbound, category, file_name, url_domain, file_hash, src, dst, n in rows:
+        if category.startswith("dns"):
+            add("domain", file_name, entity, tier, "dns", n)
+        add("domain", url_domain, entity, tier, "url", n)
+        add("hash", file_hash, entity, tier, "file", n)
+        ext = src if inbound else dst
+        if packets.routable(ext):
+            add("ip", ext, entity, tier, "traffic", n)
+    for entity, tier, packet in con.execute(f"""
+        SELECT entity, tier, packet FROM ({tiered_sql}) WHERE coalesce(packet, '') <> ''
+    """, [tenant]).fetchall():
+        for ioc in packets.decode(packet).get("iocs", []):
+            if ioc["type"] in ("url", "domain", "ip", "command"):
+                add(ioc["type"], ioc["value"], entity, tier, "packet")
+    out = [{**i, "hosts": len(i["hosts"])} for i in found.values()]
+    out.sort(key=lambda i: (rank[i["tier"]], -i["hosts"], -i["logs"], i["value"]))
+    per_type: dict[str, int] = {}
+    kept = []
+    for i in out:  # keep the best of every type so packet URLs are not crowded out by domains
+        per_type[i["type"]] = per_type.get(i["type"], 0) + 1
+        if per_type[i["type"]] <= SPECIAL_IOC_PER_TYPE:
+            kept.append(i)
+    return kept
 
 
 def tenants(con) -> list[dict]:
