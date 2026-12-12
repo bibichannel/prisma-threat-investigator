@@ -9,6 +9,8 @@ from fakelog import at_location as at, high_allowed, in_month, inbound_blocked, 
 
 PERIOD = {"date_from": "2026-11-01", "date_to": "2026-11-30"}
 
+DAVE, BOB = "corp\\dave", "corp\\bob"
+
 
 def get(client, path, **params):
     r = client.get(path, params={"tenant": "tenant-a", **params})
@@ -64,9 +66,9 @@ def test_monthly_trend_with_time_to_resolve_and_false_positive_rate(client, cloc
     upload(client, to_csv(october + high_allowed() + malware_dns()))
     ids = {c["entity"]: c["id"] for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()}
     clock.advance(hours=6)
-    client.post(f"/api/cases/{ids['corp\\dave']}/status", json={"status": "tp_resolved"})
+    client.post(f"/api/cases/{ids[DAVE]}/status", json={"status": "tp_resolved"})
     clock.advance(hours=4)
-    client.post(f"/api/cases/{ids['corp\\bob']}/status", json={"status": "false_positive"})
+    client.post(f"/api/cases/{ids[BOB]}/status", json={"status": "false_positive"})
     trend = {m["month"]: m for m in get(client, "/api/trend")}
     nov = trend["2026-11"]
     assert nov["high_allowed"] == 2

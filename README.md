@@ -47,11 +47,18 @@ Options: `pti --db /other/path.duckdb --port 8765 --no-browser`.
    (Cases, IOCs, Policy changes, Statistics, Trend, Locations, Countries).
 5. **Search**: one box for IP, domain, URL, file hash, user, threat name or case ID, across cases and raw logs
    (including decoded packet payloads), filtered by tenant, tier, action and dates.
-6. **Case queue**: cases grouped by user/host, filtered by tier, searchable by user/threat/case ID.
+6. **Case queue**: cases grouped by user/host or by threat, filtered by tier, searchable by user/threat/case ID.
+   Tick cases (or a whole group) to change their status in one go without opening them.
    Open a case to see why it got its tier, MITRE mapping, IOCs (with VirusTotal, AbuseIPDB… lookup links),
-   a suggested playbook, other cases that share an IOC, and the evidence logs. Packet captures from the SLS "Packet" column are decoded
+   a suggested playbook, related cases (same IOC or same threat, the ones sharing most signals first; tick them
+   to close them together), and the evidence logs. Packet captures from the SLS "Packet" column are decoded
    (addresses, ports, flags, payload as text/hex, HTTP fields, URLs/IPs/commands in the payload) and can be
    downloaded as a `.pcap` for Wireshark.
+
+7. **Allowlist**: from a case, pick at least two signals (threat, category, user/host, domain, URL, IP), one of
+   them an indicator or the user/host (a file hash alone is enough), preview which open cases it explains, and close them as false positive. A case closes
+   only when every one of its logs matches the rule. Rules also apply to later imports and are listed in
+   Settings; removing a rule does not reopen cases.
 
 ## Tier rules
 

@@ -36,4 +36,15 @@ def test_case_lists_other_cases_with_the_same_ioc(client):
     bob = cases["corp\\bob"]
     related = client.get(f"/api/cases/{bob}").json()["related"]
     assert related == [{"id": cases["corp\\amy"], "entity": "corp\\amy", "threat": "generic:evil-cdn.test",
-                        "tier": "P1", "status": "new", "shared": ["evil-cdn.test"]}]
+                        "tier": "P1", "status": "new", "shared": ["evil-cdn.test", "same threat"]}]
+
+
+def test_related_cases_sharing_more_signals_come_first(client):
+    from dataclasses import replace
+    same_threat_only = [replace(e, file_name="elsewhere.test") for e in malware_dns(user="corp\\zoe", n=1)]
+    upload(client, to_csv(malware_dns(user="corp\\bob") + same_threat_only + malware_dns(user="corp\\amy", n=1)))
+    cases = {c["entity"]: c["id"] for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()}
+    bob = cases["corp\\bob"]
+    related = client.get(f"/api/cases/{bob}").json()["related"]
+    assert [(r["entity"], r["shared"]) for r in related] == [
+        ("corp\\amy", ["evil-cdn.test", "same threat"]), ("corp\\zoe", ["same threat"])]

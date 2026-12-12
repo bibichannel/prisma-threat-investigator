@@ -35,7 +35,7 @@ def follow_up(status: str | None, log_count: int, verdict_log_count: int | None)
     return {"new_since_verdict": new_logs, "recurring": status == "tp_resolved" and new_logs > 0}
 
 
-def _analyst() -> str:
+def analyst() -> str:
     """Name recorded on history entries: the OS account running the tool (no login in this app)."""
     try:
         return getpass.getuser()
@@ -54,7 +54,7 @@ def set_status(con, case_ids: list[str], status: str | None, note: str | None, n
         raise InvalidStatus("Give a status, a note, or both")
     if status is not None and status not in STATUSES:
         raise InvalidStatus(f"Unknown status {status!r}; expected one of {', '.join(STATUSES)}")
-    by, updated = _analyst(), 0
+    by, updated = analyst(), 0
     now = now or datetime.now(timezone.utc).replace(tzinfo=None)
     con.execute("BEGIN TRANSACTION")
     try:
