@@ -39,9 +39,12 @@ Options: `pti --db /other/path.duckdb --port 8765 --no-browser`.
 4. **Reports**: pick a month, and optionally a Prisma Access location for a site report, to get a draft (P1 and
    P2 cases that are not false positives or accepted risks and every policy gap preselected, key findings written
    from the numbers), choose cases and policy changes, edit the title, key findings and assessment, then download
-   the English PDF (executive page with the change since last month + appendix: cases, IOCs with enrichment,
-   policy changes, statistics, trend, locations, countries, methodology) or the Excel file (Cases, IOCs, Policy
-   changes, Statistics, Trend, Locations, Countries).
+   an English **Word document** to finish and send (cover page; 1 executive summary with an overall assessment,
+   KPIs, key findings, top risks and priority actions; 2 threat landscape with trend, category and severity
+   charts and MITRE techniques; 3 notable incidents: what happened, impact, actions, status; 4 exposure:
+   locations, users, systems attacked from the internet, countries; 5 recommendations with effort and expected
+   effect; 6 follow-up on last month's policy gaps; appendices: IOCs, methodology, glossary) or the Excel file
+   (Cases, IOCs, Policy changes, Statistics, Trend, Locations, Countries).
 5. **Search**: one box for IP, domain, URL, file hash, user, threat name or case ID, across cases and raw logs
    (including decoded packet payloads), filtered by tenant, tier, action and dates.
 6. **Case queue**: cases grouped by user/host, filtered by tier, searchable by user/threat/case ID.
@@ -81,12 +84,13 @@ are never sent, and neither are user names.
 
 ## Sharing outside the team
 
-The report editor offers anonymised PDF and Excel files and an anonymised raw-log CSV for the month. User
+The report editor offers anonymised Word and Excel files. User
 names (with their AD domain prefix), private addresses, the customer's own public ranges (Settings → Customer
 IP ranges), internal host names, firewall rule names, remote-network/service-connection site names and the
 tenant name become stable aliases such as
 `user-3fa2c1`, `internal-91b0e4`, `rule-5d2a77`; the same value gets the same alias in every export from this
-installation. Public indicators stay. Packet captures are left out of the CSV.
+installation. Public indicators stay. (`GET /api/export/logs.csv` still gives an anonymised raw-log CSV of a period
+without packet captures, for tools or partners that need raw logs.)
 
 ## Data protection
 
@@ -101,4 +105,4 @@ installation. Public indicators stay. Packet captures are left out of the CSV.
 1. ✅ Import, case grouping, scoring, queue, case details, overview.
 2. ✅ TP/FP verdicts, linked escalation, search, 3-month retention, month-over-month.
 3. ✅ Automatic enrichment (VirusTotal, AbuseIPDB, OTX, abuse.ch, GreyNoise, Shodan InternetDB, RDAP, ipinfo).
-4. Policy gaps, statistics + MITRE, English PDF + Excel reports.
+4. Policy gaps, statistics + MITRE, English Word (.docx) + Excel reports.

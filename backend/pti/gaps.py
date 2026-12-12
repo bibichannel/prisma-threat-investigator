@@ -46,9 +46,23 @@ def _evidence(con, period: Period, condition: str, params: list | None = None) -
             "share": round(100 * logs / total, 1) if total else 0.0}
 
 
+# How much work each change is for the customer's firewall team, and what it achieves (for the report).
+EFFORT = {"G1": "Medium", "G2": "Low", "G3": "Medium", "G4": "High", "G5": "Low", "G6": "Medium", "G7": "Medium"}
+EFFECT = {
+    "G1": "Blocks {logs:,} High/Critical events that were let through ({share}% of the month's logs).",
+    "G2": "Stops proxy/VPN avoidance on {users} user/host account(s) and removes {logs:,} DNS events ({share}%).",
+    "G3": "Blocks {logs:,} inbound threat events that reached internal systems.",
+    "G4": "Brings {logs:,} TLS sessions that threat prevention cannot inspect today into inspection.",
+    "G5": "Takes {logs:,} low-value events ({share}%) out of alerting, so real threats stand out.",
+    "G6": "Stops {logs:,} allowed events for indicators that are already blocked elsewhere.",
+    "G7": "Stops {logs:,} allowed events at locations where the same threat is blocked elsewhere.",
+}
+
+
 def _gap(id_, severity, title, ev, evidence, recommendation, **extra) -> dict:
     return {"id": id_, "severity": severity, "title": title, "evidence": evidence,
-            "recommendation": recommendation, **ev, **extra}
+            "recommendation": recommendation, "effort": EFFORT[id_], "effect": EFFECT[id_].format(**ev),
+            **ev, **extra}
 
 
 def g1_high_allowed(con, period):

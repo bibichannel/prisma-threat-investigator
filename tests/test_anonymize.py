@@ -3,12 +3,19 @@ import csv
 import io
 
 from openpyxl import load_workbook
-from pypdf import PdfReader
+from docx import Document
 
 from conftest import upload, wait_for_enrichment
 from fakelog import high_allowed, malware_dns, proxy_noise, to_csv
 
 SECRETS = ("corp\\", "bob", "dave", "carol", "10.1.0.", "tenant-a", "Internet Access Rule", "intrazone-default")
+
+
+def word_text(content: bytes) -> str:
+    doc = Document(io.BytesIO(content))
+    parts = [p.text for p in doc.paragraphs] + [c.text for t in doc.tables for row in t.rows for c in row.cells]
+    parts += [p.text for s in doc.sections for p in (*s.header.paragraphs, *s.footer.paragraphs)]
+    return "\n".join(parts)
 
 
 def setup(client):
@@ -17,11 +24,11 @@ def setup(client):
     return client.post("/api/reports", json={"tenant": "tenant-a", "month": "2026-11"}).json()["id"]
 
 
-def test_anonymised_pdf_hides_people_internal_addresses_and_names(client):
+def test_anonymised_word_report_hides_people_internal_addresses_and_names(client):
     rid = setup(client)
-    r = client.get(f"/api/reports/{rid}/pdf", params={"anonymize": True})
+    r = client.get(f"/api/reports/{rid}/docx", params={"anonymize": True})
     assert r.status_code == 200 and "anonymised" in r.headers["content-disposition"]
-    text = " ".join(p.extract_text() for p in PdfReader(io.BytesIO(r.content)).pages)
+    text = word_text(r.content)
     for s in SECRETS:
         assert s not in text, s
     assert "user-" in text and "rule-" in text
@@ -73,8 +80,7 @@ def test_names_written_by_hand_are_replaced_without_touching_public_indicators(c
     client.put(f"/api/reports/{rid}", json={
         "title": "TENANT-A November", "key_points": ["Dave and BOB were notified.", "Indicator bobcat.test is public."],
         "narrative": "Host \\\\fs01\\share and fd00::1 were checked."})
-    text = " ".join(p.extract_text() for p in PdfReader(io.BytesIO(
-        client.get(f"/api/reports/{rid}/pdf", params={"anonymize": True}).content)).pages)
+    text = word_text(client.get(f"/api/reports/{rid}/docx", params={"anonymize": True}).content)
     for s in ("TENANT-A", "Dave", "BOB ", "fs01", "fd00::1"):
         assert s not in text, s
     assert "bobcat.test" in text

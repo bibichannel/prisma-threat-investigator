@@ -206,6 +206,11 @@ def period_stats(con, tenant: str, date_from: str | None = None, date_to: str | 
         WHERE coalesce(mitre, '') <> '' GROUP BY mitre ORDER BY 4 DESC""", p.params).fetchall()
     sev_action = con.execute(f"""
         SELECT severity, action, count(*) FROM logs {p.where} GROUP BY ALL ORDER BY 3 DESC""", p.params).fetchall()
+    targets = con.execute(f"""
+        SELECT destination_address, count(DISTINCT source_address), count(*), mode(threat_name_firewall),
+               count(*) FILTER (WHERE action IN ({allowed}))
+        FROM logs {p.where} AND from_zone = 'untrust' AND {_REAL_TARGET}
+        GROUP BY 1 ORDER BY 3 DESC, 1 LIMIT 10""", p.params).fetchall()
     return {
         "tenant": tenant, "date_from": date_from, "date_to": date_to, "location": location,
         "kpis": {"logs": logs, "high_allowed": high_allowed, "high_blocked": high_blocked,
@@ -215,4 +220,6 @@ def period_stats(con, tenant: str, date_from: str | None = None, date_to: str | 
         "top_users": [{"entity": e, "logs": n} for e, n in top],
         "mitre": [{"technique": m, "name": nm, "cases": c, "logs": n} for m, nm, c, n in mitre],
         "severity_action": [{"severity": s, "action": a, "logs": n} for s, a, n in sev_action],
+        "inbound_targets": [{"target": d, "attackers": a, "logs": n, "top_threat": th, "allowed": al}
+                            for d, a, n, th, al in targets],
     }

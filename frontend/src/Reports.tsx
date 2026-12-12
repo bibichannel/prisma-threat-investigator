@@ -44,7 +44,7 @@ export function Reports({tenant}: {tenant: string}) {
   if (editing) return <Editor report={editing} onClose={() => { setEditing(null); reload(); }} />;
   return (
     <VStack gap={5}>
-      <PageHeader title="Reports" sub={`Monthly customer report for ${tenant}: English PDF (executive page + appendix) and Excel.`} />
+      <PageHeader title="Reports" sub={`Monthly customer report for ${tenant}: English Word document with charts (edit it freely before sending) and Excel.`} />
       {err && <Banner status="error" title="Something went wrong" description={err} />}
       <Card>
         <HStack gap={3} vAlign="end" wrap="wrap">
@@ -87,7 +87,7 @@ function Editor({report, onClose}: {report: Report; onClose: () => void}) {
     setR(saved); setDirty(false); setMsg({ok: true, text: 'Draft saved'});
     return saved;
   };
-  const download = (kind: 'pdf' | 'xlsx', anon = false) => save().then(s => { window.location.href = api.reportUrl(s.id, kind, anon); })
+  const download = (kind: 'docx' | 'xlsx', anon = false) => save().then(s => { window.location.href = api.reportUrl(s.id, kind, anon); })
     .catch(e => setMsg({ok: false, text: String(e.message ?? e)}));
 
   return (
@@ -97,22 +97,21 @@ function Editor({report, onClose}: {report: Report; onClose: () => void}) {
           <Button variant="ghost" label="Back" onClick={onClose} />
           <Button label={dirty ? 'Save draft' : 'Saved'} isDisabled={!dirty} onClick={() => save().catch(e => setMsg({ok: false, text: String(e.message ?? e)}))} />
           <Button label="Download Excel" onClick={() => download('xlsx')} />
-          <Button variant="primary" label="Download PDF" onClick={() => download('pdf')} />
+          <Button variant="primary" label="Download Word" onClick={() => download('docx')} />
         </HStack>} />
       {msg && <Banner status={msg.ok ? 'success' : 'error'} title={msg.text} />}
       <Card>
         <HStack gap={2} vAlign="center" wrap="wrap">
           <Text weight="semibold">Sharing outside the team?</Text>
-          <Button size="sm" label="Anonymised PDF" onClick={() => download('pdf', true)} />
+          <Button size="sm" label="Anonymised Word" onClick={() => download('docx', true)} />
           <Button size="sm" label="Anonymised Excel" onClick={() => download('xlsx', true)} />
-          <Button size="sm" variant="ghost" label="Anonymised raw logs (CSV)" onClick={() => { window.location.href = api.logsExportUrl(r.tenant, r.date_from, r.date_to); }} />
-          <Text type="supporting" color="secondary">User names, internal and customer IPs, internal host names, rule and tenant names become stable aliases; public indicators stay.</Text>
+          <Text type="supporting" color="secondary">User names, internal and customer IPs, internal host and site names, rule and tenant names become stable aliases; public indicators stay.</Text>
         </HStack>
       </Card>
       <Card>
         <VStack gap={3}>
           <TextInput label="Title" value={r.title} onChange={v => edit({title: v})} />
-          <TextArea label="Key findings" description="One per line; shown as bullets on the executive page (3–5 work best)."
+          <TextArea label="Key findings" description="One per line; shown as bullets in the executive summary (3–5 work best)."
             value={points} onChange={v => { setPoints(v); setDirty(true); }} rows={6} />
           <TextArea label="Assessment (optional)" description="Your own words for the customer, shown under the key findings."
             value={r.narrative} onChange={v => edit({narrative: v})} rows={5} />
@@ -121,7 +120,7 @@ function Editor({report, onClose}: {report: Report; onClose: () => void}) {
       <Card>
         <VStack gap={2}>
           <Heading level={4} accessibilityLevel={2}>Cases in the report ({r.case_ids.length})</Heading>
-          <Text type="supporting" color="secondary">P1 and P2 cases active this month. The five highest go on the executive page; all selected cases are in the appendix and the Excel file.</Text>
+          <Text type="supporting" color="secondary">P1 and P2 cases active this month. The top three are the "Top risks" of the executive summary; every selected case gets its own write-up under "Notable incidents" and a row in Excel.</Text>
           {!cases ? <Spinner /> : cases.length === 0 ? <Text color="secondary">No P1/P2 case this month.</Text> : cases.map(c => (
             <HStack key={c.id} gap={2} vAlign="center" wrap="wrap">
               <CheckboxInput label={`${c.id} · ${c.entity} · ${c.threat}`} value={r.case_ids.includes(c.id)} onChange={v => toggle('case_ids', c.id, v)} />

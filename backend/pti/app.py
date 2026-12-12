@@ -275,14 +275,15 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
         body = reports.content(c, r)
         if anon:
             body = anonymizer.report_content(c, body)
-        data, media = ((reports.to_pdf(body), "application/pdf") if kind == "pdf" else
+        data, media = ((reports.to_docx(body), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                       if kind == "docx" else
                        (reports.to_xlsx(body), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
         name = reports.filename(r, kind, anonymised=anon)
         return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
-    @app.get("/api/reports/{rid}/pdf")
-    def report_pdf(rid: int, anonymize: bool = False):
-        return _report_file(rid, "pdf", anonymize)
+    @app.get("/api/reports/{rid}/docx")
+    def report_docx(rid: int, anonymize: bool = False):
+        return _report_file(rid, "docx", anonymize)
 
     @app.get("/api/reports/{rid}/xlsx")
     def report_xlsx(rid: int, anonymize: bool = False):
