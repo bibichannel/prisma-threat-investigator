@@ -1,0 +1,21 @@
+# --- Customer data must never be committed ---
+*.csv
+*.xlsx
+*.xls
+*.duckdb
+*.duckdb.wal
+*.parquet
+*.pkl
+data/
+exports/
+reports/
+.sensitive-patterns
+.env
+# --- build ---
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+node_modules/
+frontend/dist/
+backend/pti/static/
