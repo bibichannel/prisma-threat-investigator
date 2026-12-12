@@ -20,6 +20,7 @@ import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip} from 'recharts';
 import {api, day, fmt, type Group, type ImportResult, type ImportRow, type Overview as OV, type Tier} from './api';
 import {CasePanel} from './CasePanel';
+import {Impact} from './Impact';
 import {LegendItem, PageHeader, ScorePill, Stat, TIER, TierBadge} from './ui';
 
 const axis = {fontSize: 12, fill: 'var(--color-text-secondary)'};
@@ -54,6 +55,8 @@ export function Overview({tenant, go}: {tenant: string; go: (p: string) => void}
           title={`${top.entity} produced ${topShare.toFixed(1)}% of this tenant's logs`}
           description="A single source producing most logs is usually noise (Proxy/VPN, misconfiguration). Check its cases in the queue." />
       )}
+      <Impact data={ov.impact} />
+      <Heading level={3} accessibilityLevel={2}>Volume</Heading>
       <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={4}>
         <Stat label="Threat logs" value={fmt(ov.logs)} />
         <Stat label="Cases after grouping" value={fmt(totalCases)} hint={totalCases ? `${Math.round(ov.logs / totalCases)}x less to read` : undefined} />

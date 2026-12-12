@@ -12,7 +12,7 @@ import math
 
 import duckdb
 
-from . import playbooks
+from . import packets, playbooks
 
 SEV_WEIGHT = {"Critical": 40, "High": 30, "Medium": 15, "Low": 6, "Informational": 2}
 P1_CATEGORIES = {"dns-c2", "botnet", "dns-malware", "cryptominer", "dns-phishing", "hacktool"}
@@ -106,12 +106,14 @@ def rebuild(con: duckdb.DuckDBPyConnection, tenant: str) -> None:
         WITH g AS ({GROUPED_LOGS} WHERE tenant = ?)
         SELECT entity, category, threat, bool_or(inbound), count(*),
                count(DISTINCT CAST(ts AS DATE)), min(ts), max(ts),
-               list(DISTINCT severity), list(DISTINCT action),
+               list(DISTINCT severity) FILTER (WHERE severity IS NOT NULL),
+               list(DISTINCT action) FILTER (WHERE coalesce(action, '') <> ''),
                bool_or(subtype = ?)
         FROM g GROUP BY ALL
     """, [tenant, MALWARE_SUBTYPE]).fetchall()
     for entity, category, threat, inbound, count, days, first, last, sevs, acts, malware in rows:
-        top = max(sevs, key=lambda s: SEV_WEIGHT.get(s, 0))
+        top = max(sevs or ["Informational"], key=lambda s: SEV_WEIGHT.get(s, 0))
+        acts = acts or []
         tier, score, reason = classify(category=category, top_severity=top, actions=set(acts), inbound=inbound,
                                        malware=malware, count=count, days=days)
         key = case_key(tenant, entity, category, threat)
@@ -180,10 +182,32 @@ def get_case(con, case_id: str) -> dict | None:
         WHERE entity = ? AND category = ? AND threat = ? GROUP BY 1 ORDER BY 1
     """, [tenant, entity, category, threat]).fetchall())
     is_dns = category.startswith("dns")
+    case["packets"] = [{"time": e["time_generated"], "session_id": e["session_id"], **packets.decode(e["packet"])}
+                       for e in evidence if e.get("packet")]
     case["iocs"] = _iocs(evidence, case["inbound"], is_dns)
+    known = {(i["type"], i["value"]) for i in case["iocs"]}
+    for p in case["packets"]:
+        for i in p.get("iocs", []):
+            if i["type"] in ("url", "ip", "domain") and (i["type"], i["value"]) not in known:
+                known.add((i["type"], i["value"])); case["iocs"].append(i)
+    order = {"url": 0, "domain": 1, "hash": 2, "ip": 3}  # most specific first; stable within a type
+    case["iocs"].sort(key=lambda i: order.get(i["type"], 4))
     case["playbook"] = playbooks.for_case(category=category, inbound=case["inbound"],
                                           has_file=not is_dns and any(e.get("file_name") for e in evidence))
     return case
+
+
+def case_packets(con, case_id: str) -> list[str] | None:
+    """Raw "Packet" values of every log of a case (None when the case does not exist)."""
+    row = con.execute("SELECT case_key FROM cases WHERE id = ?", [case_id]).fetchone()
+    if not row:
+        return None
+    tenant, entity, category, threat = json.loads(row[0])
+    return [r[0] for r in con.execute(f"""
+        WITH g AS ({GROUPED_LOGS} WHERE tenant = ?)
+        SELECT packet FROM g WHERE entity = ? AND category = ? AND threat = ? AND coalesce(packet, '') <> ''
+        ORDER BY ts
+    """, [tenant, entity, category, threat]).fetchall()]
 
 
 def _iocs(evidence: list[dict], inbound: bool, is_dns: bool) -> list[dict]:
