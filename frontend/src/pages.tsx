@@ -1,0 +1,222 @@
+import {useEffect, useMemo, useRef, useState} from 'react';
+import {VStack} from '@astryxdesign/core/VStack';
+import {HStack} from '@astryxdesign/core/HStack';
+import {Grid} from '@astryxdesign/core/Grid';
+import {Text} from '@astryxdesign/core/Text';
+import {Heading} from '@astryxdesign/core/Heading';
+import {Card} from '@astryxdesign/core/Card';
+import {Banner} from '@astryxdesign/core/Banner';
+import {Button} from '@astryxdesign/core/Button';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {Collapsible} from '@astryxdesign/core/Collapsible';
+import {List, ListItem} from '@astryxdesign/core/List';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {Selector} from '@astryxdesign/core/Selector';
+import {Spinner} from '@astryxdesign/core/Spinner';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {ProgressBar} from '@astryxdesign/core/ProgressBar';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Table, pixel, proportional} from '@astryxdesign/core/Table';
+import {ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip} from 'recharts';
+import {api, day, fmt, type Group, type ImportResult, type ImportRow, type Overview as OV, type Tier} from './api';
+import {CasePanel} from './CasePanel';
+import {LegendItem, PageHeader, ScorePill, Stat, TIER, TierBadge} from './ui';
+
+const axis = {fontSize: 12, fill: 'var(--color-text-secondary)'};
+
+function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
+  const [data, setData] = useState<T | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setErr(null);
+    fn().then(d => alive && setData(d)).catch(e => alive && setErr(String(e.message ?? e)));
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  return {data, err};
+}
+
+/* ================= OVERVIEW ================= */
+export function Overview({tenant, go}: {tenant: string; go: (p: string) => void}) {
+  const {data: ov, err} = useLoad<OV>(() => api.overview(tenant), [tenant]);
+  if (err) return <Banner status="error" title="Could not load the overview" description={err} />;
+  if (!ov) return <Spinner />;
+  const totalCases = ov.cases.P1 + ov.cases.P2 + ov.cases.P3;
+  const top = ov.top_entities[0];
+  const topShare = top && ov.logs ? (100 * top.logs) / ov.logs : 0;
+  return (
+    <VStack gap={6}>
+      <PageHeader title="Overview" sub={`Tenant ${tenant} · ${day(ov.period[0])} → ${day(ov.period[1])}`}
+        end={<Button variant="primary" label="Open P1 queue" onClick={() => go('queue')} />} />
+      {topShare >= 20 && (
+        <Banner status="warning" collapsible={false}
+          title={`${top.entity} produced ${topShare.toFixed(1)}% of this tenant's logs`}
+          description="A single source producing most logs is usually noise (Proxy/VPN, misconfiguration). Check its cases in the queue." />
+      )}
+      <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={4}>
+        <Stat label="Threat logs" value={fmt(ov.logs)} />
+        <Stat label="Cases after grouping" value={fmt(totalCases)} hint={totalCases ? `${Math.round(ov.logs / totalCases)}x less to read` : undefined} />
+        <Stat label="P1 · act now" value={fmt(ov.cases.P1)} hint={`${fmt(ov.tier_logs.P1)} related logs`} />
+        <Stat label="P2 · review" value={fmt(ov.cases.P2)} hint={`${fmt(ov.tier_logs.P2)} related logs`} />
+      </Grid>
+      <VStack gap={3}>
+        <Heading level={4} accessibilityLevel={2}>Daily logs by priority</Heading>
+        <Grid columns={{minWidth: 300, max: 3, repeat: 'fit'}} gap={4}>
+          {(['P1', 'P2', 'P3'] as Tier[]).map(t => (
+            <Card key={t}>
+              <VStack gap={2}>
+                <HStack hAlign="between"><LegendItem color={TIER[t].color} label={TIER[t].label} /><Text type="supporting" color="secondary">{fmt(ov.tier_logs[t])} logs</Text></HStack>
+                <ResponsiveContainer width="100%" height={140}>
+                  <BarChart data={ov.daily} margin={{top: 5, right: 4, left: 0, bottom: 0}}>
+                    <CartesianGrid vertical={false} stroke="var(--color-border)" />
+                    <XAxis dataKey="day" tick={axis} axisLine={false} tickLine={false} tickFormatter={d => d.slice(5)} minTickGap={24} />
+                    <YAxis tick={axis} axisLine={false} tickLine={false} width={48} tickFormatter={fmt} />
+                    <Tooltip formatter={(v: number) => [fmt(v), t]} cursor={{fill: 'var(--color-background-muted)'}} />
+                    <Bar dataKey={t} fill={TIER[t].color} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </VStack>
+            </Card>
+          ))}
+        </Grid>
+        <Text type="supporting" color="secondary">Each chart has its own scale.</Text>
+      </VStack>
+      <Card>
+        <VStack gap={3}>
+          <Heading level={4} accessibilityLevel={2}>Top log sources</Heading>
+          <Table density="compact" idKey="entity" data={ov.top_entities as any} columns={[
+            {key: 'entity', header: 'User / host'},
+            {key: 'logs', header: 'Logs', align: 'end', width: pixel(120), renderCell: (r: any) => fmt(r.logs)},
+            {key: 's', header: '% tenant', align: 'end', width: pixel(100), renderCell: (r: any) => `${((100 * r.logs) / ov.logs).toFixed(1)}%`},
+          ] as any} />
+        </VStack>
+      </Card>
+    </VStack>
+  );
+}
+
+/* ================= QUEUE (variant B: grouped by user/host) ================= */
+export function Queue({tenant}: {tenant: string}) {
+  const [tier, setTier] = useState('P1');
+  const [q, setQ] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => { const t = setTimeout(() => setDebounced(q), 250); return () => clearTimeout(t); }, [q]);
+  const {data: groups, err} = useLoad<Group[]>(() => api.queue(tenant, tier === 'all' ? undefined : tier, debounced || undefined), [tenant, tier, debounced]);
+  const {data: ov} = useLoad<OV>(() => api.overview(tenant), [tenant]);
+  return (
+    <VStack gap={4}>
+      <PageHeader title="Investigation queue" sub="Cases are grouped by user/host so each machine is handled once." />
+      <HStack gap={3} vAlign="end" wrap="wrap">
+        <SegmentedControl label="Priority" value={tier} onChange={setTier}>
+          {(['P1', 'P2', 'P3'] as Tier[]).map(t => <SegmentedControlItem key={t} value={t} label={ov ? `${t} (${fmt(ov.cases[t])})` : t} />)}
+          <SegmentedControlItem value="all" label="All" />
+        </SegmentedControl>
+        <TextInput label="Search" isLabelHidden startIcon="search" placeholder="User, host, threat, case ID…" value={q} onChange={setQ} width={320} hasClear />
+      </HStack>
+      {err && <Banner status="error" title="Could not load the queue" description={err} />}
+      {!groups ? <Spinner /> : groups.length === 0 ? (
+        <EmptyState title="No cases" description="Try another priority or search term." />
+      ) : (
+        <>
+          <Text type="supporting" color="secondary">{fmt(groups.length)} user/host</Text>
+          <VStack gap={2}>
+            {groups.map(g => (
+              <Card key={g.entity} padding={3}>
+                <Collapsible defaultIsOpen={false} trigger={
+                  <HStack gap={3} vAlign="center" hAlign="between" width="100%">
+                    <HStack gap={3} vAlign="center">
+                      <ScorePill score={g.max_score} />
+                      <VStack gap={0}>
+                        <Text weight="semibold">{g.entity}</Text>
+                        <Text type="supporting" color="secondary">{g.cases.length} case · {fmt(g.log_count)} log · {g.categories.slice(0, 4).join(', ')}</Text>
+                      </VStack>
+                    </HStack>
+                    <HStack gap={1}>{g.tiers.map(t => <TierBadge key={t} tier={t} />)}</HStack>
+                  </HStack>}>
+                  <List hasDividers density="compact">
+                    {g.cases.map(c => (
+                      <ListItem key={c.id} label={c.threat}
+                        description={`${c.id} · ${fmt(c.log_count)} log · ${c.actions.join(', ')} · ${day(c.first_ts)} → ${day(c.last_ts)}`}
+                        startContent={<ScorePill score={c.score} />} endContent={<TierBadge tier={c.tier} />} onClick={() => setOpen(c.id)} />
+                    ))}
+                  </List>
+                </Collapsible>
+              </Card>
+            ))}
+          </VStack>
+        </>
+      )}
+      <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={760} padding={6}>
+        {open && <CasePanel id={open} />}
+      </Drawer>
+    </VStack>
+  );
+}
+
+/* ================= IMPORT ================= */
+const OTHER = 'Other name…';
+
+export function Imports({onImported}: {onImported: (tenant: string) => void}) {
+  const [choice, setChoice] = useState<string | null>(null);
+  const [otherName, setOtherName] = useState('');
+  const tenant = choice === OTHER ? otherName : choice ?? '';
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<ImportResult | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [rev, setRev] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const {data: rows} = useLoad<ImportRow[]>(() => api.imports(), [rev]);
+  const {data: saved} = useLoad<string[]>(() => api.savedTenants(), [rev]);
+  useEffect(() => {
+    if (!saved || choice !== null) return;
+    const last = rows?.[0]?.tenant;  // newest import first
+    setChoice(last && saved.includes(last) ? last : saved[0] ?? OTHER);
+  }, [saved, rows]);
+  const pick = async (f: File | undefined) => {
+    if (!f || !tenant.trim()) return;
+    setBusy(true); setErr(null); setResult(null);
+    try {
+      const r = await api.upload(tenant.trim(), f);
+      setResult(r); setChoice(r.tenant); setOtherName(''); setRev(x => x + 1); onImported(r.tenant);
+    } catch (e: any) { setErr(String(e.message ?? e)); }
+    finally { setBusy(false); if (input.current) input.current.value = ''; }
+  };
+  const cols = useMemo(() => [
+    {key: 'tenant', header: 'Tenant', width: pixel(110)},
+    {key: 'filename', header: 'File', width: proportional(1)},
+    {key: 'period', header: 'Log period', width: pixel(280), renderCell: (r: ImportRow) => `${day(r.first_ts)} → ${day(r.last_ts)}`},
+    {key: 'rows', header: 'New rows', align: 'end', width: pixel(110), renderCell: (r: ImportRow) => fmt(r.rows ?? 0)},
+    {key: 'duplicates', header: 'Duplicates', align: 'end', width: pixel(90), renderCell: (r: ImportRow) => fmt(r.duplicates ?? 0)},
+    {key: 'imported_at', header: 'Imported at', width: pixel(170), renderCell: (r: ImportRow) => day(r.imported_at)},
+  ], []);
+  return (
+    <VStack gap={5}>
+      <PageHeader title="Import logs" sub="CSV or XLSX export from Strata Logging Service. Data stays on this machine." />
+      <Card>
+        <VStack gap={4}>
+          <HStack gap={3} vAlign="end" wrap="wrap">
+            <Selector label="Tenant" value={choice} onChange={setChoice} options={[...(saved ?? []), OTHER]} width={220} />
+            {choice === OTHER && (
+              <TextInput label="New tenant name" value={otherName} onChange={setOtherName} placeholder="Saved for next imports" width={240} />
+            )}
+            <Button variant="primary" label={busy ? 'Importing…' : 'Choose file and import'} isLoading={busy} isDisabled={!tenant.trim()} onClick={() => input.current?.click()} />
+            <input ref={input} type="file" accept=".csv,.xlsx" hidden onChange={e => pick(e.target.files?.[0])} />
+          </HStack>
+          {busy && <VStack gap={1}><ProgressBar label="Importing" isIndeterminate /><Text type="supporting" color="secondary">Large XLSX files can take a minute or more.</Text></VStack>}
+          {err && <Banner status="error" title="Import failed" description={err} />}
+          {result && (
+            <Banner status="success" collapsible={false} title={`Imported ${fmt(result.rows)} logs into ${result.tenant}`}
+              description={`${fmt(result.duplicates)} duplicate rows skipped.${result.missing_columns.length ? ` Missing optional columns: ${result.missing_columns.join(', ')}.` : ''}`} />
+          )}
+        </VStack>
+      </Card>
+      <VStack gap={2}>
+        <Heading level={4} accessibilityLevel={2}>Import history</Heading>
+        <Table data={(rows ?? []) as any} columns={cols as any} idKey="id" density="compact"
+          emptyState={<EmptyState title="No imports yet" isCompact />} />
+      </VStack>
+    </VStack>
+  );
+}

@@ -1,0 +1,225 @@
+"""Case engine: groups logs into cases, scores them and assigns a tier.
+
+A case is one (tenant, entity, category, threat) over all time. The entity is the
+source user (or source IP when no user); traffic from the internet is grouped by the
+internal target instead. All proxy/VPN-avoidance domains of one entity form one case.
+"""
+from __future__ import annotations
+
+import ipaddress
+import json
+import math
+
+import duckdb
+
+from . import playbooks
+
+SEV_WEIGHT = {"Critical": 40, "High": 30, "Medium": 15, "Low": 6, "Informational": 2}
+P1_CATEGORIES = {"dns-c2", "botnet", "dns-malware", "cryptominer", "dns-phishing", "hacktool"}
+P2_CATEGORIES = {"dns-proxy", "grayware", "dns-grayware", "ddns", "dns-ddns", "insecure-credentials", "brute-force",
+                 "code-execution", "inline-cloud-exploit", "overflow", "info-leak", "pe"}
+NOISE_CATEGORIES = {"dns-parked", "dns-benign", "dns-adtracking", "dns-new-domain", "protocol-anomaly"}
+MALWARE_SUBTYPE = "wildfire-virus"
+PROXY_THREAT = "Proxy/VPN avoidance (all domains)"
+REPEAT_P2 = 50
+EVIDENCE_LIMIT = 200  # newest logs shown on a case
+QUEUE_LIMIT = 500  # entity groups returned by the queue
+
+MITRE = {
+    "dns-proxy": ("T1090", "Proxy"), "dns-c2": ("T1071.004", "Application Layer Protocol: DNS"),
+    "botnet": ("T1071", "Application Layer Protocol"), "dns-malware": ("T1071.004", "Application Layer Protocol: DNS"),
+    "cryptominer": ("T1496", "Resource Hijacking"), "dns-phishing": ("T1566", "Phishing"),
+    "code-execution": ("T1190", "Exploit Public-Facing Application"), "brute-force": ("T1110", "Brute Force"),
+    "info-leak": ("T1595", "Active Scanning"), "inline-cloud-exploit": ("T1059", "Command and Scripting Interpreter"),
+    "overflow": ("T1203", "Exploitation for Client Execution"), "dns-ddns": ("T1568", "Dynamic Resolution"),
+    "grayware": ("T1583.001", "Acquire Infrastructure: Domains"), "ddns": ("T1568", "Dynamic Resolution"),
+    "dns-grayware": ("T1583.001", "Acquire Infrastructure: Domains"),
+    "dns-new-domain": ("T1583.001", "Acquire Infrastructure: Domains"),
+    "dns-parked": ("T1583.001", "Acquire Infrastructure: Domains"),
+    "insecure-credentials": ("T1552", "Unsecured Credentials"), "pe": ("T1204.002", "User Execution: Malicious File"),
+    "hacktool": ("T1588.002", "Obtain Capabilities: Tool"), "protocol-anomaly": ("T1071.001", "Web Protocols"),
+}
+
+GROUPED_LOGS = """
+    SELECT tenant,
+           CASE WHEN from_zone = 'untrust' THEN 'Internet → ' || coalesce(destination_address, '?')
+                ELSE coalesce(nullif(source_user, ''), source_address) END AS entity,
+           threat_category AS category,
+           CASE WHEN threat_category = 'dns-proxy' THEN '{proxy}' ELSE threat_name_firewall END AS threat,
+           from_zone = 'untrust' AS inbound,
+           *
+    FROM logs
+""".format(proxy=PROXY_THREAT)
+
+
+def case_key(tenant, entity, category, threat) -> str:
+    return json.dumps([tenant, entity, category, threat], ensure_ascii=False)
+
+
+def classify(*, category, top_severity, actions, inbound, malware, count, days):
+    """Return (tier, score, reason). Pure function: the rules of the spec."""
+    allowed = "alert" in actions
+    high = top_severity in ("High", "Critical")
+    reasons = []
+    if allowed:
+        reasons.append("traffic was allowed (action=alert)")
+    if "sinkhole" in actions and category not in NOISE_CATEGORIES:
+        reasons.append("host queried a malicious domain (DNS sinkhole)")
+    if malware:
+        reasons.append("WildFire flagged a malicious file")
+    if inbound:
+        reasons.append("attack from the internet" + (" (blocked)" if not allowed else ""))
+    if count >= REPEAT_P2:
+        reasons.append(f"repeated {count} times")
+    reasons.append(f"top severity {top_severity}")
+
+    if inbound and not allowed:
+        tier = "P2" if high and count >= 3 else "P3"
+    elif category in P1_CATEGORIES or malware or (allowed and high):
+        tier = "P1"
+    elif category in P2_CATEGORIES or (count >= REPEAT_P2 and category not in NOISE_CATEGORIES):
+        tier = "P2"
+    else:
+        tier = "P3"
+
+    raw = SEV_WEIGHT.get(top_severity, 2)
+    raw += 15 if (allowed and high) else 8 if allowed else 0
+    if category in P1_CATEGORIES or malware:
+        raw += 45 if category in ("dns-c2", "botnet") else 35
+    elif category == "dns-proxy":
+        raw += 10
+    raw += min(15, round(5 * math.log10(count + 1))) + min(10, days // 3)
+    if category in NOISE_CATEGORIES:
+        raw -= 15
+    if tier == "P1":
+        score = 70 + min(29, round(raw * 0.3))
+    elif tier == "P2":
+        score = 40 + min(29, round(raw * 0.3))
+    else:
+        score = max(1, min(39, round(raw * 0.45)))
+    return tier, score, "; ".join(reasons)
+
+
+def rebuild(con: duckdb.DuckDBPyConnection, tenant: str) -> None:
+    """Recompute every case of a tenant from its logs, keeping existing case ids."""
+    rows = con.execute(f"""
+        WITH g AS ({GROUPED_LOGS} WHERE tenant = ?)
+        SELECT entity, category, threat, bool_or(inbound), count(*),
+               count(DISTINCT CAST(ts AS DATE)), min(ts), max(ts),
+               list(DISTINCT severity), list(DISTINCT action),
+               bool_or(subtype = ?)
+        FROM g GROUP BY ALL
+    """, [tenant, MALWARE_SUBTYPE]).fetchall()
+    for entity, category, threat, inbound, count, days, first, last, sevs, acts, malware in rows:
+        top = max(sevs, key=lambda s: SEV_WEIGHT.get(s, 0))
+        tier, score, reason = classify(category=category, top_severity=top, actions=set(acts), inbound=inbound,
+                                       malware=malware, count=count, days=days)
+        key = case_key(tenant, entity, category, threat)
+        mitre, mitre_name = MITRE.get(category, ("", ""))
+        values = [tenant, entity, category, threat, inbound, tier, score, reason, count, days, top,
+                  ",".join(sorted(acts)), first, last, mitre, mitre_name]
+        existing = con.execute("SELECT id FROM cases WHERE case_key = ?", [key]).fetchone()
+        if existing:
+            con.execute("""UPDATE cases SET tenant=?, entity=?, category=?, threat=?, inbound=?, tier=?, score=?,
+                           reason=?, log_count=?, days=?, top_severity=?, actions=?, first_ts=?, last_ts=?, mitre=?,
+                           mitre_name=? WHERE id=?""", values + [existing[0]])
+        else:
+            n = con.execute("SELECT nextval('case_seq')").fetchone()[0]
+            con.execute("INSERT INTO cases VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        [f"CASE-{n:06d}", key] + values)
+
+
+CASE_FIELDS = ["id", "tenant", "entity", "category", "threat", "inbound", "tier", "score", "reason", "log_count",
+               "days", "top_severity", "actions", "first_ts", "last_ts", "mitre", "mitre_name"]
+
+
+def _case_dict(row) -> dict:
+    d = dict(zip(CASE_FIELDS, row))
+    d["actions"] = d["actions"].split(",") if d["actions"] else []
+    return d
+
+
+def list_cases(con, tenant=None, tier=None, limit=1000) -> list[dict]:
+    where, params = [], []
+    if tenant:
+        where.append("tenant = ?"); params.append(tenant)
+    if tier:
+        where.append("tier = ?"); params.append(tier)
+    sql = f"SELECT {', '.join(CASE_FIELDS)} FROM cases"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY score DESC, log_count DESC, id LIMIT ?"
+    return [_case_dict(r) for r in con.execute(sql, params + [limit]).fetchall()]
+
+
+def _is_public_ip(value: str | None) -> bool:
+    try:
+        return ipaddress.ip_address(value).is_global
+    except (TypeError, ValueError):
+        return False
+
+
+def get_case(con, case_id: str) -> dict | None:
+    row = con.execute(f"SELECT {', '.join(CASE_FIELDS)}, case_key FROM cases WHERE id = ?", [case_id]).fetchone()
+    if not row:
+        return None
+    case = _case_dict(row[:-1])
+    tenant, entity, category, threat = json.loads(row[-1])
+    cur = con.execute(f"""
+        WITH g AS ({GROUPED_LOGS} WHERE tenant = ?)
+        SELECT * EXCLUDE (tenant, entity, category, threat, inbound, import_id, dedup_key)
+        FROM g WHERE entity = ? AND category = ? AND threat = ?
+        ORDER BY ts DESC LIMIT ?
+    """, [tenant, entity, category, threat, EVIDENCE_LIMIT])
+    cols = [d[0] for d in cur.description]
+    evidence = [dict(zip(cols, r)) for r in cur.fetchall()]
+    case["evidence"] = evidence
+    case["timeline"] = dict(con.execute(f"""
+        WITH g AS ({GROUPED_LOGS} WHERE tenant = ?)
+        SELECT strftime(CAST(ts AS DATE), '%Y-%m-%d'), count(*) FROM g
+        WHERE entity = ? AND category = ? AND threat = ? GROUP BY 1 ORDER BY 1
+    """, [tenant, entity, category, threat]).fetchall())
+    is_dns = category.startswith("dns")
+    case["iocs"] = _iocs(evidence, case["inbound"], is_dns)
+    case["playbook"] = playbooks.for_case(category=category, inbound=case["inbound"],
+                                          has_file=not is_dns and any(e.get("file_name") for e in evidence))
+    return case
+
+
+def _iocs(evidence: list[dict], inbound: bool, is_dns: bool) -> list[dict]:
+    seen, out = set(), []
+
+    def add(kind, value):
+        if value and (kind, value) not in seen:
+            seen.add((kind, value)); out.append({"type": kind, "value": value})
+
+    for e in evidence:
+        # DNS-security events put the queried domain in "File Name".
+        add("domain", e.get("file_name") if is_dns else None)
+        add("domain", e.get("url_domain"))
+        add("hash", e.get("file_hash"))
+        if inbound:
+            if _is_public_ip(e.get("source_address")):
+                add("ip", e["source_address"])
+        elif _is_public_ip(e.get("destination_address")):
+            add("ip", e["destination_address"])
+    return out
+
+
+def queue(con, tenant=None, tier=None, q=None) -> list[dict]:
+    """Cases grouped by entity (user/host), worst entity first."""
+    cases = list_cases(con, tenant=tenant, tier=tier, limit=100000)
+    if q:
+        needle = q.lower()
+        cases = [c for c in cases if needle in f"{c['id']} {c['entity']} {c['threat']} {c['category']}".lower()]
+    groups: dict[str, dict] = {}
+    for c in cases:
+        g = groups.setdefault(c["entity"], {"entity": c["entity"], "cases": [], "max_score": 0, "log_count": 0})
+        g["cases"].append(c)
+        g["max_score"] = max(g["max_score"], c["score"])
+        g["log_count"] += c["log_count"]
+    out = sorted(groups.values(), key=lambda g: (-g["max_score"], -len(g["cases"]), g["entity"]))
+    for g in out:
+        g["tiers"] = sorted({c["tier"] for c in g["cases"]})
+        g["categories"] = sorted({c["category"] for c in g["cases"]})
+    return out[:QUEUE_LIMIT]

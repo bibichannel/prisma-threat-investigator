@@ -1,0 +1,1 @@
+{"compilerOptions": {"target": "ES2022", "module": "ESNext", "moduleResolution": "bundler", "jsx": "react-jsx", "strict": false, "resolveJsonModule": true, "skipLibCheck": true, "allowJs": true, "noEmit": true, "esModuleInterop": true}, "include": ["src", "astryx-themes.js"]}
