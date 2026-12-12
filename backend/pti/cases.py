@@ -6,6 +6,8 @@ internal target instead. All proxy/VPN-avoidance domains of one entity form one 
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import json
 import math
 
@@ -152,8 +154,12 @@ def escalate(tier: str, score: int, reason: str, link: tuple[bool, str, str] | N
     return tier, score, f"{why}; {reason}"
 
 
-def rebuild(con: duckdb.DuckDBPyConnection, tenant: str) -> None:
-    """Recompute every case of a tenant from its logs, keeping existing case ids."""
+def rebuild(con: duckdb.DuckDBPyConnection, tenant: str, now: datetime | None = None) -> None:
+    """Recompute every case of a tenant from its logs, keeping existing case ids.
+
+    `now` (naive UTC) is stored as the opening time of new cases."""
+    now = now or datetime.now(timezone.utc).replace(tzinfo=None)
+    last_import = con.execute("SELECT max(id) FROM imports WHERE tenant = ?", [tenant]).fetchone()[0]
     rows = con.execute(f"""
         WITH g AS ({GROUPED_LOGS} WHERE tenant = ?),
         live AS (
@@ -192,9 +198,18 @@ def rebuild(con: duckdb.DuckDBPyConnection, tenant: str) -> None:
                         [*values.values(), existing[0]])
         else:
             n = con.execute("SELECT nextval('case_seq')").fetchone()[0]
-            values.update(id=f"CASE-{n:06d}", case_key=key, status="new")
+            values.update(id=f"CASE-{n:06d}", case_key=key, status="new", opened_at=now, opened_import=last_import)
             con.execute(f"INSERT INTO cases ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})",
                         list(values.values()))
+
+
+def case_ids_in(con, period) -> set[str]:
+    """Ids of the cases that have logs inside `period` (tenant, dates, location)."""
+    return {i for i, in con.execute(f"""
+        WITH g AS ({GROUPED_LOGS} {period.where})
+        SELECT DISTINCT c.id FROM g JOIN cases c
+          ON c.tenant = g.tenant AND c.entity = g.entity AND c.category = g.category AND c.threat = g.threat
+    """, period.params).fetchall()}
 
 
 CASE_FIELDS = ["id", "tenant", "entity", "category", "threat", "inbound", "tier", "score", "reason", "log_count",

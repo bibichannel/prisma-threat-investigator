@@ -24,17 +24,24 @@ Options: `pti --db /other/path.duckdb --port 8765 --no-browser`.
 1. **Import logs**: pick a tenant and a CSV/XLSX export from SLS. Re-importing the same file does not create duplicate logs.
    Raw logs are kept for 3 months back from the tenant's newest log; older logs are deleted after each import, while
    cases, verdicts and their history (including how many logs a case had) are kept for good.
-2. **Overview**: impact first (likely compromised hosts, High/Critical allowed vs blocked, assets attacked from
-   the internet, special IOCs, severity × action, MITRE techniques), then volume (cases per tier, daily logs,
-   top log sources), and a month-over-month table (logs, High/Critical allowed, new and active cases per tier).
-3. **Insights**: per month, the policy gaps found in the logs (High/Critical only alerted, proxy/VPN only
-   sinkholed, inbound threats only alerted, undecrypted TLS, noise categories, an indicator blocked in one place
-   but allowed in another) with evidence, rules involved, example cases and a recommendation; plus categories,
-   weekday × hour pattern, severity × action, MITRE techniques and top users. This is the report material.
-4. **Reports**: pick a month to get a draft (P1 cases that are not false positives and every policy gap
-   preselected, key findings written from the numbers), choose cases and policy changes, edit the title, key
-   findings and assessment, then download the English PDF (executive page + appendix: cases, IOCs with
-   enrichment, policy changes, statistics, methodology) or the Excel file (Cases, IOCs, Policy changes, Statistics).
+2. **Overview** (analyst, "what needs doing now"): open P1/P2 cases (new vs investigating), the oldest open
+   cases with their age, cases new in the last import, the share of P1/P2 cases with a verdict, then impact
+   (likely compromised hosts, High/Critical allowed vs blocked, special IOCs, inbound targets), daily logs per
+   tier and top log sources.
+3. **Insights** (customer, "is it getting better"): per month and optionally per Prisma Access location, KPIs
+   compared with the month before, a 6-month trend (High/Critical allowed, P1+P2 cases, false-positive rate,
+   median hours from a case's first import to its verdict), the policy gaps (High/Critical only alerted, proxy/VPN
+   only sinkholed, inbound threats only alerted, undecrypted TLS, noise categories, an indicator blocked in one
+   place but allowed in another, a threat blocked at one Prisma Access location but allowed at another) with
+   evidence and a recommendation, a table of Prisma Access locations, a threat map (source countries of inbound
+   attacks, or destination countries of allowed threat traffic, from the SLS location columns), categories,
+   weekday × hour pattern, severity × action, MITRE techniques and top users.
+4. **Reports**: pick a month, and optionally a Prisma Access location for a site report, to get a draft (P1 and
+   P2 cases that are not false positives or accepted risks and every policy gap preselected, key findings written
+   from the numbers), choose cases and policy changes, edit the title, key findings and assessment, then download
+   the English PDF (executive page with the change since last month + appendix: cases, IOCs with enrichment,
+   policy changes, statistics, trend, locations, countries, methodology) or the Excel file (Cases, IOCs, Policy
+   changes, Statistics, Trend, Locations, Countries).
 5. **Search**: one box for IP, domain, URL, file hash, user, threat name or case ID, across cases and raw logs
    (including decoded packet payloads), filtered by tenant, tier, action and dates.
 6. **Case queue**: cases grouped by user/host, filtered by tier, searchable by user/threat/case ID.
@@ -76,7 +83,8 @@ are never sent, and neither are user names.
 
 The report editor offers anonymised PDF and Excel files and an anonymised raw-log CSV for the month. User
 names (with their AD domain prefix), private addresses, the customer's own public ranges (Settings → Customer
-IP ranges), internal host names, firewall rule names and the tenant name become stable aliases such as
+IP ranges), internal host names, firewall rule names, remote-network/service-connection site names and the
+tenant name become stable aliases such as
 `user-3fa2c1`, `internal-91b0e4`, `rule-5d2a77`; the same value gets the same alias in every export from this
 installation. Public indicators stay. Packet captures are left out of the CSV.
 

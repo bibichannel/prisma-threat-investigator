@@ -21,7 +21,7 @@ const IOC_TABS: [IocType, string][] = [['domain', 'Domains'], ['ip', 'External I
 const SOURCE: Record<string, string> = {dns: 'DNS query', url: 'URL', file: 'File', traffic: 'Traffic', packet: 'Packet payload'};
 const axis = {fontSize: 12, fill: 'var(--color-text-secondary)'};
 
-/** Impact of threats on the environment: KPIs, special indicators, inbound targets, severity × action, MITRE. */
+/** Impact of threats on the environment: KPIs, special indicators and inbound targets (analyst view). */
 export function Impact({data}: {data: ImpactData}) {
   return (
     <VStack gap={5}>
@@ -32,11 +32,7 @@ export function Impact({data}: {data: ImpactData}) {
         <Stat label="Assets attacked from the internet" value={fmt(data.inbound_target_count)} hint={`by ${fmt(data.inbound_source_count)} distinct source IPs`} />
       </Grid>
       <SpecialIocs iocs={data.special_iocs} />
-      <Grid columns={{minWidth: 420, max: 2, repeat: 'fit'}} gap={4}>
-        <InboundTargets rows={data.inbound_targets} />
-        <SeverityAction cells={data.severity_action} />
-      </Grid>
-      <Mitre rows={data.mitre} />
+      <InboundTargets rows={data.inbound_targets} />
     </VStack>
   );
 }

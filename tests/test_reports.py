@@ -72,13 +72,13 @@ def test_pdf_has_executive_page_and_appendix_with_only_selected_content(client):
     assert "Proxy/VPN avoidance is only sinkholed" not in text        # gap not selected
 
 
-def test_excel_has_the_four_sheets(client):
+def test_excel_sheets(client):
     ids = setup(client)
     d = draft(client)
     r = client.get(f"/api/reports/{d['id']}/xlsx")
     assert r.status_code == 200
     wb = load_workbook(io.BytesIO(r.content))
-    assert wb.sheetnames == ["Cases", "IOCs", "Policy changes", "Statistics"]
+    assert wb.sheetnames == ["Cases", "IOCs", "Policy changes", "Statistics", "Trend", "Locations", "Countries"]
     cases = list(wb["Cases"].values)
     assert cases[0][:4] == ("Case", "Priority", "User / host", "Threat")
     assert {row[2] for row in cases[1:]} == {"corp\\bob", "corp\\dave", "corp\\carol"}

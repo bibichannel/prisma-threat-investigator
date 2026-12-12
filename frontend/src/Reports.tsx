@@ -24,13 +24,22 @@ export function Reports({tenant}: {tenant: string}) {
   const [months, setMonths] = useState<string[]>([]);
   const [month, setMonth] = useState<string | null>(null);
   const [editing, setEditing] = useState<Report | null>(null);
+  const [sites, setSites] = useState<string[]>([]);
+  const [site, setSite] = useState<string>('');
   const [err, setErr] = useState<string | null>(null);
   const reload = () => api.reports(tenant).then(setList).catch(e => setErr(String(e.message ?? e)));
   useEffect(() => {
     reload();
     api.overview(tenant).then(o => { const ms = o.months.map(m => m.month).reverse(); setMonths(ms); setMonth(ms[0] ?? null); });
   }, [tenant]);
-  const create = () => month && api.newReport(tenant, month).then(r => { setEditing(r); reload(); }).catch(e => setErr(String(e.message ?? e)));
+  useEffect(() => {
+    if (!month) return;
+    const [y, m] = month.split('-').map(Number);
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    api.locations(tenant, `${month}-01`, `${month}-${String(last).padStart(2, '0')}`)
+      .then(rows => { setSites(rows.map(r => r.location)); setSite(''); }).catch(() => setSites([]));
+  }, [tenant, month]);
+  const create = () => month && api.newReport(tenant, month, site || null).then(r => { setEditing(r); reload(); }).catch(e => setErr(String(e.message ?? e)));
 
   if (editing) return <Editor report={editing} onClose={() => { setEditing(null); reload(); }} />;
   return (
@@ -40,15 +49,17 @@ export function Reports({tenant}: {tenant: string}) {
       <Card>
         <HStack gap={3} vAlign="end" wrap="wrap">
           <Selector label="Month" value={month} onChange={setMonth} options={months} width={160} />
+          <Selector label="Prisma Access location" value={site} onChange={v => setSite(v ?? '')} width={220}
+            options={[{value: '', label: 'All locations'}, ...sites.map(s => ({value: s, label: s}))]} />
           <Button variant="primary" label="New report draft" isDisabled={!month} onClick={create} />
-          <Text type="supporting" color="secondary">The draft preselects P1 cases (not false positives) and every policy gap of the month; you choose what goes in.</Text>
+          <Text type="supporting" color="secondary">The draft preselects P1 and P2 cases (not false positives or accepted risks) and every policy gap of the month; you choose what goes in. Pick a location for a site report.</Text>
         </HStack>
       </Card>
       {!list ? <Spinner /> : list.length === 0 ? <EmptyState title="No report yet" isCompact /> : (
         <List hasDividers>
           {list.map(r => (
             <ListItem key={r.id} label={r.title} onClick={() => setEditing(r)}
-              description={`${r.date_from} → ${r.date_to} · ${r.case_ids.length} cases · ${r.gap_ids.length} gaps · edited ${day(r.updated_at)}`} />
+              description={`${r.date_from} → ${r.date_to}${r.location ? ` · ${r.location}` : ''} · ${r.case_ids.length} cases · ${r.gap_ids.length} gaps · edited ${day(r.updated_at)}`} />
           ))}
         </List>
       )}
@@ -64,8 +75,8 @@ function Editor({report, onClose}: {report: Report; onClose: () => void}) {
   const [msg, setMsg] = useState<{ok: boolean; text: string} | null>(null);
   const [dirty, setDirty] = useState(false);
   useEffect(() => {
-    api.cases(r.tenant, r.date_from, r.date_to).then(cs => setCases(cs.filter(c => c.tier !== 'P3' || r.case_ids.includes(c.id))));
-    api.gaps(r.tenant, r.date_from, r.date_to).then(setGaps);
+    api.cases(r.tenant, r.date_from, r.date_to, r.location ?? undefined).then(cs => setCases(cs.filter(c => c.tier !== 'P3' || r.case_ids.includes(c.id))));
+    api.gaps(r.tenant, r.date_from, r.date_to, r.location ?? undefined).then(setGaps);
   }, [r.id]);
   const edit = (changes: Partial<Report>) => { setR({...r, ...changes}); setDirty(true); };
   const toggle = (key: 'case_ids' | 'gap_ids', id: string, on: boolean) =>

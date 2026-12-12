@@ -43,6 +43,9 @@ ALTER TABLE cases ADD COLUMN IF NOT EXISTS status VARCHAR DEFAULT 'new';
 ALTER TABLE cases ADD COLUMN IF NOT EXISTS verdict_log_count INTEGER;
 UPDATE cases SET base_tier = tier, base_score = score, base_reason = reason WHERE base_tier IS NULL;
 UPDATE cases SET status = 'new' WHERE status IS NULL;
+-- when the case first showed up in this tool, and in which import (time to resolve, "new since last import")
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS opened_at TIMESTAMP;
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS opened_import INTEGER;
 CREATE SEQUENCE IF NOT EXISTS event_seq;
 CREATE TABLE IF NOT EXISTS case_events (
     id INTEGER PRIMARY KEY DEFAULT nextval('event_seq'),
@@ -58,6 +61,8 @@ CREATE TABLE IF NOT EXISTS purged (
     PRIMARY KEY (tenant, entity, category, threat)
 );
 ALTER TABLE imports ADD COLUMN IF NOT EXISTS expired INTEGER;
+UPDATE cases SET opened_at = (SELECT min(imported_at) FROM imports i WHERE i.tenant = cases.tenant)
+ WHERE opened_at IS NULL;
 CREATE SEQUENCE IF NOT EXISTS report_seq;
 CREATE TABLE IF NOT EXISTS reports (
     id INTEGER PRIMARY KEY DEFAULT nextval('report_seq'),
@@ -65,6 +70,7 @@ CREATE TABLE IF NOT EXISTS reports (
     created_at TIMESTAMP DEFAULT current_timestamp, updated_at TIMESTAMP DEFAULT current_timestamp,
     title VARCHAR, key_points VARCHAR, narrative VARCHAR, case_ids VARCHAR, gap_ids VARCHAR
 );
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS location VARCHAR;
 CREATE TABLE IF NOT EXISTS settings (name VARCHAR PRIMARY KEY, value VARCHAR);
 CREATE TABLE IF NOT EXISTS enrichment (
     kind VARCHAR, value VARCHAR, source VARCHAR,
@@ -76,5 +82,6 @@ CREATE TABLE IF NOT EXISTS enrichment (
 
 def connect(path: Path | str) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(str(path))
+    con.execute("SET TimeZone = 'UTC'")  # current_timestamp defaults store UTC, like the app clock
     con.execute(SCHEMA)
     return con

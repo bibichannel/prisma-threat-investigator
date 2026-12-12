@@ -18,7 +18,7 @@ import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip} from 'recharts';
-import {api, day, fmt, type Group, type Status, type ImportResult, type ImportRow, type MonthRow, type Overview as OV, type Tier} from './api';
+import {api, day, fmt, type Group, type Status, type ImportResult, type ImportRow, type Overview as OV, type Tier, type Triage as TriageData} from './api';
 import {CasePanel} from './CasePanel';
 import {Impact} from './Impact';
 import {FollowUpBadges, LegendItem, PageHeader, STATUS_OPTIONS, ScorePill, Stat, StatusBadge, TIER, TierBadge} from './ui';
@@ -38,58 +38,62 @@ function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   return {data, err};
 }
 
-/* ================= OVERVIEW ================= */
-function change(now: number, before: number | undefined) {
-  if (before === undefined) return '';
-  if (before === 0) return now ? ' (new)' : '';
-  const pct = Math.round((100 * (now - before)) / before);
-  return ` (${pct > 0 ? '+' : ''}${pct}%)`;
-}
+/* ================= OVERVIEW (analyst: what needs doing now) ================= */
+const OPEN_TIERS: Tier[] = ['P1', 'P2'];
 
-function Months({rows}: {rows: MonthRow[]}) {
-  if (rows.length < 2) return null;
-  const prev = (i: number) => rows[i - 1];
-  const withPrev = rows.map((r, i) => ({...r, i}));
+function Triage({t, onOpen}: {t: TriageData; onOpen: (id: string) => void}) {
+  const open = (tier: Tier) => t.open[tier].new + t.open[tier].investigating;
   return (
-    <VStack gap={2}>
-      <Heading level={3} accessibilityLevel={2}>Month over month</Heading>
-      <Table density="compact" idKey="month" data={withPrev as any} columns={[
-        {key: 'month', header: 'Month', width: pixel(110)},
-        {key: 'logs', header: 'Logs', align: 'end', renderCell: (r: any) => fmt(r.logs) + change(r.logs, prev(r.i)?.logs)},
-        {key: 'high_allowed', header: 'High/Critical allowed', align: 'end', renderCell: (r: any) => fmt(r.high_allowed) + change(r.high_allowed, prev(r.i)?.high_allowed)},
-        {key: 'new_cases', header: 'New cases', align: 'end', renderCell: (r: any) => fmt(r.new_cases)},
-        ...(['P1', 'P2', 'P3'] as Tier[]).map(t => ({key: t, header: `Active ${t}`, align: 'end', renderCell: (r: any) => fmt(r.active_cases[t]) + change(r.active_cases[t], prev(r.i)?.active_cases[t])})),
-      ] as any} />
-      <Text type="supporting" color="secondary">Raw logs are kept for 3 months back from the newest log; cases and verdicts are kept for good.</Text>
+    <VStack gap={4}>
+      <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={4}>
+        {OPEN_TIERS.map(tier => (
+          <Stat key={tier} label={`Open ${TIER[tier].label}`} value={fmt(open(tier))}
+            hint={`${fmt(t.open[tier].new)} new, ${fmt(t.open[tier].investigating)} investigating`} />
+        ))}
+        <Stat label="New in the last import" value={fmt(t.new_last_import)} hint="Cases seen for the first time" />
+        <Stat label="P1/P2 with a verdict" value={`${t.decided_pct}%`} hint={`of ${fmt(t.p1_p2_total)} P1/P2 cases`} />
+      </Grid>
+      <Card>
+        <VStack gap={3}>
+          <VStack gap={1}>
+            <Heading level={4} accessibilityLevel={2}>Oldest open P1/P2 cases</Heading>
+            <Text type="supporting" color="secondary">Age counts from the import that first showed the case.</Text>
+          </VStack>
+          <Table density="compact" idKey="id" data={t.oldest_open as any} textOverflow="truncate"
+            emptyState={<EmptyState title="Nothing open" description="Every P1/P2 case has a verdict." isCompact />} columns={[
+              {key: 'tier', header: 'Tier', width: pixel(70), renderCell: (r: any) => <TierBadge tier={r.tier} />},
+              {key: 'id', header: 'Case', width: pixel(160), renderCell: (r: any) => <Button size="sm" variant="ghost" label={r.id} onClick={() => onOpen(r.id)} />},
+              {key: 'entity', header: 'User / host', width: proportional(1)},
+              {key: 'threat', header: 'Threat', width: proportional(1)},
+              {key: 'status', header: 'Status', width: pixel(130), renderCell: (r: any) => <StatusBadge status={r.status} />},
+              {key: 'age_days', header: 'Open for', align: 'end', width: pixel(100), renderCell: (r: any) => r.age_days == null ? '—' : r.age_days === 0 ? 'today' : `${r.age_days} d`},
+            ] as any} />
+        </VStack>
+      </Card>
     </VStack>
   );
 }
 
 export function Overview({tenant, go}: {tenant: string; go: (p: string) => void}) {
   const {data: ov, err} = useLoad<OV>(() => api.overview(tenant), [tenant]);
+  const {data: triage} = useLoad<TriageData>(() => api.triage(tenant), [tenant]);
+  const [open, setOpen] = useState<string | null>(null);
   if (err) return <Banner status="error" title="Could not load the overview" description={err} />;
   if (!ov) return <Spinner />;
-  const totalCases = ov.cases.P1 + ov.cases.P2 + ov.cases.P3;
   const top = ov.top_entities[0];
   const topShare = top && ov.logs ? (100 * top.logs) / ov.logs : 0;
   return (
     <VStack gap={6}>
-      <PageHeader title="Overview" sub={`Tenant ${tenant} · ${day(ov.period[0])} → ${day(ov.period[1])}`}
+      <PageHeader title="Overview" sub={`What needs attention in ${tenant} · logs ${day(ov.period[0])} → ${day(ov.period[1])}. Trends and customer numbers are on Insights.`}
         end={<Button variant="primary" label="Open P1 queue" onClick={() => go('queue')} />} />
       {topShare >= 20 && (
         <Banner status="warning" collapsible={false}
           title={`${top.entity} produced ${topShare.toFixed(1)}% of this tenant's logs`}
           description="A single source producing most logs is usually noise (Proxy/VPN, misconfiguration). Check its cases in the queue." />
       )}
+      {triage ? <Triage t={triage} onOpen={setOpen} /> : <Spinner />}
+      <Heading level={3} accessibilityLevel={2}>Impact</Heading>
       <Impact data={ov.impact} />
-      <Months rows={ov.months} />
-      <Heading level={3} accessibilityLevel={2}>Volume</Heading>
-      <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={4}>
-        <Stat label="Threat logs" value={fmt(ov.logs)} />
-        <Stat label="Cases after grouping" value={fmt(totalCases)} hint={totalCases ? `${Math.round(ov.logs / totalCases)}x less to read` : undefined} />
-        <Stat label="P1 · act now" value={fmt(ov.cases.P1)} hint={`${fmt(ov.tier_logs.P1)} related logs`} />
-        <Stat label="P2 · review" value={fmt(ov.cases.P2)} hint={`${fmt(ov.tier_logs.P2)} related logs`} />
-      </Grid>
       <VStack gap={3}>
         <Heading level={4} accessibilityLevel={2}>Daily logs by priority</Heading>
         <Grid columns={{minWidth: 300, max: 3, repeat: 'fit'}} gap={4}>
@@ -122,11 +126,13 @@ export function Overview({tenant, go}: {tenant: string; go: (p: string) => void}
           ] as any} />
         </VStack>
       </Card>
+      <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={760} padding={6}>
+        {open && <CasePanel id={open} />}
+      </Drawer>
     </VStack>
   );
 }
 
-/* ================= QUEUE (variant B: grouped by user/host) ================= */
 export function Queue({tenant}: {tenant: string}) {
   const [tier, setTier] = useState('P1');
   const [q, setQ] = useState('');
