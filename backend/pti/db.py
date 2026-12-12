@@ -58,6 +58,12 @@ CREATE TABLE IF NOT EXISTS purged (
     PRIMARY KEY (tenant, entity, category, threat)
 );
 ALTER TABLE imports ADD COLUMN IF NOT EXISTS expired INTEGER;
+CREATE TABLE IF NOT EXISTS settings (name VARCHAR PRIMARY KEY, value VARCHAR);
+CREATE TABLE IF NOT EXISTS enrichment (
+    kind VARCHAR, value VARCHAR, source VARCHAR,
+    fetched_at TIMESTAMP, verdict VARCHAR, summary VARCHAR, link VARCHAR, details VARCHAR, error VARCHAR,
+    PRIMARY KEY (kind, value, source)
+);
 """
 
 

@@ -6,7 +6,6 @@ internal target instead. All proxy/VPN-avoidance domains of one entity form one 
 """
 from __future__ import annotations
 
-import ipaddress
 import json
 import math
 
@@ -233,11 +232,6 @@ def list_cases(con, tenant=None, tier=None, status=None, category=None, action=N
     return [_case_dict(r) for r in con.execute(sql, params + [limit]).fetchall()]
 
 
-def _is_public_ip(value: str | None) -> bool:
-    try:
-        return ipaddress.ip_address(value).is_global
-    except (TypeError, ValueError):
-        return False
 
 
 def get_case(con, case_id: str) -> dict | None:
@@ -300,12 +294,13 @@ def _iocs(evidence: list[dict], inbound: bool, is_dns: bool) -> list[dict]:
     for e in evidence:
         # DNS-security events put the queried domain in "File Name".
         add("domain", e.get("file_name") if is_dns else None)
-        add("domain", e.get("url_domain"))
+        url = e.get("url_domain")
+        add("url" if url and "/" in url else "domain", url)  # SLS "URL Domain" may hold a full URL
         add("hash", e.get("file_hash"))
         if inbound:
-            if _is_public_ip(e.get("source_address")):
+            if packets.routable(e.get("source_address")):
                 add("ip", e["source_address"])
-        elif _is_public_ip(e.get("destination_address")):
+        elif packets.routable(e.get("destination_address")):
             add("ip", e["destination_address"])
     return out
 

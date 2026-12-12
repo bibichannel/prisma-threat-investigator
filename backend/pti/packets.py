@@ -147,8 +147,11 @@ def routable(text: str | None) -> bool:
         ip = ipaddress.ip_address(text)
     except (TypeError, ValueError):
         return False
-    rfc1918 = any(ip in ipaddress.ip_network(n) for n in _INTERNAL)
-    return not (rfc1918 or ip.is_loopback or ip.is_unspecified or ip.is_link_local or ip.is_multicast)
+    if ip.version == 6 and (ip.ipv4_mapped or ip.sixtofour or ip in ipaddress.ip_network("64:ff9b::/96")):
+        return False  # IPv4 embedded in IPv6 may hide a private address
+    internal = any(ip in ipaddress.ip_network(n) for n in _INTERNAL)
+    return not (internal or ip.is_loopback or ip.is_unspecified or ip.is_link_local or ip.is_multicast
+                or (ip.version == 4 and ip.is_reserved))
 
 
 def indicators(payload: bytes, own_ips: set[str] = frozenset()) -> list[dict]:

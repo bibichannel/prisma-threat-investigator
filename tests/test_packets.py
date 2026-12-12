@@ -34,7 +34,7 @@ def test_iocs_are_extracted_from_the_payload(client):
     assert ("ip", "198.51.100.9") in iocs
     assert ("command", "wget") in iocs and ("command", "chmod +x") in iocs
     # payload IOCs are also listed with the case IOCs
-    assert {"type": "url", "value": "http://198.51.100.9:800/bot.mipsel"} in case["iocs"]
+    assert ("url", "http://198.51.100.9:800/bot.mipsel") in [(i["type"], i["value"]) for i in case["iocs"]]
 
 
 def test_http_request_fields_are_read(client):

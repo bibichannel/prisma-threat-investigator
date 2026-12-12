@@ -94,7 +94,7 @@ def test_case_detail_has_evidence_mitre_and_playbook(client):
     assert detail["evidence"][0]["file_name"] == "evil-cdn.test"
     assert detail["mitre"] == "T1071.004"
     assert len(detail["playbook"]) >= 3
-    assert detail["iocs"] == [{"type": "domain", "value": "evil-cdn.test"}]
+    assert [(i["type"], i["value"]) for i in detail["iocs"]] == [("domain", "evil-cdn.test")]
 
 
 def test_unknown_case_is_404(client):

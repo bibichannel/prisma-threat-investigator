@@ -4,8 +4,6 @@ import {HStack} from '@astryxdesign/core/HStack';
 import {Text} from '@astryxdesign/core/Text';
 import {Heading} from '@astryxdesign/core/Heading';
 import {Badge} from '@astryxdesign/core/Badge';
-import {Token} from '@astryxdesign/core/Token';
-import {Link} from '@astryxdesign/core/Link';
 import {Banner} from '@astryxdesign/core/Banner';
 import {Spinner} from '@astryxdesign/core/Spinner';
 import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
@@ -15,7 +13,7 @@ import {ResponsiveContainer, BarChart, Bar, Tooltip, XAxis} from 'recharts';
 import {api, day, fmt, type CaseDetail} from './api';
 import {FollowUpBadges, ScorePill, StatusBadge, TierBadge, TIER} from './ui';
 import {StatusEditor} from './StatusEditor';
-import {LOOKUP} from './lookup';
+import {Iocs} from './Iocs';
 import {Packets} from './Packets';
 
 const EVIDENCE_COLS: [string, string, number | 'flex'][] = [
@@ -75,19 +73,7 @@ export function CasePanel({id, onChanged}: {id: string; onChanged?: () => void})
           </ResponsiveContainer>
         </VStack>
       )}
-      <VStack gap={2}>
-        <Heading level={4} accessibilityLevel={3}>IOC</Heading>
-        {c.iocs.length === 0 && <Text color="secondary">No public IOCs in the evidence.</Text>}
-        {c.iocs.slice(0, 12).map(i => (
-          <HStack key={`${i.type}:${i.value}`} gap={2} vAlign="center" wrap="wrap">
-            <Token size="sm" label={`${i.type}: ${i.value}`} />
-            {(LOOKUP[i.type]?.(i.value) ?? []).map(([name, href]) => (
-              <Link key={name} href={href} isExternalLink>{name}</Link>
-            ))}
-          </HStack>
-        ))}
-        <Text type="supporting" color="secondary">Automatic enrichment (VirusTotal, AbuseIPDB, OTX…) arrives in step 3. For now, use the quick links to look up manually.</Text>
-      </VStack>
+      <Iocs c={c} onEnriched={setC} />
       {c.packets.length > 0 && <Packets caseId={c.id} packets={c.packets} />}
       <VStack gap={2}>
         <Heading level={4} accessibilityLevel={3}>Suggested playbook</Heading>

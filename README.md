@@ -51,6 +51,19 @@ pytest -q                       # tests through the HTTP API with synthetic data
 (cd frontend && npm run dev)    # dev UI, proxies /api to the backend on port 8765
 ```
 
+## Enrichment
+
+Settings → API keys (stored in the local DuckDB file, never returned by the API; or set `PTI_KEY_VIRUSTOTAL`,
+`PTI_KEY_ABUSEIPDB`, `PTI_KEY_OTX`, `PTI_KEY_ABUSECH`, `PTI_KEY_GREYNOISE`, `PTI_KEY_IPINFO`). Shodan InternetDB,
+RDAP, OTX and GreyNoise Community also work without a key. After each import the IOCs of P1/P2 cases are looked
+up in the background (up to 300 per run: P1 before P2, allowed before blocked traffic, hashes/URLs before
+domains before IPs; paced for free tiers and using at most 80% of each daily quota); any case can be enriched on
+demand. Answers are cached for 7 days.
+
+What is sent: only public IPs, external domains, URLs and file hashes. Private/CGNAT addresses, single-label
+names and domains under the internal suffixes set in Settings (add the customer's AD/intranet domains there)
+are never sent, and neither are user names.
+
 ## Data protection
 
 - `.gitignore` blocks CSV/XLSX/DuckDB files and the `data/`, `exports/`, `reports/` folders.
@@ -62,6 +75,6 @@ pytest -q                       # tests through the HTTP API with synthetic data
 ## Roadmap
 
 1. ✅ Import, case grouping, scoring, queue, case details, overview.
-2. TP/FP verdicts, 3-month search, merging cases across periods.
-3. Automatic enrichment (VirusTotal, AbuseIPDB, OTX, abuse.ch, GreyNoise, Shodan InternetDB, RDAP, ipinfo).
+2. ✅ TP/FP verdicts, linked escalation, search, 3-month retention, month-over-month.
+3. ✅ Automatic enrichment (VirusTotal, AbuseIPDB, OTX, abuse.ch, GreyNoise, Shodan InternetDB, RDAP, ipinfo).
 4. Policy gaps, statistics + MITRE, English PDF + Excel reports.
