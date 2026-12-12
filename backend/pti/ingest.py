@@ -8,6 +8,7 @@ from pathlib import Path
 
 import duckdb
 
+from . import retention
 from .columns import DB_COLUMNS, REQUIRED, SLS_COLUMNS, db_name
 
 
@@ -25,6 +26,7 @@ class ImportResult:
     missing_columns: list[str]
     first_ts: str | None
     last_ts: str | None
+    expired: int = 0  # rows older than the tenant's 3-month window, not imported again
 
 
 def _xlsx_to_csv(src: Path, dst: Path) -> None:
@@ -76,15 +78,20 @@ def import_file(con: duckdb.DuckDBPyConnection, path: Path, filename: str, tenan
         """)
         total = con.execute("SELECT count(*) FROM norm").fetchone()[0]
         cols = "tenant, import_id, ts, dedup_key, " + ", ".join(DB_COLUMNS)
+        first, last = con.execute("SELECT min(ts), max(ts) FROM norm").fetchone()
+        edge = retention.cutoff(con, tenant)
+        expired = 0
+        if edge is not None:
+            expired = len(con.execute("DELETE FROM norm WHERE ts < ? RETURNING 1", [edge]).fetchall())
         con.execute(f"""
             INSERT INTO logs ({cols})
             SELECT {cols} FROM (SELECT DISTINCT ON (dedup_key) * FROM norm) n
             WHERE NOT EXISTS (SELECT 1 FROM logs l WHERE l.dedup_key = n.dedup_key)
         """)
         inserted = con.execute("SELECT count(*) FROM logs WHERE import_id = ?", [import_id]).fetchone()[0]
-        first, last = con.execute("SELECT min(ts), max(ts) FROM norm").fetchone()
-        con.execute("UPDATE imports SET rows=?, duplicates=?, first_ts=?, last_ts=? WHERE id=?",
-                    [inserted, total - inserted, first, last, import_id])
+        duplicates = total - expired - inserted
+        con.execute("UPDATE imports SET rows=?, duplicates=?, expired=?, first_ts=?, last_ts=? WHERE id=?",
+                    [inserted, duplicates, expired, first, last, import_id])
         con.execute("DROP TABLE staging; DROP TABLE norm;")
-    return ImportResult(import_id, tenant, filename, inserted, total - inserted, missing,
-                        first and first.isoformat(), last and last.isoformat())
+    return ImportResult(import_id, tenant, filename, inserted, duplicates, missing,
+                        first and first.isoformat(), last and last.isoformat(), expired)

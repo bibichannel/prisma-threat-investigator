@@ -18,7 +18,7 @@ import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip} from 'recharts';
-import {api, day, fmt, type Group, type Status, type ImportResult, type ImportRow, type Overview as OV, type Tier} from './api';
+import {api, day, fmt, type Group, type Status, type ImportResult, type ImportRow, type MonthRow, type Overview as OV, type Tier} from './api';
 import {CasePanel} from './CasePanel';
 import {Impact} from './Impact';
 import {FollowUpBadges, LegendItem, PageHeader, STATUS_OPTIONS, ScorePill, Stat, StatusBadge, TIER, TierBadge} from './ui';
@@ -39,6 +39,32 @@ function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
 }
 
 /* ================= OVERVIEW ================= */
+function change(now: number, before: number | undefined) {
+  if (before === undefined) return '';
+  if (before === 0) return now ? ' (new)' : '';
+  const pct = Math.round((100 * (now - before)) / before);
+  return ` (${pct > 0 ? '+' : ''}${pct}%)`;
+}
+
+function Months({rows}: {rows: MonthRow[]}) {
+  if (rows.length < 2) return null;
+  const prev = (i: number) => rows[i - 1];
+  const withPrev = rows.map((r, i) => ({...r, i}));
+  return (
+    <VStack gap={2}>
+      <Heading level={3} accessibilityLevel={2}>Month over month</Heading>
+      <Table density="compact" idKey="month" data={withPrev as any} columns={[
+        {key: 'month', header: 'Month', width: pixel(110)},
+        {key: 'logs', header: 'Logs', align: 'end', renderCell: (r: any) => fmt(r.logs) + change(r.logs, prev(r.i)?.logs)},
+        {key: 'high_allowed', header: 'High/Critical allowed', align: 'end', renderCell: (r: any) => fmt(r.high_allowed) + change(r.high_allowed, prev(r.i)?.high_allowed)},
+        {key: 'new_cases', header: 'New cases', align: 'end', renderCell: (r: any) => fmt(r.new_cases)},
+        ...(['P1', 'P2', 'P3'] as Tier[]).map(t => ({key: t, header: `Active ${t}`, align: 'end', renderCell: (r: any) => fmt(r.active_cases[t]) + change(r.active_cases[t], prev(r.i)?.active_cases[t])})),
+      ] as any} />
+      <Text type="supporting" color="secondary">Raw logs are kept for 3 months back from the newest log; cases and verdicts are kept for good.</Text>
+    </VStack>
+  );
+}
+
 export function Overview({tenant, go}: {tenant: string; go: (p: string) => void}) {
   const {data: ov, err} = useLoad<OV>(() => api.overview(tenant), [tenant]);
   if (err) return <Banner status="error" title="Could not load the overview" description={err} />;
@@ -56,6 +82,7 @@ export function Overview({tenant, go}: {tenant: string; go: (p: string) => void}
           description="A single source producing most logs is usually noise (Proxy/VPN, misconfiguration). Check its cases in the queue." />
       )}
       <Impact data={ov.impact} />
+      <Months rows={ov.months} />
       <Heading level={3} accessibilityLevel={2}>Volume</Heading>
       <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={4}>
         <Stat label="Threat logs" value={fmt(ov.logs)} />
@@ -105,12 +132,15 @@ export function Queue({tenant}: {tenant: string}) {
   const [q, setQ] = useState('');
   const [debounced, setDebounced] = useState('');
   const [status, setStatus] = useState('open');
+  const [category, setCategory] = useState('');
+  const [action, setAction] = useState('');
   const [rev, setRev] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   useEffect(() => { const t = setTimeout(() => setDebounced(q), 250); return () => clearTimeout(t); }, [q]);
   const {data: groups, err} = useLoad<Group[]>(
-    () => api.queue(tenant, tier === 'all' ? undefined : tier, debounced || undefined, status === 'all' ? undefined : status),
-    [tenant, tier, debounced, status, rev]);
+    () => api.queue(tenant, tier === 'all' ? undefined : tier, debounced || undefined, status === 'all' ? undefined : status,
+      {category: category.trim() || undefined, action: action.trim() || undefined}),
+    [tenant, tier, debounced, status, category, action, rev]);
   const {data: ov} = useLoad<OV>(() => api.overview(tenant), [tenant, rev]);
   return (
     <VStack gap={4}>
@@ -122,7 +152,9 @@ export function Queue({tenant}: {tenant: string}) {
         </SegmentedControl>
         <Selector label="Status" isLabelHidden value={status} onChange={v => setStatus(v ?? 'open')} width={200}
           options={[{value: 'open', label: 'Open (new + investigating)'}, ...STATUS_OPTIONS, {value: 'all', label: 'All statuses'}]} />
-        <TextInput label="Search" isLabelHidden startIcon="search" placeholder="User, host, threat, case ID…" value={q} onChange={setQ} width={320} hasClear />
+        <TextInput label="Search" isLabelHidden startIcon="search" placeholder="User, host, threat, case ID…" value={q} onChange={setQ} width={280} hasClear />
+        <TextInput label="Category" isLabelHidden placeholder="Category, e.g. dns-c2" value={category} onChange={setCategory} width={190} hasClear />
+        <TextInput label="Action" isLabelHidden placeholder="Action, e.g. alert" value={action} onChange={setAction} width={160} hasClear />
       </HStack>
       {err && <Banner status="error" title="Could not load the queue" description={err} />}
       {!groups ? <Spinner /> : groups.length === 0 ? (
@@ -223,6 +255,7 @@ export function Imports({onImported}: {onImported: (tenant: string) => void}) {
     {key: 'period', header: 'Log period', width: pixel(280), renderCell: (r: ImportRow) => `${day(r.first_ts)} → ${day(r.last_ts)}`},
     {key: 'rows', header: 'New rows', align: 'end', width: pixel(110), renderCell: (r: ImportRow) => fmt(r.rows ?? 0)},
     {key: 'duplicates', header: 'Duplicates', align: 'end', width: pixel(90), renderCell: (r: ImportRow) => fmt(r.duplicates ?? 0)},
+    {key: 'expired', header: 'Too old', align: 'end', width: pixel(90), renderCell: (r: ImportRow) => fmt(r.expired ?? 0)},
     {key: 'imported_at', header: 'Imported at', width: pixel(170), renderCell: (r: ImportRow) => day(r.imported_at)},
   ], []);
   return (
@@ -242,7 +275,7 @@ export function Imports({onImported}: {onImported: (tenant: string) => void}) {
           {err && <Banner status="error" title="Import failed" description={err} />}
           {result && (
             <Banner status="success" collapsible={false} title={`Imported ${fmt(result.rows)} logs into ${result.tenant}`}
-              description={`${fmt(result.duplicates)} duplicate rows skipped.${result.missing_columns.length ? ` Missing optional columns: ${result.missing_columns.join(', ')}.` : ''}`} />
+              description={`${fmt(result.duplicates)} duplicate rows skipped.${result.expired ? ` ${fmt(result.expired)} rows older than the 3-month window skipped.` : ''}${result.missing_columns.length ? ` Missing optional columns: ${result.missing_columns.join(', ')}.` : ''}`} />
           )}
         </VStack>
       </Card>

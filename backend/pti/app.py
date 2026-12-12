@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 STATIC = Path(__file__).parent / "static"
 
-from . import cases, db, ingest, packets, stats, tenants, verdicts
+from . import cases, db, ingest, packets, retention, search, stats, tenants, verdicts
 
 
 class StatusChange(BaseModel):
@@ -28,6 +28,7 @@ class BulkStatusChange(StatusChange):
 def create_app(db_path: Path | str) -> FastAPI:
     app = FastAPI(title="Prisma Threat Investigator")
     con = db.connect(db_path)
+    packets.index_payloads(con)  # databases from before payload search
     lock = threading.Lock()
 
     @app.post("/api/imports")
@@ -41,6 +42,8 @@ def create_app(db_path: Path | str) -> FastAPI:
                 tenant = tenants.canonical(c, tenant)
                 result = ingest.import_file(c, tmp_path, file.filename or "upload", tenant)
                 tenants.remember(c, tenant)
+                retention.purge(c, tenant)
+                packets.index_payloads(c)
                 cases.rebuild(c, tenant)
         except (ingest.ImportRejected, tenants.InvalidTenant) as e:
             raise HTTPException(status_code=422, detail=str(e))
@@ -51,9 +54,9 @@ def create_app(db_path: Path | str) -> FastAPI:
     @app.get("/api/imports")
     def list_imports():
         rows = con.cursor().execute(
-            "SELECT id, tenant, filename, imported_at, rows, duplicates, first_ts, last_ts FROM imports ORDER BY id DESC"
+            "SELECT id, tenant, filename, imported_at, rows, duplicates, expired, first_ts, last_ts FROM imports ORDER BY id DESC"
         ).fetchall()
-        keys = ["id", "tenant", "filename", "imported_at", "rows", "duplicates", "first_ts", "last_ts"]
+        keys = ["id", "tenant", "filename", "imported_at", "rows", "duplicates", "expired", "first_ts", "last_ts"]
         return [dict(zip(keys, r)) for r in rows]
 
     @app.get("/api/cases")
@@ -96,8 +99,19 @@ def create_app(db_path: Path | str) -> FastAPI:
 
     @app.get("/api/queue")
     def get_queue(tenant: str | None = None, tier: str | None = None, q: str | None = None,
-                  status: str | None = None):
-        return cases.queue(con.cursor(), tenant=tenant, tier=tier, q=q, status=status)
+                  status: str | None = None, category: str | None = None, action: str | None = None,
+                  date_from: str | None = None, date_to: str | None = None):
+        return cases.queue(con.cursor(), tenant=tenant, tier=tier, q=q, status=status, category=category, action=action,
+                           date_from=date_from, date_to=date_to)
+
+    @app.get("/api/search")
+    def run_search(q: str, tenant: str | None = None, date_from: str | None = None, date_to: str | None = None,
+                   tier: str | None = None, action: str | None = None, category: str | None = None):
+        try:
+            return search.search(con.cursor(), q, tenant=tenant, date_from=date_from, date_to=date_to, tier=tier,
+                                 action=action, category=category)
+        except search.InvalidQuery as e:
+            raise HTTPException(status_code=422, detail=str(e))
 
     @app.get("/api/overview")
     def get_overview(tenant: str):
