@@ -1,0 +1,53 @@
+import type React from 'react';
+import {HStack} from '@astryxdesign/core/HStack';
+import {VStack} from '@astryxdesign/core/VStack';
+import {Text} from '@astryxdesign/core/Text';
+import {Heading} from '@astryxdesign/core/Heading';
+import {Card} from '@astryxdesign/core/Card';
+import {Badge} from '@astryxdesign/core/Badge';
+import {Icon} from '@astryxdesign/core/Icon';
+import {StopIcon} from '@heroicons/react/24/solid';
+import type {Tier} from './api';
+
+export const TIER: Record<Tier, {label: string; color: string; badge: 'error' | 'warning' | 'neutral'}> = {
+  P1: {label: 'P1 · Act now', color: 'var(--color-data-categorical-red)', badge: 'error'},
+  P2: {label: 'P2 · Review', color: 'var(--color-data-categorical-orange)', badge: 'warning'},
+  P3: {label: 'P3 · Stats only', color: 'var(--color-data-gray-3)', badge: 'neutral'},
+};
+
+export function TierBadge({tier}: {tier: Tier}) {
+  return <Badge variant={TIER[tier].badge} label={tier} />;
+}
+export function ScorePill({score}: {score: number}) {
+  return <Badge variant={score >= 70 ? 'error' : score >= 40 ? 'warning' : 'neutral'} label={String(score)} />;
+}
+export function LegendItem({color, label}: {color: string; label: string}) {
+  return (
+    <HStack gap={2} vAlign="center">
+      <Icon icon={StopIcon} size="xsm" style={{color}} />
+      <Text type="supporting" color="secondary">{label}</Text>
+    </HStack>
+  );
+}
+export function Stat({label, value, hint}: {label: string; value: string; hint?: string}) {
+  return (
+    <Card>
+      <VStack gap={1}>
+        <Text type="supporting" color="secondary">{label}</Text>
+        <Heading level={2} accessibilityLevel={3}>{value}</Heading>
+        {hint && <Text type="supporting" color="secondary">{hint}</Text>}
+      </VStack>
+    </Card>
+  );
+}
+export function PageHeader({title, sub, end}: {title: string; sub?: string; end?: React.ReactNode}) {
+  return (
+    <HStack hAlign="between" vAlign="center" wrap="wrap" gap={3}>
+      <VStack gap={1}>
+        <Heading level={1} accessibilityLevel={1}>{title}</Heading>
+        {sub && <Text color="secondary">{sub}</Text>}
+      </VStack>
+      {end}
+    </HStack>
+  );
+}

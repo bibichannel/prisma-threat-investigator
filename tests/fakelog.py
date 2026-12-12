@@ -1,0 +1,124 @@
+"""Synthetic Strata Logging Service threat-log exports for tests.
+
+Every value here is invented. Users, hosts and IPs come from reserved/test ranges
+(10.0.0.0/8 for internal, RFC 5737 documentation ranges for public) and domains end
+in reserved TLDs (.test, .example). Never paste real customer data into this file.
+"""
+from __future__ import annotations
+
+import csv
+import io
+from dataclasses import dataclass, field
+
+COLUMNS = [
+    "Time Generated", "Severity", "Subtype", "Threat Name Firewall", "Threat ID", "Threat Category",
+    "From Zone", "Source Address", "Source User", "To Zone", "Destination Address", "Destination User",
+    "Destination Port", "Application", "Direction Of Attack", "File Name", "File Hash", "File Type",
+    "URL Domain", "Session ID", "Destination Location", "Source Location", "Prisma Access Location",
+    "Packet", "Protocol", "Application Category", "Application Risk", "Application Subcategory",
+    "Application Technology", "HTTP Method", "Is Client to Server", "Is Server to Client", "Source Port",
+    "Tunneled Application", "Action", "Rule",
+]
+
+_session = iter(range(100000, 10_000_000))
+
+
+@dataclass
+class Event:
+    """One log row; only the fields a test cares about need to be given.
+
+    As in real SLS exports, DNS-security events carry the queried domain in "File Name".
+    """
+    time: str = "2026-11-03 09:00:00 UTC"
+    severity: str = "Low"
+    subtype: str = "spyware"
+    threat: str = "Parked:parked-site.test"
+    threat_id: str = "109001001"
+    category: str = "dns-parked"
+    src: str = "10.1.0.10"
+    user: str | None = "corp\\alice"
+    dst: str = "10.1.255.1"
+    from_zone: str = "trust"
+    to_zone: str = "trust"
+    port: str = "53"
+    app: str = "dns-base"
+    action: str = "sinkhole"
+    rule: str = "intrazone-default"
+    url: str | None = None
+    file_name: str | None = None
+    file_hash: str | None = None
+    session: str | None = None
+    extra: dict = field(default_factory=dict)
+
+    def row(self) -> dict:
+        r = {c: None for c in COLUMNS}
+        r.update({
+            "Time Generated": self.time, "Severity": self.severity, "Subtype": self.subtype,
+            "Threat Name Firewall": self.threat, "Threat ID": self.threat_id, "Threat Category": self.category,
+            "From Zone": self.from_zone, "Source Address": self.src, "Source User": self.user,
+            "To Zone": self.to_zone, "Destination Address": self.dst, "Destination Port": self.port,
+            "Application": self.app, "Direction Of Attack": "client to server", "File Name": self.file_name,
+            "File Hash": self.file_hash, "URL Domain": self.url,
+            "Session ID": self.session or str(next(_session)), "Prisma Access Location": "Test Region",
+            "Protocol": "udp" if self.port == "53" else "tcp", "Source Port": "50000",
+            "Action": self.action, "Rule": self.rule,
+        })
+        r.update(self.extra)
+        return r
+
+
+def to_csv(events: list[Event], columns: list[str] = COLUMNS) -> bytes:
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=columns, extrasaction="ignore")
+    w.writeheader()
+    for e in events:
+        w.writerow({k: ("" if v is None else v) for k, v in e.row().items()})
+    return buf.getvalue().encode()
+
+
+def to_xlsx(events: list[Event], sheet: str = "Raw Logs") -> bytes:
+    from openpyxl import Workbook
+
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet(sheet)
+    ws.append(COLUMNS)
+    for e in events:
+        r = e.row()
+        ws.append([r[c] for c in COLUMNS])
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+# ---- Ready-made scenarios -------------------------------------------------------------
+
+def malware_dns(user="corp\\bob", n=3, day=4) -> list[Event]:
+    return [Event(time=f"2026-11-{day:02d} 10:0{i}:00 UTC", severity="Medium", threat="generic:evil-cdn.test",
+                  threat_id="109010001", category="dns-malware", user=user, src="10.1.0.20",
+                  file_name="evil-cdn.test", action="sinkhole") for i in range(n)]
+
+
+def proxy_noise(user="corp\\carol", n=60) -> list[Event]:
+    domains = ["Proxy:vpn-one.test", "Proxy:vpn-two.test", "Proxy:cdn-tunnel.test"]
+    return [Event(time=f"2026-11-{1 + i % 20:02d} 08:{i % 60:02d}:00 UTC", threat=domains[i % 3],
+                  category="dns-proxy", user=user, src="10.1.0.30", action="sinkhole") for i in range(n)]
+
+
+def high_allowed(user="corp\\dave", n=2) -> list[Event]:
+    return [Event(time=f"2026-11-05 11:0{i}:00 UTC", severity="High", subtype="vulnerability",
+                  threat="Inline Cloud Analyzed CMD Injection Traffic Detection", threat_id="99951",
+                  category="inline-cloud-exploit", user=user, src="10.1.0.40", dst="198.51.100.7",
+                  to_zone="untrust", port="443", app="web-browsing", action="alert",
+                  rule="Internet Access Rule") for i in range(n)]
+
+
+def inbound_blocked(n=4) -> list[Event]:
+    return [Event(time=f"2026-11-06 02:0{i}:00 UTC", severity="Critical", subtype="vulnerability",
+                  threat="Router Remote Code Execution Vulnerability", threat_id="91001",
+                  category="code-execution", user=None, src=f"203.0.113.{i + 1}", dst="192.0.2.10",
+                  from_zone="untrust", to_zone="trust", port="80", app="web-browsing", action="drop",
+                  rule="Inbound Rule") for i in range(n)]
+
+
+def parked_noise(user="corp\\erin", n=5) -> list[Event]:
+    return [Event(time=f"2026-11-07 12:0{i}:00 UTC", user=user, src="10.1.0.50") for i in range(n)]

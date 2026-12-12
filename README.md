@@ -1,0 +1,59 @@
+# Prisma Threat Investigator
+
+A local tool for investigating Palo Alto Prisma Access threat logs. It imports exports from
+Strata Logging Service, groups logs into cases by user/host + threat, assigns a risk score and a
+P1/P2/P3 tier, and lets you investigate each case in a web UI at `http://127.0.0.1:8765`.
+
+> **Customer data never goes into this repo.** Logs, databases and reports live only on the
+> machine running the tool (default `~/.pti/`). See "Data protection" below.
+
+## Install and run
+
+Requirements: Python 3.11+, Node.js 20+ (only to build the UI).
+
+```bash
+pip install -e .
+(cd frontend && npm ci && npm run build)   # builds the UI into backend/pti/static
+pti                                         # opens the browser at http://127.0.0.1:8765
+```
+
+Options: `pti --db /other/path.duckdb --port 8765 --no-browser`.
+
+## Usage
+
+1. **Import logs**: pick a tenant and a CSV/XLSX export from SLS. Re-importing the same file does not create duplicate logs.
+2. **Overview**: log count, cases per tier, daily logs, top log sources.
+3. **Case queue**: cases grouped by user/host, filtered by tier, searchable by user/threat/case ID.
+   Open a case to see why it got its tier, MITRE mapping, IOCs (with VirusTotal, AbuseIPDB… lookup links),
+   a suggested playbook and the evidence logs.
+
+## Tier rules
+
+| Tier | Condition |
+| --- | --- |
+| P1 · Act now | dns-c2, botnet, dns-malware, cryptominer, phishing, hacktool, WildFire virus, or High/Critical that was allowed (action=alert). Does not apply to blocked inbound attacks. |
+| P2 · Review | Proxy/VPN, grayware, brute force, exploit; blocked inbound High/Critical repeated ≥ 3 times; or repeated ≥ 50 times. |
+| P3 · Stats only | Everything else (dns-parked, benign, adtracking, protocol anomaly…). |
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+pytest -q                       # tests through the HTTP API with synthetic data (tests/fakelog.py)
+(cd frontend && npm run dev)    # dev UI, proxies /api to the backend on port 8765
+```
+
+## Data protection
+
+- `.gitignore` blocks CSV/XLSX/DuckDB files and the `data/`, `exports/`, `reports/` folders.
+- `scripts/check_sensitive.py` rejects data files, files over 1 MB and any line matching a regex in
+  `.sensitive-patterns` (your own uncommitted file: customer name, AD domain, public IP ranges…).
+- `scripts/install-hooks.sh` installs a pre-push hook that runs the check before every push. CI runs it too.
+- Tests use synthetic data only: reserved IP ranges and `.test` domains.
+
+## Roadmap
+
+1. ✅ Import, case grouping, scoring, queue, case details, overview.
+2. TP/FP verdicts, 3-month search, merging cases across periods.
+3. Automatic enrichment (VirusTotal, AbuseIPDB, OTX, abuse.ch, GreyNoise, Shodan InternetDB, RDAP, ipinfo).
+4. Policy gaps, statistics + MITRE, English PDF + Excel reports.
