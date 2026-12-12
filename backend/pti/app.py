@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Callable
 
 from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
 from pydantic import BaseModel
@@ -20,7 +21,7 @@ from pydantic import BaseModel
 STATIC = Path(__file__).parent / "static"
 
 from .columns import SLS_COLUMNS, db_name
-from .period import Period
+from .period import InvalidPeriod, Period
 from . import anonymize as anonymizer
 from . import cases, db, enrich, gaps, ingest, packets, reports, retention, search, stats, tenants, verdicts
 
@@ -72,6 +73,10 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
         enricher.shutdown()
 
     app = FastAPI(title="Prisma Threat Investigator", lifespan=lifespan)
+
+    @app.exception_handler(InvalidPeriod)
+    async def invalid_period(_request, exc: InvalidPeriod):
+        return JSONResponse(status_code=422, content={"detail": str(exc)})
 
     @app.post("/api/imports")
     def create_import(tenant: str = Form(...), file: UploadFile = File(...)):
@@ -259,18 +264,28 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
         c = con.cursor()
         period = Period(tenant, date_from, date_to)
         cols = [db_name(col) for col in SLS_COLUMNS]
-        rows = c.execute(f"SELECT {', '.join(cols)} FROM logs {period.where} ORDER BY ts", period.params).fetchall()
         p = anonymizer.Pseudonymizer(c, tenant) if anonymize else None
-        out = io.StringIO()
-        w = csv.DictWriter(out, fieldnames=SLS_COLUMNS)
-        w.writeheader()
-        for row in rows:
-            d = dict(zip(SLS_COLUMNS, row))
-            w.writerow(anonymizer.log_row(p, d) if p else d)
+        sql = f"SELECT {', '.join(cols)} FROM logs {period.where} ORDER BY ts"
+
+        def lines():  # streamed in chunks: a month can hold hundreds of thousands of rows
+            cur = con.cursor()  # runs in the response thread
+            cur.execute(sql, period.params)
+            out = io.StringIO()
+            w = csv.DictWriter(out, fieldnames=SLS_COLUMNS)
+            w.writeheader()
+            while batch := cur.fetchmany(5000):
+                for row in batch:
+                    d = dict(zip(SLS_COLUMNS, row))
+                    w.writerow(anonymizer.log_row(p, d) if p else d)
+                yield out.getvalue()
+                out.seek(0); out.truncate()
+            yield out.getvalue()
+            cur.close()
+
         suffix = "-anonymised" if anonymize else ""
         name = f"threat-logs-{'customer' if anonymize else tenant}-{date_from or 'all'}{suffix}.csv"
-        return Response(out.getvalue(), media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+        return StreamingResponse(lines(), media_type="text/csv; charset=utf-8",
+                                 headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.get("/api/tenants/saved")
     def get_saved_tenants():

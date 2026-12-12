@@ -104,7 +104,7 @@ _RANK = {"P1": 0, "P2": 1, "P3": 2}
 _FLOOR = {"P1": 75, "P2": 45}
 
 
-def linked_indicators(con, tenant: str) -> dict[tuple, tuple[bool, str, str]]:
+def linked_indicators(con, tenant: str, period=None) -> dict[tuple, tuple[bool, str, str]]:
     """Cases whose indicator was blocked in one case but allowed in another.
 
     Indicators: the attacking IP of inbound traffic, queried domains, URL domains and file
@@ -112,8 +112,9 @@ def linked_indicators(con, tenant: str) -> dict[tuple, tuple[bool, str, str]]:
     {(entity, category, threat): (allowed_here, indicator, other entity)}.
     """
     skip = [*NOISE_CATEGORIES, "dns-proxy"]
+    where, params = (period.where, period.params) if period else ("WHERE tenant = ?", [tenant])
     rows = con.execute(f"""
-        WITH g AS ({GROUPED_LOGS} WHERE tenant = ?),
+        WITH g AS ({GROUPED_LOGS} {where}),
         ind AS (
             SELECT entity, category, threat, action, source_address AS ioc FROM g WHERE inbound
             UNION ALL SELECT entity, category, threat, action, file_name FROM g WHERE category LIKE 'dns%'
@@ -132,7 +133,7 @@ def linked_indicators(con, tenant: str) -> dict[tuple, tuple[bool, str, str]]:
           ON o.ioc = p.ioc AND o.allowed <> p.allowed
          AND (o.entity, o.category, o.threat) <> (p.entity, p.category, p.threat)
         ORDER BY p.ioc, o.entity
-    """, [tenant, *ALLOWED_ACTIONS, *skip]).fetchall()
+    """, [*params, *ALLOWED_ACTIONS, *skip]).fetchall()
     links: dict[tuple, tuple[bool, str, str]] = {}
     for ioc, entity, category, threat, allowed, other in rows:
         links.setdefault((entity, category, threat), (allowed, ioc, other))
@@ -284,7 +285,7 @@ def related_cases(con, case_id: str, tenant: str, iocs: list[dict]) -> list[dict
         if kind == "ip":
             cond, args = "(source_address = ? OR destination_address = ?)", [value, value]
         elif kind == "domain":
-            cond, args = "(file_name = ? OR url_domain = ? OR url_domain LIKE ?)", [value, value, f"{value}/%"]
+            cond, args = "(file_name = ? OR url_domain = ? OR starts_with(url_domain, ?))", [value, value, f"{value}/"]
         elif kind == "hash":
             cond, args = "file_hash = ?", [value]
         elif kind == "url":
