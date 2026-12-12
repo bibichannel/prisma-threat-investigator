@@ -71,6 +71,12 @@ CREATE TABLE IF NOT EXISTS reports (
     title VARCHAR, key_points VARCHAR, narrative VARCHAR, case_ids VARCHAR, gap_ids VARCHAR
 );
 ALTER TABLE reports ADD COLUMN IF NOT EXISTS location VARCHAR;
+CREATE SEQUENCE IF NOT EXISTS allowlist_seq;
+CREATE TABLE IF NOT EXISTS allowlist (
+    id INTEGER PRIMARY KEY DEFAULT nextval('allowlist_seq'),
+    tenant VARCHAR NOT NULL, conditions VARCHAR NOT NULL, note VARCHAR,
+    created_at TIMESTAMP, created_by VARCHAR
+);
 CREATE TABLE IF NOT EXISTS settings (name VARCHAR PRIMARY KEY, value VARCHAR);
 CREATE TABLE IF NOT EXISTS enrichment (
     kind VARCHAR, value VARCHAR, source VARCHAR,

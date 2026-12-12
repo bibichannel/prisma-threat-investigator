@@ -9,6 +9,7 @@ import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
 import {Drawer} from '@astryxdesign/core/Drawer';
 import {Collapsible} from '@astryxdesign/core/Collapsible';
+import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
 import {List, ListItem} from '@astryxdesign/core/List';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {Selector} from '@astryxdesign/core/Selector';
@@ -140,21 +141,41 @@ export function Queue({tenant}: {tenant: string}) {
   const [status, setStatus] = useState('open');
   const [category, setCategory] = useState('');
   const [action, setAction] = useState('');
+  const [groupBy, setGroupBy] = useState<'entity' | 'threat'>('entity');
   const [rev, setRev] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   useEffect(() => { const t = setTimeout(() => setDebounced(q), 250); return () => clearTimeout(t); }, [q]);
   const {data: groups, err} = useLoad<Group[]>(
     () => api.queue(tenant, tier === 'all' ? undefined : tier, debounced || undefined, status === 'all' ? undefined : status,
-      {category: category.trim() || undefined, action: action.trim() || undefined}),
-    [tenant, tier, debounced, status, category, action, rev]);
+      {category: category.trim() || undefined, action: action.trim() || undefined, group_by: groupBy}),
+    [tenant, tier, debounced, status, category, action, groupBy, rev]);
   const {data: ov} = useLoad<OV>(() => api.overview(tenant), [tenant, rev]);
+  // Keep only selections that are still visible after a reload or filter change.
+  useEffect(() => {
+    if (!groups) return;
+    const visible = new Set(groups.flatMap(g => g.cases.map(c => c.id)));
+    setPicked(p => { const n = new Set([...p].filter(id => visible.has(id))); return n.size === p.size ? p : n; });
+  }, [groups]);
+  const toggle = (ids: string[], on: boolean) => setPicked(p => {
+    const n = new Set(p);
+    ids.forEach(id => on ? n.add(id) : n.delete(id));
+    return n;
+  });
+  const byThreat = groupBy === 'threat';
+  const reload = () => setRev(r => r + 1);
   return (
     <VStack gap={4}>
-      <PageHeader title="Investigation queue" sub="Cases are grouped by user/host so each machine is handled once." />
+      <PageHeader title="Investigation queue"
+        sub={byThreat ? 'Cases are grouped by threat so one verdict can cover every user it hit.' : 'Cases are grouped by user/host so each machine is handled once.'} />
       <HStack gap={3} vAlign="end" wrap="wrap">
         <SegmentedControl label="Priority" value={tier} onChange={setTier}>
           {(['P1', 'P2', 'P3'] as Tier[]).map(t => <SegmentedControlItem key={t} value={t} label={ov ? `${t} (${fmt(ov.cases[t])})` : t} />)}
           <SegmentedControlItem value="all" label="All" />
+        </SegmentedControl>
+        <SegmentedControl label="Group by" value={groupBy} onChange={v => setGroupBy(v as 'entity' | 'threat')}>
+          <SegmentedControlItem value="entity" label="User / host" />
+          <SegmentedControlItem value="threat" label="Threat" />
         </SegmentedControl>
         <Selector label="Status" isLabelHidden value={status} onChange={v => setStatus(v ?? 'open')} width={200}
           options={[{value: 'open', label: 'Open (new + investigating)'}, ...STATUS_OPTIONS, {value: 'all', label: 'All statuses'}]} />
@@ -162,49 +183,74 @@ export function Queue({tenant}: {tenant: string}) {
         <TextInput label="Category" isLabelHidden placeholder="Category, e.g. dns-c2" value={category} onChange={setCategory} width={190} hasClear />
         <TextInput label="Action" isLabelHidden placeholder="Action, e.g. alert" value={action} onChange={setAction} width={160} hasClear />
       </HStack>
+      {picked.size > 0 && (
+        <Card padding={3}>
+          <BulkStatus ids={[...picked]} label={`Set status of ${fmt(picked.size)} selected case${picked.size > 1 ? 's' : ''}`}
+            onDone={() => { setPicked(new Set()); reload(); }} onClear={() => setPicked(new Set())} />
+        </Card>
+      )}
       {err && <Banner status="error" title="Could not load the queue" description={err} />}
       {!groups ? <Spinner /> : groups.length === 0 ? (
         <EmptyState title="No cases" description="Try another priority, status or search term." />
       ) : (
         <>
-          <Text type="supporting" color="secondary">{fmt(groups.length)} user/host</Text>
+          <Text type="supporting" color="secondary">{fmt(groups.length)} {byThreat ? 'threat' : 'user/host'} · tick cases to change several at once</Text>
           <VStack gap={2}>
-            {groups.map(g => (
-              <Card key={g.entity} padding={3}>
-                <Collapsible defaultIsOpen={false} trigger={
-                  <HStack gap={3} vAlign="center" hAlign="between" width="100%">
-                    <HStack gap={3} vAlign="center">
-                      <ScorePill score={g.max_score} />
-                      <VStack gap={0}>
-                        <Text weight="semibold">{g.entity}</Text>
-                        <Text type="supporting" color="secondary">{g.cases.length} case · {fmt(g.log_count)} log · {g.categories.slice(0, 4).join(', ')}</Text>
-                      </VStack>
-                    </HStack>
-                    <HStack gap={1}>{g.tiers.map(t => <TierBadge key={t} tier={t} />)}</HStack>
-                  </HStack>}>
-                  <List hasDividers density="compact">
-                    {g.cases.map(c => (
-                      <ListItem key={c.id} label={c.threat}
-                        description={`${c.id} · ${fmt(c.log_count)} log · ${c.actions.join(', ')} · ${day(c.first_ts)} → ${day(c.last_ts)}`}
-                        startContent={<ScorePill score={c.score} />} onClick={() => setOpen(c.id)}
-                        endContent={<HStack gap={1}><FollowUpBadges recurring={c.recurring} newSince={c.new_since_verdict} /><StatusBadge status={c.status} /><TierBadge tier={c.tier} /></HStack>} />
-                    ))}
-                  </List>
-                  <BulkStatus ids={g.cases.map(c => c.id)} onDone={() => setRev(r => r + 1)} />
-                </Collapsible>
-              </Card>
-            ))}
+            {groups.map(g => {
+              const ids = g.cases.map(c => c.id);
+              const all = ids.every(id => picked.has(id));
+              return (
+                <Card key={g.entity} padding={3}>
+                  <HStack gap={3} vAlign="start">
+                  <div style={{paddingTop: 8}}>
+                    <CheckboxInput label={`Select all cases of ${g.entity}`} isLabelHidden value={all} onChange={v => toggle(ids, v)} />
+                  </div>
+                  <div style={{flex: 1, minWidth: 0}}>
+                  <Collapsible defaultIsOpen={false} trigger={
+                    <HStack gap={3} vAlign="center" hAlign="between" width="100%">
+                      <HStack gap={3} vAlign="center">
+                        <ScorePill score={g.max_score} />
+                        <VStack gap={0}>
+                          <Text weight="semibold">{g.entity}</Text>
+                          <Text type="supporting" color="secondary">
+                            {g.cases.length} case · {fmt(g.log_count)} log · {byThreat ? `${new Set(g.cases.map(c => c.entity)).size} user/host` : g.categories.slice(0, 4).join(', ')}
+                          </Text>
+                        </VStack>
+                      </HStack>
+                      <HStack gap={1}>{g.tiers.map(t => <TierBadge key={t} tier={t} />)}</HStack>
+                    </HStack>}>
+                    <List hasDividers density="compact">
+                      {g.cases.map(c => (
+                        <ListItem key={c.id} label={byThreat ? c.entity : c.threat}
+                          description={`${c.id} · ${fmt(c.log_count)} log · ${c.actions.join(', ')} · ${day(c.first_ts)} → ${day(c.last_ts)}`}
+                          startContent={<HStack gap={2} vAlign="center">
+                            <span onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+                              <CheckboxInput label={`Select ${c.id}`} isLabelHidden value={picked.has(c.id)} onChange={v => toggle([c.id], v)} />
+                            </span>
+                            <ScorePill score={c.score} />
+                          </HStack>}
+                          onClick={() => setOpen(c.id)}
+                          endContent={<HStack gap={1}><FollowUpBadges recurring={c.recurring} newSince={c.new_since_verdict} /><StatusBadge status={c.status} /><TierBadge tier={c.tier} /></HStack>} />
+                      ))}
+                    </List>
+                    <BulkStatus ids={ids} label="Set status of the cases listed above" onDone={reload} />
+                  </Collapsible>
+                  </div>
+                  </HStack>
+                </Card>
+              );
+            })}
           </VStack>
         </>
       )}
       <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={760} padding={6}>
-        {open && <CasePanel id={open} onChanged={() => setRev(r => r + 1)} />}
+        {open && <CasePanel id={open} onChanged={reload} />}
       </Drawer>
     </VStack>
   );
 }
 
-function BulkStatus({ids, onDone}: {ids: string[]; onDone: () => void}) {
+function BulkStatus({ids, label, onDone, onClear}: {ids: string[]; label: string; onDone: () => void; onClear?: () => void}) {
   const [status, setStatus] = useState<Status>('investigating');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -218,9 +264,10 @@ function BulkStatus({ids, onDone}: {ids: string[]; onDone: () => void}) {
   return (
     <VStack gap={2}>
       <HStack gap={2} vAlign="end" wrap="wrap">
-        <Selector label="Set status of the cases listed above" value={status} options={STATUS_OPTIONS} onChange={v => v && setStatus(v as Status)} width={220} />
+        <Selector label={label} value={status} options={STATUS_OPTIONS} onChange={v => v && setStatus(v as Status)} width={260} />
         <TextInput label="Note" value={note} onChange={setNote} placeholder="Optional" width={280} />
         <Button label={`Apply to ${ids.length} case${ids.length > 1 ? 's' : ''}`} isLoading={busy} onClick={apply} />
+        {onClear && <Button label="Clear selection" variant="secondary" onClick={onClear} />}
       </HStack>
       {err && <Banner status="error" title="Could not update the cases" description={err} />}
     </VStack>

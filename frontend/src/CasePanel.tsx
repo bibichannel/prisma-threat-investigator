@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {VStack} from '@astryxdesign/core/VStack';
 import {HStack} from '@astryxdesign/core/HStack';
 import {Text} from '@astryxdesign/core/Text';
@@ -11,8 +11,12 @@ import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
 import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {ResponsiveContainer, BarChart, Bar, Tooltip, XAxis} from 'recharts';
-import {api, day, fmt, type CaseDetail} from './api';
-import {FollowUpBadges, ScorePill, StatusBadge, TierBadge, TIER} from './ui';
+import {Button} from '@astryxdesign/core/Button';
+import {Selector} from '@astryxdesign/core/Selector';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {api, day, fmt, type CaseDetail, type RelatedCase, type Status} from './api';
+import {AllowlistDialog} from './Allowlist';
+import {FollowUpBadges, ScorePill, STATUS_OPTIONS, StatusBadge, TierBadge, TIER} from './ui';
 import {StatusEditor} from './StatusEditor';
 import {Iocs} from './Iocs';
 import {Packets} from './Packets';
@@ -27,9 +31,12 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
   const [c, setC] = useState<CaseDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<Record<number, boolean>>({});
+  const [allowing, setAllowing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const reload = () => api.caseDetail(id).then(setC).catch(e => setErr(String(e.message ?? e)));
   useEffect(() => { setId(start); }, [start]);
   useEffect(() => {
-    setC(null); setErr(null); setDone({});
+    setC(null); setErr(null); setDone({}); setNotice(null);
     api.caseDetail(id).then(setC).catch(e => setErr(String(e.message ?? e)));
   }, [id]);
   if (err) return <Banner status="error" title="Could not load the case" description={err} />;
@@ -58,6 +65,13 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
       <Banner status={c.tier === 'P1' ? 'error' : c.tier === 'P2' ? 'warning' : 'info'} collapsible={false}
         title={`Why ${TIER[c.tier].label}`} description={c.reason} />
       <StatusEditor key={c.id + c.events.length} c={c} onSaved={u => { setC(u); onChanged?.(); }} />
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <Button size="sm" label="Allowlist…" onClick={() => setAllowing(true)} />
+        <Text type="supporting" color="secondary">Harmless? Close this and every case with the same signals (threat + indicator) at once.</Text>
+      </HStack>
+      {notice && <Banner status="success" title={notice} />}
+      <AllowlistDialog c={c} isOpen={allowing} onClose={() => setAllowing(false)}
+        onDone={n => { setAllowing(false); setNotice(`Allowlisted; ${n} case${n === 1 ? '' : 's'} closed as false positive.`); reload(); onChanged?.(); }} />
       <MetadataList columns="single">
         <MetadataListItem label="Category">{c.category}</MetadataListItem>
         <MetadataListItem label="Highest severity">{c.top_severity}</MetadataListItem>
@@ -77,17 +91,8 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
         </VStack>
       )}
       <Iocs c={c} onEnriched={setC} />
-      {c.related.length > 0 && (
-        <VStack gap={2}>
-          <Heading level={4} accessibilityLevel={3}>Other cases with the same IOC ({c.related.length})</Heading>
-          <List hasDividers density="compact">
-            {c.related.map(r => (
-              <ListItem key={r.id} label={`${r.entity} · ${r.threat}`} description={`${r.id} · shares ${r.shared.join(', ')}`}
-                onClick={() => setId(r.id)} endContent={<HStack gap={1}><StatusBadge status={r.status} /><TierBadge tier={r.tier} /></HStack>} />
-            ))}
-          </List>
-        </VStack>
-      )}
+      {c.related.length > 0 && <Related key={c.id + c.events.length} related={c.related} onOpen={setId}
+        onDone={() => { reload(); onChanged?.(); }} />}
       {c.packets.length > 0 && <Packets caseId={c.id} packets={c.packets} />}
       <VStack gap={2}>
         <Heading level={4} accessibilityLevel={3}>Suggested playbook</Heading>
@@ -99,6 +104,43 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
         <Heading level={4} accessibilityLevel={3}>Evidence (latest {fmt(c.evidence.length)} logs)</Heading>
         <Table data={rows as any} columns={cols as any} idKey="id" density="compact" textOverflow="truncate" />
       </VStack>
+    </VStack>
+  );
+}
+
+/** Cases that share signals with this one; tick some (or all open ones sharing two or more signals) to change them together. */
+function Related({related, onOpen, onDone}: {related: RelatedCase[]; onOpen: (id: string) => void; onDone: () => void}) {
+  const strong = useMemo(() => related.filter(r => r.shared.length >= 2 && ['new', 'investigating'].includes(r.status)).map(r => r.id), [related]);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [status, setStatus] = useState<Status>('false_positive');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const apply = async () => {
+    setBusy(true); setErr(null);
+    try { await api.bulkStatus(picked, status, note.trim() || null); setPicked([]); setNote(''); onDone(); }
+    catch (e: any) { setErr(String(e.message ?? e)); }
+    finally { setBusy(false); }
+  };
+  return (
+    <VStack gap={2}>
+      <Heading level={4} accessibilityLevel={3}>Related cases ({related.length})</Heading>
+      <Text type="supporting" color="secondary">Cases sharing an indicator or the threat signature; more shared signals first. Those sharing two or more are ticked.</Text>
+      <List hasDividers density="compact">
+        {related.map(r => (
+          <ListItem key={r.id} label={`${r.entity} · ${r.threat}`} description={`${r.id} · shares ${r.shared.join(', ')}`}
+            startContent={<span onClick={e => e.stopPropagation()}><CheckboxInput label={`Select ${r.id}`} isLabelHidden value={picked.includes(r.id)}
+              onChange={v => setPicked(p => v ? [...p, r.id] : p.filter(x => x !== r.id))} /></span>}
+            onClick={() => onOpen(r.id)} endContent={<HStack gap={1}><StatusBadge status={r.status} /><TierBadge tier={r.tier} /></HStack>} />
+        ))}
+      </List>
+      <HStack gap={2} vAlign="end" wrap="wrap">
+        <Selector label="Set status of the ticked cases" value={status} options={STATUS_OPTIONS} onChange={v => v && setStatus(v as Status)} width={220} />
+        <TextInput label="Note" value={note} onChange={setNote} placeholder="Optional" width={240} />
+        {strong.length > 0 && <Button variant="ghost" label={`Tick ${strong.length} open sharing 2+ signals`} onClick={() => setPicked(strong)} />}
+        <Button label={`Apply to ${picked.length}`} isDisabled={!picked.length} isLoading={busy} onClick={apply} />
+      </HStack>
+      {err && <Banner status="error" title="Could not update the cases" description={err} />}
     </VStack>
   );
 }

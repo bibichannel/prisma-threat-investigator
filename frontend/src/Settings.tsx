@@ -13,6 +13,7 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {Spinner} from '@astryxdesign/core/Spinner';
 import {ProgressBar} from '@astryxdesign/core/ProgressBar';
+import {AllowlistSettings} from './Allowlist';
 import {api, type EnrichSettings, type EnrichStatus} from './api';
 import {PageHeader} from './ui';
 
@@ -102,6 +103,7 @@ export function Settings({tenant}: {tenant: string | null}) {
           <Text type="supporting" color="secondary">Free tiers are slow (VirusTotal: 4 lookups per minute), so a run waits between calls and uses at most 80% of each daily quota, leaving the rest for manual lookups. Up to 300 IOCs per run: P1 before P2, traffic that got through before blocked traffic, hashes and URLs before domains before IPs.</Text>
         </VStack>
       </Card>
+      {tenant && <AllowlistSettings tenant={tenant} />}
     </VStack>
   );
 }

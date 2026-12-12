@@ -23,7 +23,7 @@ STATIC = Path(__file__).parent / "static"
 from .columns import SLS_COLUMNS, db_name
 from .period import InvalidPeriod, Period
 from . import anonymize as anonymizer
-from . import cases, db, enrich, gaps, ingest, insights, packets, reports, retention, search, stats, tenants, verdicts
+from . import allowlist, cases, db, enrich, gaps, ingest, insights, packets, reports, retention, search, stats, tenants, verdicts
 
 
 class StatusChange(BaseModel):
@@ -33,6 +33,12 @@ class StatusChange(BaseModel):
 
 class BulkStatusChange(StatusChange):
     ids: list[str]
+
+
+class AllowlistEntry(BaseModel):
+    tenant: str
+    conditions: dict[str, str]
+    note: str | None = None
 
 
 class EnrichmentSettings(BaseModel):
@@ -98,6 +104,7 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
                 retention.purge(c, tenant)
                 packets.index_payloads(c)
                 cases.rebuild(c, tenant, now())
+                allowlist.apply_all(c, tenant, now())
                 if enrich.auto_enrich(c):
                     enricher.schedule(tenant)
         except (ingest.ImportRejected, tenants.InvalidTenant) as e:
@@ -201,9 +208,38 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
     @app.get("/api/queue")
     def get_queue(tenant: str | None = None, tier: str | None = None, q: str | None = None,
                   status: str | None = None, category: str | None = None, action: str | None = None,
-                  date_from: str | None = None, date_to: str | None = None):
+                  date_from: str | None = None, date_to: str | None = None, group_by: str = "entity"):
+        if group_by not in cases.GROUP_BY:
+            raise HTTPException(status_code=422, detail=f"group_by must be one of {', '.join(cases.GROUP_BY)}")
         return cases.queue(con.cursor(), tenant=tenant, tier=tier, q=q, status=status, category=category, action=action,
-                           date_from=date_from, date_to=date_to)
+                           date_from=date_from, date_to=date_to, group_by=group_by)
+
+    @app.get("/api/allowlist")
+    def list_allowlist(tenant: str):
+        return allowlist.entries(con.cursor(), tenant)
+
+    @app.post("/api/allowlist/preview")
+    def preview_allowlist(entry: AllowlistEntry):
+        try:
+            return allowlist.preview(con.cursor(), entry.tenant, entry.conditions)
+        except allowlist.InvalidEntry as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+    @app.post("/api/allowlist", status_code=201)
+    def add_allowlist(entry: AllowlistEntry):
+        try:
+            with lock:
+                return allowlist.add(con.cursor(), entry.tenant, entry.conditions, entry.note,
+                                     verdicts.analyst(), now())
+        except allowlist.InvalidEntry as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+    @app.delete("/api/allowlist/{entry_id}", status_code=204)
+    def delete_allowlist(entry_id: int):
+        with lock:
+            if not allowlist.remove(con.cursor(), entry_id):
+                raise HTTPException(status_code=404, detail="Allowlist entry not found")
+        return Response(status_code=204)
 
     @app.get("/api/search")
     def run_search(q: str, tenant: str | None = None, date_from: str | None = None, date_to: str | None = None,

@@ -86,6 +86,9 @@ export type Report = {
   id: number; tenant: string; date_from: string; date_to: string; location: string | null; created_at: string; updated_at: string;
   title: string; key_points: string[]; narrative: string; case_ids: string[]; gap_ids: string[];
 };
+export type AllowSignal = 'threat' | 'category' | 'user' | 'domain' | 'url' | 'ip' | 'hash';
+export type AllowRule = {id: number; conditions: Partial<Record<AllowSignal, string>>; note: string; created_at: string; created_by: string | null};
+export type AllowPreview = {conditions: Partial<Record<AllowSignal, string>>; closes: number; cases: {id: string; entity: string; threat: string; tier: Tier; status: Status}[]};
 export type RelatedCase = {id: string; entity: string; threat: string; tier: Tier; status: Status; shared: string[]};
 export type SearchResult = {
   query: string; kind: 'ip' | 'domain' | 'hash' | 'case' | 'text'; total_logs: number;
@@ -117,8 +120,16 @@ export const api = {
   savedTenants: () => get<string[]>('tenants/saved'),
   imports: () => get<ImportRow[]>('imports'),
   overview: (tenant: string) => get<Overview>('overview', {tenant}),
-  queue: (tenant: string, tier?: string, q?: string, status?: string, f: {category?: string; action?: string} = {}) =>
+  queue: (tenant: string, tier?: string, q?: string, status?: string, f: {category?: string; action?: string; group_by?: string} = {}) =>
     get<Group[]>('queue', {tenant, tier, q, status, ...f}),
+  allowlist: (tenant: string) => get<AllowRule[]>('allowlist', {tenant}),
+  allowPreview: (tenant: string, conditions: AllowRule['conditions']) => post<AllowPreview>('allowlist/preview', {tenant, conditions}),
+  allow: (tenant: string, conditions: AllowRule['conditions'], note: string) =>
+    post<AllowRule & {closed: number}>('allowlist', {tenant, conditions, note}),
+  async removeAllow(id: number): Promise<void> {
+    const res = await fetch(`/api/allowlist/${id}`, {method: 'DELETE'});
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? res.statusText);
+  },
   setStatus: (id: string, status: Status | null, note: string | null) =>
     post<CaseDetail>(`cases/${encodeURIComponent(id)}/status`, {status, note}),
   bulkStatus: (ids: string[], status: Status, note: string | null) => post<{updated: number}>('cases/status', {ids, status, note}),

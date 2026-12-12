@@ -282,7 +282,8 @@ def get_case(con, case_id: str) -> dict | None:
                 known.add((i["type"], i["value"])); case["iocs"].append(i)
     order = {"url": 0, "domain": 1, "hash": 2, "ip": 3}  # most specific first; stable within a type
     case["iocs"].sort(key=lambda i: order.get(i["type"], 4))
-    case["related"] = related_cases(con, case["id"], tenant, case["iocs"])
+    case["related"] = related_cases(con, case["id"], tenant, case["iocs"],
+                                    None if category == "dns-proxy" else case["threat"])
     case["playbook"] = playbooks.for_case(category=category, inbound=case["inbound"],
                                           has_file=not is_dns and any(e.get("file_name") for e in evidence))
     return case
@@ -292,9 +293,17 @@ RELATED_IOCS = 20
 RELATED_LIMIT = 20
 
 
-def related_cases(con, case_id: str, tenant: str, iocs: list[dict]) -> list[dict]:
-    """Other cases of the tenant whose logs mention one of this case's IOCs (how far it spread)."""
+SAME_THREAT = "same threat"
+
+
+def related_cases(con, case_id: str, tenant: str, iocs: list[dict], threat: str | None = None) -> list[dict]:
+    """Other cases of the tenant that share signals with this one: its IOCs and its threat signature.
+
+    Cases sharing more signals come first; `shared` lists them ("same threat" for the signature)."""
     parts, params = [], []
+    if threat:
+        parts.append("SELECT entity, category, threat, ? AS ioc FROM g WHERE threat_name_firewall = ?")
+        params += [SAME_THREAT, threat]
     for ioc in iocs[:RELATED_IOCS]:
         kind, value = ioc["type"], ioc["value"]
         if kind == "ip":
@@ -317,7 +326,8 @@ def related_cases(con, case_id: str, tenant: str, iocs: list[dict]) -> list[dict
         FROM hits h JOIN cases c
           ON c.tenant = ? AND c.entity = h.entity AND c.category = h.category AND c.threat = h.threat
         WHERE c.id <> ?
-        GROUP BY c.id, c.entity, c.threat, c.tier, c.status, c.score ORDER BY c.score DESC, c.id LIMIT {RELATED_LIMIT}
+        GROUP BY c.id, c.entity, c.threat, c.tier, c.status, c.score
+        ORDER BY count(DISTINCT h.ioc) DESC, c.score DESC, c.id LIMIT {RELATED_LIMIT}
     """, [tenant, *params, tenant, case_id]).fetchall()
     return [{"id": i, "entity": e, "threat": t, "tier": tier, "status": st, "shared": shared}
             for i, e, t, tier, st, shared in rows]
@@ -357,15 +367,21 @@ def _iocs(evidence: list[dict], inbound: bool, is_dns: bool) -> list[dict]:
     return out
 
 
-def queue(con, tenant=None, tier=None, q=None, **filters) -> list[dict]:
-    """Cases grouped by entity (user/host), worst entity first. Filters as in list_cases."""
+GROUP_BY = ("entity", "threat")
+
+
+def queue(con, tenant=None, tier=None, q=None, group_by="entity", **filters) -> list[dict]:
+    """Cases grouped by user/host (or by threat, across users), worst group first. Filters as in list_cases.
+
+    The group label is returned as "entity" whichever grouping is used."""
     cases = list_cases(con, tenant=tenant, tier=tier, limit=100000, **filters)
     if q:
         needle = q.lower()
         cases = [c for c in cases if needle in f"{c['id']} {c['entity']} {c['threat']} {c['category']}".lower()]
     groups: dict[str, dict] = {}
     for c in cases:
-        g = groups.setdefault(c["entity"], {"entity": c["entity"], "cases": [], "max_score": 0, "log_count": 0})
+        key = c[group_by]
+        g = groups.setdefault(key, {"entity": key, "cases": [], "max_score": 0, "log_count": 0})
         g["cases"].append(c)
         g["max_score"] = max(g["max_score"], c["score"])
         g["log_count"] += c["log_count"]
