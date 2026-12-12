@@ -25,6 +25,11 @@ TTL = timedelta(days=7)
 TYPES = ("ip", "domain", "url", "hash")
 AUTO_TIERS = ("P1", "P2")
 JOB_LIMIT = 300  # IOCs per background run; the rest waits for the next import or a manual run
+# Free-tier daily quotas. Background runs use at most BACKGROUND_SHARE of them so manual lookups still work.
+DAILY_LIMITS = {"virustotal": 500, "abuseipdb": 1000, "greynoise": 25}
+BACKGROUND_SHARE = 0.8
+ALLOWED_ACTIONS = {"alert", "allow"}
+TYPE_ORDER = {"hash": 0, "url": 1, "domain": 2, "ip": 3}  # most specific indicators first
 DEFAULT_INTERNAL = [".local", ".lan", ".internal", ".intranet", ".localdomain", ".home.arpa", ".corp"]
 
 
@@ -155,6 +160,14 @@ class Enricher:
                 key = api_key(con, src.key)
                 if src.key_required and not key:
                     continue
+                if throttle and not self._within_quota(con, src.name):
+                    if skip is not None:
+                        skip.add(src.name)
+                    if errors is not None:
+                        with self._lock:
+                            errors[src.name] = (f"daily quota for background runs used "
+                                                f"({self._quota(src.name)}); the rest waits for tomorrow")
+                    continue
                 if throttle and src.min_interval:
                     wait = src.min_interval - (time.monotonic() - self._last_call.get(src.name, -1e9))
                     if wait > 0:
@@ -195,6 +208,19 @@ class Enricher:
             if errors is not None:
                 with self._lock:
                     errors[src.name] = f"not saved ({type(e).__name__})"
+
+    def _quota(self, source: str) -> int | None:
+        limit = DAILY_LIMITS.get(source)
+        return None if limit is None else int(limit * BACKGROUND_SHARE)
+
+    def _within_quota(self, con, source: str) -> bool:
+        quota = self._quota(source)
+        if quota is None:
+            return True
+        day_start = self._now().replace(hour=0, minute=0, second=0, microsecond=0)
+        used = con.execute("SELECT count(*) FROM enrichment WHERE source = ? AND fetched_at >= ?",
+                           [source, day_start]).fetchone()[0]
+        return used < quota
 
     def _fresh(self, con, kind, value) -> set[str]:
         rows = con.execute("""SELECT source FROM enrichment
@@ -262,20 +288,25 @@ class Enricher:
                 self._status["done"] += 1
 
     def tier_iocs(self, con, tenant: str) -> list[dict]:
-        """Shareable IOCs of open P1/P2 cases, worst case first, capped at JOB_LIMIT."""
+        """Shareable IOCs of open P1/P2 cases, most urgent first, capped at JOB_LIMIT.
+
+        Order: P1 before P2, then traffic that was let through (alert/allow) before blocked traffic,
+        then hashes and URLs before domains before IPs, then the case score."""
         suffixes = internal_suffixes(con)
-        seen, out = set(), []
+        best: dict[tuple[str, str], tuple] = {}
         for c in cases.list_cases(con, tenant=tenant, status="open", limit=100000):
             if c["tier"] not in AUTO_TIERS:
                 continue
+            allowed = bool(ALLOWED_ACTIONS & set(c["actions"]))
             for ioc in (cases.get_case(con, c["id"]) or {}).get("iocs", []):
                 k = (ioc["type"], ioc["value"])
-                if k not in seen and shareable(*k, suffixes):
-                    seen.add(k)
-                    out.append({"type": ioc["type"], "value": ioc["value"]})
-            if len(out) >= JOB_LIMIT:
-                break
-        return out[:JOB_LIMIT]
+                if not shareable(*k, suffixes):
+                    continue
+                rank = (AUTO_TIERS.index(c["tier"]), 0 if allowed else 1, TYPE_ORDER.get(ioc["type"], 9), -c["score"])
+                if k not in best or rank < best[k]:
+                    best[k] = rank
+        ordered = sorted(best, key=lambda k: (best[k], k))
+        return [{"type": t, "value": v} for t, v in ordered[:JOB_LIMIT]]
 
     def shutdown(self) -> None:
         self._stop.set()

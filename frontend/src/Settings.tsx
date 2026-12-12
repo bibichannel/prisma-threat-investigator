@@ -96,7 +96,7 @@ export function Settings({tenant}: {tenant: string | null}) {
           {status && Object.entries(status.errors).map(([k, v]) => <Text key={k} type="supporting" color="secondary">{k}: {v}</Text>)}
           {tenant && <HStack><Button label={`Enrich P1/P2 of ${tenant} now`} isDisabled={status?.running}
             onClick={() => api.enrichRun(tenant).then(setStatus)} /></HStack>}
-          <Text type="supporting" color="secondary">Free tiers are slow (VirusTotal: 4 lookups per minute), so a run waits between calls. Up to 300 IOCs per run, worst cases first.</Text>
+          <Text type="supporting" color="secondary">Free tiers are slow (VirusTotal: 4 lookups per minute), so a run waits between calls and uses at most 80% of each daily quota, leaving the rest for manual lookups. Up to 300 IOCs per run: P1 before P2, traffic that got through before blocked traffic, hashes and URLs before domains before IPs.</Text>
         </VStack>
       </Card>
     </VStack>

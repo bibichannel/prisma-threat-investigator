@@ -56,7 +56,8 @@ pytest -q                       # tests through the HTTP API with synthetic data
 Settings → API keys (stored in the local DuckDB file, never returned by the API; or set `PTI_KEY_VIRUSTOTAL`,
 `PTI_KEY_ABUSEIPDB`, `PTI_KEY_OTX`, `PTI_KEY_ABUSECH`, `PTI_KEY_GREYNOISE`, `PTI_KEY_IPINFO`). Shodan InternetDB,
 RDAP, OTX and GreyNoise Community also work without a key. After each import the IOCs of P1/P2 cases are looked
-up in the background (up to 300 per run, worst cases first, paced for free tiers); any case can be enriched on
+up in the background (up to 300 per run: P1 before P2, allowed before blocked traffic, hashes/URLs before
+domains before IPs; paced for free tiers and using at most 80% of each daily quota); any case can be enriched on
 demand. Answers are cached for 7 days.
 
 What is sent: only public IPs, external domains, URLs and file hashes. Private/CGNAT addresses, single-label

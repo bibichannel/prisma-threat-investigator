@@ -252,3 +252,24 @@ def test_url_query_strings_are_not_sent(client, web):
     enriched(client, case_id(client, "corp\\ivan"))
     sent = " ".join(str(r.url) + r.content.decode(errors="ignore") for r in web.calls)
     assert web.calls and "token" not in sent and "ivan" not in sent
+
+
+def test_background_run_checks_allowed_p1_iocs_before_blocked_ones(client, web):
+    from fakelog import inbound_blocked
+    # P1 sinkholed domain (score 86, blocked), P1 allowed outbound IP (score 84), P2 blocked inbound attackers
+    upload(client, to_csv(malware_dns() + inbound_blocked() + high_allowed()))
+    wait_for_enrichment(client)
+    order = [r.url.path.rsplit("/", 1)[-1] for r in web.calls if r.url.host == "rdap.org"]
+    assert order[:2] == ["198.51.100.7", "evil-cdn.test"]          # allowed before blocked, P1 before P2
+    assert set(order[2:]) == {f"203.0.113.{i}" for i in range(1, 5)}
+
+
+def test_background_run_leaves_part_of_the_daily_quota_for_manual_lookups(client, web, monkeypatch):
+    from pti import enrich
+    monkeypatch.setitem(enrich.DAILY_LIMITS, "virustotal", 5)      # background may use 80% = 4 a day
+    from fakelog import inbound_blocked
+    set_keys(client, virustotal="k")
+    upload(client, to_csv(inbound_blocked(n=8)))
+    status = wait_for_enrichment(client)
+    assert [r.url.host for r in web.calls].count("www.virustotal.com") == 4
+    assert "daily quota" in status["errors"]["virustotal"]
