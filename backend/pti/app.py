@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 STATIC = Path(__file__).parent / "static"
 
-from . import cases, db, ingest, packets, search, stats, tenants, verdicts
+from . import cases, db, ingest, packets, retention, search, stats, tenants, verdicts
 
 
 class StatusChange(BaseModel):
@@ -42,6 +42,7 @@ def create_app(db_path: Path | str) -> FastAPI:
                 tenant = tenants.canonical(c, tenant)
                 result = ingest.import_file(c, tmp_path, file.filename or "upload", tenant)
                 tenants.remember(c, tenant)
+                retention.purge(c, tenant)
                 packets.index_payloads(c)
                 cases.rebuild(c, tenant)
         except (ingest.ImportRejected, tenants.InvalidTenant) as e:
@@ -53,9 +54,9 @@ def create_app(db_path: Path | str) -> FastAPI:
     @app.get("/api/imports")
     def list_imports():
         rows = con.cursor().execute(
-            "SELECT id, tenant, filename, imported_at, rows, duplicates, first_ts, last_ts FROM imports ORDER BY id DESC"
+            "SELECT id, tenant, filename, imported_at, rows, duplicates, expired, first_ts, last_ts FROM imports ORDER BY id DESC"
         ).fetchall()
-        keys = ["id", "tenant", "filename", "imported_at", "rows", "duplicates", "first_ts", "last_ts"]
+        keys = ["id", "tenant", "filename", "imported_at", "rows", "duplicates", "expired", "first_ts", "last_ts"]
         return [dict(zip(keys, r)) for r in rows]
 
     @app.get("/api/cases")

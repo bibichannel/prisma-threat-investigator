@@ -52,6 +52,12 @@ CREATE TABLE IF NOT EXISTS case_events (
     note VARCHAR
 );
 ALTER TABLE case_events ADD COLUMN IF NOT EXISTS changed_by VARCHAR;
+CREATE TABLE IF NOT EXISTS purged (
+    tenant VARCHAR, entity VARCHAR, category VARCHAR, threat VARCHAR,
+    logs INTEGER, first_ts TIMESTAMP,
+    PRIMARY KEY (tenant, entity, category, threat)
+);
+ALTER TABLE imports ADD COLUMN IF NOT EXISTS expired INTEGER;
 """
 
 

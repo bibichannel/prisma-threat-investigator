@@ -155,13 +155,18 @@ def escalate(tier: str, score: int, reason: str, link: tuple[bool, str, str] | N
 def rebuild(con: duckdb.DuckDBPyConnection, tenant: str) -> None:
     """Recompute every case of a tenant from its logs, keeping existing case ids."""
     rows = con.execute(f"""
-        WITH g AS ({GROUPED_LOGS} WHERE tenant = ?)
-        SELECT entity, category, threat, bool_or(inbound), count(*),
-               count(DISTINCT CAST(ts AS DATE)), min(ts), max(ts),
-               list(DISTINCT severity) FILTER (WHERE severity IS NOT NULL),
-               list(DISTINCT action) FILTER (WHERE coalesce(action, '') <> ''),
-               bool_or(subtype = ?)
-        FROM g GROUP BY ALL
+        WITH g AS ({GROUPED_LOGS} WHERE tenant = ?),
+        live AS (
+            SELECT tenant, entity, category, threat, bool_or(inbound) AS inbound, count(*) AS n,
+                   count(DISTINCT CAST(ts AS DATE)) AS days, min(ts) AS first_ts, max(ts) AS last_ts,
+                   list(DISTINCT severity) FILTER (WHERE severity IS NOT NULL) AS sevs,
+                   list(DISTINCT action) FILTER (WHERE coalesce(action, '') <> '') AS acts,
+                   bool_or(subtype = ?) AS malware
+            FROM g GROUP BY ALL)
+        -- purged logs still count towards the case history (retention keeps 3 months of raw logs)
+        SELECT l.entity, l.category, l.threat, l.inbound, l.n + coalesce(p.logs, 0), l.days,
+               least(l.first_ts, coalesce(p.first_ts, l.first_ts)), l.last_ts, l.sevs, l.acts, l.malware
+        FROM live l LEFT JOIN purged p USING (tenant, entity, category, threat)
     """, [tenant, MALWARE_SUBTYPE]).fetchall()
     links = linked_indicators(con, tenant)
     for entity, category, threat, inbound, count, days, first, last, sevs, acts, malware in rows:
