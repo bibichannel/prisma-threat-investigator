@@ -44,6 +44,14 @@ def _setting(con, name: str, default=None):
     return json.loads(row[0]) if row else default
 
 
+def get_setting(con, name: str, default=None):
+    return _setting(con, name, default)
+
+
+def put_setting(con, name: str, value) -> None:
+    _put(con, name, value)
+
+
 def _put(con, name: str, value) -> None:
     if value is None:
         con.execute("DELETE FROM settings WHERE name = ?", [name])

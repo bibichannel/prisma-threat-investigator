@@ -14,7 +14,7 @@ from xml.sax.saxutils import escape
 
 from . import cases, enrich, gaps, stats, verdicts
 
-PRESELECT_TIERS = ("P1",)
+PRESELECT_TIERS = ("P1", "P2")
 PRESELECT_LIMIT = 25
 EXCLUDED_STATUSES = ("false_positive", "risk_accepted")
 EXEC_TOP_CASES = 5
@@ -42,8 +42,10 @@ def _month_name(date_from: str) -> str:
 
 def create(con, tenant: str, month: str) -> dict:
     date_from, date_to = month_range(month)
-    picked = [c["id"] for c in cases.list_cases(con, tenant=tenant, date_from=date_from, date_to=date_to, limit=100000)
-              if c["tier"] in PRESELECT_TIERS and c["status"] not in EXCLUDED_STATUSES][:PRESELECT_LIMIT]
+    candidates = [c for c in cases.list_cases(con, tenant=tenant, date_from=date_from, date_to=date_to, limit=100000)
+                  if c["tier"] in PRESELECT_TIERS and c["status"] not in EXCLUDED_STATUSES]
+    candidates.sort(key=lambda c: (PRESELECT_TIERS.index(c["tier"]), -c["score"]))
+    picked = [c["id"] for c in candidates[:PRESELECT_LIMIT]]
     found = gaps.detect(con, tenant, date_from, date_to)
     st = stats.period_stats(con, tenant, date_from, date_to)
     rid = con.execute("""INSERT INTO reports (tenant, date_from, date_to, title, key_points, narrative, case_ids, gap_ids)
@@ -192,12 +194,24 @@ def to_xlsx(c: dict) -> bytes:
     rows += [[x["category"], x["logs"], x["cases"], x["allowed"]] for x in st["categories"]]
     rows += [[], ["MITRE technique", "Name", "Cases", "Logs"]]
     rows += [[m["technique"], m["name"], m["cases"], m["logs"]] for m in st["mitre"]]
+    rows += [[], ["Top user / host", "Logs", "", ""]]
+    rows += [[u["entity"], u["logs"]] for u in st["top_users"]]
+    rows += [[], ["Weekday (UTC hours 0-23 →)", *range(24)]]
+    rows += [[DAYS[d], *row] for d, row in enumerate(st["hour_of_week"])]
     rows += [[], ["Severity", "Action", "Logs"]]
     rows += [[x["severity"], x["action"], x["logs"]] for x in st["severity_action"]]
     sheet(ws, ["Measure", "Value", "", ""], rows, [32, 30, 10, 14])
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
+
+
+DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+
+def _busiest_hours(week: list[list[int]], top: int = 10) -> list[tuple[str, int, int]]:
+    cells = sorted(((n, d, h) for d, row in enumerate(week) for h, n in enumerate(row) if n), reverse=True)[:top]
+    return [(DAYS[d], h, n) for n, d, h in cells]
 
 
 def _day(value) -> str:
@@ -218,12 +232,16 @@ def _sources_text(ioc: dict) -> str:
 
 # ---- PDF ---------------------------------------------------------------------------------------------
 
-def _t(text) -> str:
-    """Escape for reportlab paragraphs; keep to characters the built-in fonts can draw."""
+def _plain(text) -> str:
+    """Characters the built-in PDF fonts can draw (report text is English)."""
     s = str(text if text is not None else "")
     s = s.replace("→", "->").replace("×", "x").replace("…", "...").replace("–", "-").replace("—", "-")
-    s = s.encode("latin-1", "replace").decode("latin-1")
-    return escape(s)
+    return s.encode("latin-1", "replace").decode("latin-1")
+
+
+def _t(text) -> str:
+    """Escaped for reportlab paragraphs."""
+    return escape(_plain(text))
 
 
 def to_pdf(c: dict) -> bytes:
@@ -318,6 +336,15 @@ def to_pdf(c: dict) -> bytes:
                   table([["Technique", "Name", "Cases", "Logs"]] +
                         [[m["technique"], m["name"], m["cases"], f"{m['logs']:,}"] for m in st["mitre"]],
                         [26, 94, 25, 25])]
+    if st["top_users"]:
+        story += [Paragraph("Top users / hosts", h3),
+                  table([["User / host", "Logs", "Share"]] +
+                        [[u["entity"], f"{u['logs']:,}", f"{100 * u['logs'] / max(1, k['logs']):.1f}%"]
+                         for u in st["top_users"]], [110, 30, 30])]
+    busiest = _busiest_hours(st["hour_of_week"])
+    if busiest:
+        story += [Paragraph("Busiest hours (UTC)", h3),
+                  table([["Day", "Hour", "Logs"]] + [[d, f"{h:02d}:00", f"{n:,}"] for d, h, n in busiest], [50, 40, 40])]
     story += [Paragraph("Severity x action", h3),
               table([["Severity", "Action", "Logs"]] +
                     [[x["severity"], x["action"], f"{x['logs']:,}"] for x in st["severity_action"]], [50, 50, 40])]
@@ -327,7 +354,7 @@ def to_pdf(c: dict) -> bytes:
         canvas.saveState()
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(colors.grey)
-        canvas.drawString(18 * mm, 10 * mm, _t(r["title"])[:110])
+        canvas.drawString(18 * mm, 10 * mm, _plain(r["title"])[:110])
         canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, f"Page {doc.page}")
         canvas.restoreState()
 

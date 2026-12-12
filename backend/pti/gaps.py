@@ -15,6 +15,7 @@ ALLOWED = ("alert", "allow")
 HIGH = ("High", "Critical")
 NOISE_SHARE = 0.2      # G5 fires when noise categories exceed this share of the period's logs
 SAMPLE_CASES = 10
+G6_CASE_LIMIT = 200  # keeps the evidence query small
 TOP_RULES = 5
 
 
@@ -105,8 +106,8 @@ def g5_noise(con, period):
 
 
 def g6_inconsistent(con, period):
-    links = linked_indicators(con, period.tenant)
-    allowed_cases = [k for k, (allowed_here, _, _) in links.items() if allowed_here]
+    links = linked_indicators(con, period.tenant, period)
+    allowed_cases = [k for k, (allowed_here, _, _) in links.items() if allowed_here][:G6_CASE_LIMIT]
     if not allowed_cases:
         return None
     indicators = sorted({links[k][1] for k in allowed_cases})
