@@ -141,9 +141,7 @@ export const api = {
   reports: (tenant: string) => get<Report[]>('reports', {tenant}),
   newReport: (tenant: string, month: string, location?: string | null) => post<Report>('reports', {tenant, month, location: location || null}),
   saveReport: (id: number, changes: Partial<Report>) => send<Report>('PUT', `reports/${id}`, changes),
-  reportUrl: (id: number, kind: 'pdf' | 'xlsx', anonymize = false) => `/api/reports/${id}/${kind}${anonymize ? '?anonymize=true' : ''}`,
-  logsExportUrl: (tenant: string, date_from: string, date_to: string) =>
-    `/api/export/logs.csv?${new URLSearchParams({tenant, date_from, date_to, anonymize: 'true'})}`,
+  reportUrl: (id: number, kind: 'docx' | 'xlsx', anonymize = false) => `/api/reports/${id}/${kind}${anonymize ? '?anonymize=true' : ''}`,
   pcapUrl: (id: string) => `/api/cases/${encodeURIComponent(id)}/packets.pcap`,
   async upload(tenant: string, file: File): Promise<ImportResult> {
     const body = new FormData();

@@ -1,11 +1,11 @@
-"""Monthly customer report: a draft the analyst edits, exported as PDF and Excel (English)."""
+"""Monthly customer report: a draft the analyst edits, exported as Word (.docx) and Excel (English)."""
 import io
 
 from openpyxl import load_workbook
-from pypdf import PdfReader
+from docx import Document
 
 from conftest import upload, wait_for_enrichment
-from fakelog import high_allowed, malware_dns, parked_noise, proxy_noise, to_csv
+from fakelog import high_allowed, in_month, malware_dns, parked_noise, proxy_noise, to_csv
 
 
 def setup(client):
@@ -20,11 +20,20 @@ def draft(client, month="2026-11"):
     return r.json()
 
 
-def pdf_text(client, rid):
-    r = client.get(f"/api/reports/{rid}/pdf")
-    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf"
-    assert "attachment" in r.headers["content-disposition"]
-    return " ".join(p.extract_text() for p in PdfReader(io.BytesIO(r.content)).pages)
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def word(client, rid, **params):
+    r = client.get(f"/api/reports/{rid}/docx", params=params)
+    assert r.status_code == 200 and r.headers["content-type"] == DOCX, r.text
+    assert 'filename="threat-report-' in r.headers["content-disposition"] and ".docx" in r.headers["content-disposition"]
+    return Document(io.BytesIO(r.content))
+
+
+def text_of(doc) -> str:
+    parts = [p.text for p in doc.paragraphs]
+    parts += [cell.text for t in doc.tables for row in t.rows for cell in row.cells]
+    return "\n".join(parts)
 
 
 def test_new_draft_preselects_p1_and_p2_cases_and_all_gaps(client):
@@ -58,18 +67,43 @@ def test_draft_edits_are_kept(client):
     assert [x["id"] for x in client.get("/api/reports", params={"tenant": "tenant-a"}).json()] == [d["id"]]
 
 
-def test_pdf_has_executive_page_and_appendix_with_only_selected_content(client):
+def test_word_report_has_the_sections_of_a_monthly_threat_report(client):
     ids = setup(client)
     d = draft(client)
     client.put(f"/api/reports/{d['id']}", json={"case_ids": [ids["corp\\dave"]], "gap_ids": ["G1"],
                                                 "narrative": "Reviewed with the IT team."})
-    text = pdf_text(client, d["id"])
-    for needle in ("Threat investigation report: tenant-a, November 2026", "Executive summary", "Key findings",
-                   "Reviewed with the IT team.", "corp\\dave", "High/Critical threats are only alerted",
-                   "Appendix", "Methodology", "MITRE"):
+    doc = word(client, d["id"])
+    text = text_of(doc)
+    headings = [p.text for p in doc.paragraphs if p.style.name == "Heading 1"]
+    assert headings[:7] == ["1. Executive summary", "2. Threat landscape", "3. Notable incidents", "4. Exposure",
+                            "5. Recommendations", "6. Follow-up on previous recommendations",
+                            "Appendix A. Indicators of compromise"]
+    assert {"Appendix B. Methodology", "Appendix C. Glossary"} <= set(headings)
+    for needle in ("Threat investigation report: tenant-a, November 2026", "Reporting period", "Overall assessment",
+                   "Top risks", "Priority actions", "Reviewed with the IT team.", "corp\\dave",
+                   "What happened", "Impact", "Actions", "High/Critical threats are only alerted", "Expected effect"):
         assert needle in text, needle
     assert ids["corp\\bob"] not in text                               # case not selected
     assert "Proxy/VPN avoidance is only sinkholed" not in text        # gap not selected
+
+
+def test_word_report_has_charts(client):
+    setup(client)
+    doc = word(client, draft(client)["id"])
+    images = [r for r in doc.part.rels.values() if "image" in r.reltype]
+    assert len(images) >= 3                       # categories, severity x action, top users (one month: no trend)
+
+
+def test_follow_up_shows_whether_last_months_gaps_are_still_seen(client):
+    upload(client, to_csv(in_month(high_allowed() + proxy_noise(n=60), "2026-10") + proxy_noise(n=60)))
+    text = text_of(word(client, draft(client)["id"]))
+    assert "High/Critical threats are only alerted" in text and "No longer seen" in text
+    assert "Proxy/VPN avoidance is only sinkholed" in text and "Still seen" in text
+
+
+def test_pdf_export_is_gone(client):
+    setup(client)
+    assert client.get(f"/api/reports/{draft(client)['id']}/pdf").status_code == 404
 
 
 def test_excel_sheets(client):
