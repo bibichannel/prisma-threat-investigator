@@ -46,7 +46,28 @@ def overview(con, tenant: str) -> dict:
         "daily": list(daily.values()),
         "top_entities": [{"entity": e, "logs": n} for e, n in top],
         "impact": impact(con, tenant),
+        "months": months(con, tenant),
     }
+
+
+def months(con, tenant: str) -> list[dict]:
+    """Per calendar month: log volume, high-severity traffic let through, cases opened and cases active."""
+    t = _tiered("WHERE tenant = ?")
+    allowed = ", ".join(f"'{a}'" for a in ALLOWED_ACTIONS)
+    high = ", ".join(f"'{h}'" for h in HIGH)
+    rows = con.execute(f"""
+        SELECT strftime(ts, '%Y-%m') AS month, count(*),
+               count(*) FILTER (WHERE severity IN ({high}) AND action IN ({allowed})),
+               count(DISTINCT (entity, category, threat)) FILTER (WHERE tier = 'P1'),
+               count(DISTINCT (entity, category, threat)) FILTER (WHERE tier = 'P2'),
+               count(DISTINCT (entity, category, threat)) FILTER (WHERE tier = 'P3')
+        FROM ({t}) WHERE ts IS NOT NULL GROUP BY month ORDER BY month
+    """, [tenant]).fetchall()
+    opened = dict(con.execute("""
+        SELECT strftime(first_ts, '%Y-%m'), count(*) FROM cases WHERE tenant = ? GROUP BY 1
+    """, [tenant]).fetchall())
+    return [{"month": m, "logs": n, "high_allowed": ha, "new_cases": opened.get(m, 0),
+             "active_cases": {"P1": p1, "P2": p2, "P3": p3}} for m, n, ha, p1, p2, p3 in rows]
 
 
 def impact(con, tenant: str) -> dict:
