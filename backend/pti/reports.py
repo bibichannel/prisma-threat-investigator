@@ -12,7 +12,8 @@ import re
 from datetime import date
 from xml.sax.saxutils import escape
 
-from . import cases, enrich, gaps, stats, verdicts
+from . import cases, countries, enrich, gaps, insights, stats, verdicts
+from .period import Period
 
 PRESELECT_TIERS = ("P1", "P2")
 PRESELECT_LIMIT = 25
@@ -40,17 +41,25 @@ def _month_name(date_from: str) -> str:
 
 # ---- drafts ----------------------------------------------------------------------------------
 
-def create(con, tenant: str, month: str) -> dict:
+def create(con, tenant: str, month: str, location: str | None = None) -> dict:
+    """A draft for one month, optionally limited to one Prisma Access location (a site report)."""
     date_from, date_to = month_range(month)
+    location = (location or "").strip() or None
     candidates = [c for c in cases.list_cases(con, tenant=tenant, date_from=date_from, date_to=date_to, limit=100000)
                   if c["tier"] in PRESELECT_TIERS and c["status"] not in EXCLUDED_STATUSES]
+    if location:
+        here = cases.case_ids_in(con, Period(tenant, date_from, date_to, location))
+        candidates = [c for c in candidates if c["id"] in here]
     candidates.sort(key=lambda c: (PRESELECT_TIERS.index(c["tier"]), -c["score"]))
     picked = [c["id"] for c in candidates[:PRESELECT_LIMIT]]
-    found = gaps.detect(con, tenant, date_from, date_to)
-    st = stats.period_stats(con, tenant, date_from, date_to)
-    rid = con.execute("""INSERT INTO reports (tenant, date_from, date_to, title, key_points, narrative, case_ids, gap_ids)
-                         VALUES (?, ?, ?, ?, ?, '', ?, ?) RETURNING id""",
-                      [tenant, date_from, date_to, f"Threat investigation report: {tenant}, {_month_name(date_from)}",
+    found = gaps.detect(con, tenant, date_from, date_to, location)
+    st = stats.period_stats(con, tenant, date_from, date_to, location)
+    where = f"{tenant}, {location}" if location else tenant
+    rid = con.execute("""INSERT INTO reports (tenant, date_from, date_to, location, title, key_points, narrative,
+                                              case_ids, gap_ids)
+                         VALUES (?, ?, ?, ?, ?, ?, '', ?, ?) RETURNING id""",
+                      [tenant, date_from, date_to, location,
+                       f"Threat investigation report: {where}, {_month_name(date_from)}",
                        json.dumps(_key_points(st, found, len(picked))), json.dumps(picked),
                        json.dumps([g["id"] for g in found])]).fetchone()[0]
     return get(con, rid)
@@ -77,12 +86,13 @@ def _key_points(st: dict, found: list[dict], picked: int) -> list[str]:
 
 
 def get(con, rid: int) -> dict | None:
-    row = con.execute(f"""SELECT id, tenant, date_from, date_to, created_at, updated_at, {', '.join(FIELDS)}
+    row = con.execute(f"""SELECT id, tenant, date_from, date_to, location, created_at, updated_at, {', '.join(FIELDS)}
                           FROM reports WHERE id = ?""", [rid]).fetchone()
     if not row:
         return None
-    rid, tenant, dfrom, dto, created, updated, title, points, narrative, case_ids, gap_ids = row
+    rid, tenant, dfrom, dto, location, created, updated, title, points, narrative, case_ids, gap_ids = row
     return {"id": rid, "tenant": tenant, "date_from": dfrom.isoformat(), "date_to": dto.isoformat(),
+            "location": location,
             "created_at": created.isoformat(), "updated_at": updated.isoformat(), "title": title,
             "key_points": json.loads(points), "narrative": narrative or "", "case_ids": json.loads(case_ids),
             "gap_ids": json.loads(gap_ids)}
@@ -109,7 +119,7 @@ def list_reports(con, tenant: str | None = None) -> list[dict]:
 # ---- content shared by PDF and Excel -----------------------------------------------------------
 
 def content(con, report: dict) -> dict:
-    tenant, dfrom, dto = report["tenant"], report["date_from"], report["date_to"]
+    tenant, dfrom, dto, loc = report["tenant"], report["date_from"], report["date_to"], report.get("location")
     detail = []
     for cid in report["case_ids"]:
         c = cases.get_case(con, cid)
@@ -121,9 +131,13 @@ def content(con, report: dict) -> dict:
         detail.append(c)
     order = {"P1": 0, "P2": 1, "P3": 2}
     detail.sort(key=lambda c: (order.get(c["tier"], 3), -c["score"]))
-    selected_gaps = [g for g in gaps.detect(con, tenant, dfrom, dto) if g["id"] in report["gap_ids"]]
+    selected_gaps = [g for g in gaps.detect(con, tenant, dfrom, dto, loc) if g["id"] in report["gap_ids"]]
+    sites = insights.locations(con, tenant, dfrom, dto)
     return {"report": report, "cases": detail, "gaps": selected_gaps,
-            "stats": stats.period_stats(con, tenant, dfrom, dto), "month": _month_name(dfrom)}
+            "stats": stats.period_stats(con, tenant, dfrom, dto, loc), "month": _month_name(dfrom),
+            "trend": [m for m in insights.trend(con, tenant, loc) if m["month"] <= dfrom[:7]],
+            "locations": [s for s in sites if not loc or s["location"] == loc],
+            "geo": insights.geo(con, tenant, dfrom, dto, loc)}
 
 
 STATUS_LABEL = {"new": "Open", "investigating": "Investigating", "tp_resolved": "Resolved (true positive)",
@@ -201,6 +215,26 @@ def to_xlsx(c: dict) -> bytes:
     rows += [[], ["Severity", "Action", "Logs"]]
     rows += [[x["severity"], x["action"], x["logs"]] for x in st["severity_action"]]
     sheet(ws, ["Measure", "Value", "", ""], rows, [32, 30, 10, 14])
+    sheet(wb.create_sheet("Trend"), ["Month", "Threat logs", "High/Critical allowed", "P1 cases", "P2 cases",
+                                     "Cases decided", "False positive %", "Median hours to verdict", "Policy gaps"],
+          [[m["month"], m["logs"], m["high_allowed"], m["cases"]["P1"], m["cases"]["P2"], m["decided"],
+            m["false_positive_rate"], m["mttr_hours"], ", ".join(m["gaps"])] for m in c["trend"]],
+          [10, 12, 14, 10, 10, 12, 14, 16, 24])
+    sheet(wb.create_sheet("Locations"), ["Prisma Access location", "Threat logs", "Users / hosts",
+                                         "High/Critical allowed", "High/Critical blocked", "Allowed %", "P1 cases",
+                                         "P2 cases"],
+          [[s["location"], s["logs"], s["users"], s["high_allowed"], s["high_blocked"], s["allowed_pct"],
+            s["cases"]["P1"], s["cases"]["P2"]] for s in c["locations"]],
+          [30, 12, 12, 14, 14, 10, 10, 10])
+    geo = c["geo"]
+    sheet(wb.create_sheet("Countries"), ["Direction", "Country", "Code", "Logs", "Sources / users",
+                                         "Allowed (inbound) / High (outbound)"],
+          [["Inbound attacks", countries.name(g["country"]), g["country"], g["logs"], g["sources"], g["allowed"]]
+           for g in geo["inbound"]] +
+          [["Outbound allowed", countries.name(g["country"]), g["country"], g["logs"], g["users"], g["high"]]
+           for g in geo["outbound_allowed"]] +
+          [["Other", o["label"], o["code"], o["logs"], "", ""] for o in geo["other"]],
+          [18, 26, 8, 10, 16, 22])
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
@@ -282,7 +316,11 @@ def to_pdf(c: dict) -> bytes:
         ("policy gaps", len(c["gaps"])))]], colWidths=[34 * mm] * 5)
     kpi.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("BOX", (0, 0), (-1, -1), 0.6, navy), ("INNERGRID", (0, 0), (-1, -1), 0.4, grid),
                              ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F4F7FA"))]))
-    story += [kpi, Paragraph("Key findings", h3)]
+    story += [kpi]
+    change = _month_change(c["trend"])
+    if change:
+        story += [Spacer(1, 3), Paragraph(_t(change), small)]
+    story += [Paragraph("Key findings", h3)]
     story += [Paragraph(f"• {_t(p)}", body) for p in r["key_points"]]
     if r["narrative"].strip():
         story += [Paragraph("Assessment", h3)]
@@ -345,6 +383,29 @@ def to_pdf(c: dict) -> bytes:
     if busiest:
         story += [Paragraph("Busiest hours (UTC)", h3),
                   table([["Day", "Hour", "Logs"]] + [[d, f"{h:02d}:00", f"{n:,}"] for d, h, n in busiest], [50, 40, 40])]
+    if len(c["trend"]) > 1:
+        story += [KeepTogether([Paragraph("Trend", h3),
+                  table([["Month", "Logs", "High/Crit. allowed", "P1", "P2", "False positive %", "Hours to verdict"]] +
+                        [[m["month"], f"{m['logs']:,}", f"{m['high_allowed']:,}", m["cases"]["P1"], m["cases"]["P2"],
+                          "-" if m["false_positive_rate"] is None else f"{m['false_positive_rate']}%",
+                          "-" if m["mttr_hours"] is None else m["mttr_hours"]] for m in c["trend"]],
+                        [22, 24, 28, 16, 16, 30, 30])])]
+    if c["locations"]:
+        story += [KeepTogether([Paragraph("Prisma Access locations", h3),
+                  table([["Location", "Logs", "Users / hosts", "High/Crit. allowed", "P1", "P2"]] +
+                        [[s["location"], f"{s['logs']:,}", s["users"], f"{s['high_allowed']:,}", s["cases"]["P1"],
+                          s["cases"]["P2"]] for s in c["locations"]], [60, 24, 24, 30, 16, 16])])]
+    geo = c["geo"]
+    if geo["inbound"]:
+        story += [KeepTogether([Paragraph("Countries attacking from the internet", h3),
+                  table([["Country", "Logs", "Attacking IPs", "Allowed"]] +
+                        [[countries.name(g["country"]), f"{g['logs']:,}", g["sources"], g["allowed"]]
+                         for g in geo["inbound"][:15]], [70, 30, 35, 35])])]
+    if geo["outbound_allowed"]:
+        story += [KeepTogether([Paragraph("Countries reached by allowed threat traffic", h3),
+                  table([["Country", "Logs", "Users / hosts", "High/Critical"]] +
+                        [[countries.name(g["country"]), f"{g['logs']:,}", g["users"], g["high"]]
+                         for g in geo["outbound_allowed"][:15]], [70, 30, 35, 35])])]
     story += [Paragraph("Severity x action", h3),
               table([["Severity", "Action", "Logs"]] +
                     [[x["severity"], x["action"], f"{x['logs']:,}"] for x in st["severity_action"]], [50, 50, 40])]
@@ -365,7 +426,26 @@ def to_pdf(c: dict) -> bytes:
     return out.getvalue()
 
 
+def _month_change(trend: list[dict]) -> str:
+    """One line comparing the report month with the month before."""
+    if len(trend) < 2:
+        return ""
+    now, before = trend[-1], trend[-2]
+
+    def diff(label, a, b):
+        if b == 0:
+            return f"{label} {a:,} (none the month before)"
+        return f"{label} {a:,} ({'+' if a >= b else ''}{round(100 * (a - b) / b)}% vs {before['month']})"
+    parts = [diff("High/Critical allowed", now["high_allowed"], before["high_allowed"]),
+             diff("P1 cases", now["cases"]["P1"], before["cases"]["P1"])]
+    fixed = sorted(set(before["gaps"]) - set(now["gaps"]))
+    if fixed:
+        parts.append(f"policy gaps no longer seen: {', '.join(fixed)}")
+    return "Compared with the month before: " + "; ".join(parts) + "."
+
+
 def filename(report: dict, ext: str, anonymised: bool = False) -> str:
     who = "customer" if anonymised else report["tenant"]
-    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", f"threat-report-{who}-{report['date_from'][:7]}")
+    site = f"-{report['location']}" if report.get("location") and not anonymised else ""
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", f"threat-report-{who}{site}-{report['date_from'][:7]}")
     return f"{safe}{'-anonymised' if anonymised else ''}.{ext}"

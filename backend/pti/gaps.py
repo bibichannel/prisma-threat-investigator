@@ -16,6 +16,7 @@ HIGH = ("High", "Critical")
 NOISE_SHARE = 0.2      # G5 fires when noise categories exceed this share of the period's logs
 SAMPLE_CASES = 10
 G6_CASE_LIMIT = 200  # keeps the evidence query small
+G7_THREAT_LIMIT = 20
 TOP_RULES = 5
 
 
@@ -123,9 +124,50 @@ def g6_inconsistent(con, period):
                 "blocked anywhere is blocked everywhere.", indicators=indicators[:20])
 
 
-RULES: list[Callable] = [g1_high_allowed, g6_inconsistent, g2_proxy, g3_inbound_alert, g4_undecrypted, g5_noise]
+def g7_locations(con, period):
+    """The same threat is let through at one Prisma Access location and blocked at another: usually the
+    security profiles attached to Mobile Users and Remote Networks differ."""
+    skip = [*NOISE_CATEGORIES, "dns-proxy"]
+    rows = con.execute(f"""
+        WITH per_loc AS (
+            SELECT threat_name_firewall AS threat, prisma_access_location AS loc,
+                   count(*) FILTER (WHERE action IN ({_in(ALLOWED)})) AS allowed,
+                   count(*) FILTER (WHERE coalesce(action, '') NOT IN ({_in(ALLOWED)})) AS blocked,
+                   bool_or(severity IN ({_in(HIGH)}) AND action IN ({_in(ALLOWED)})) AS high
+            FROM logs {period.where} AND coalesce(prisma_access_location, '') <> ''
+              AND coalesce(threat_category, '') NOT IN ({', '.join('?' * len(skip))})
+            GROUP BY ALL)
+        SELECT threat,
+               list(loc ORDER BY loc) FILTER (WHERE allowed > 0),
+               list(loc ORDER BY loc) FILTER (WHERE allowed = 0 AND blocked > 0),
+               sum(allowed), bool_or(high)
+        FROM per_loc GROUP BY threat
+        HAVING count(*) FILTER (WHERE allowed > 0) > 0 AND count(*) FILTER (WHERE allowed = 0 AND blocked > 0) > 0
+        ORDER BY bool_or(high) DESC, sum(allowed) DESC, threat LIMIT {G7_THREAT_LIMIT}
+    """, [*period.params, *skip]).fetchall()
+    if not rows:
+        return None
+    pairs = [(threat, loc) for threat, allowed_at, *_ in rows for loc in allowed_at]
+    clause = " OR ".join(["(threat_name_firewall = ? AND prisma_access_location = ?)"] * len(pairs))
+    ev = _evidence(con, period, f"action IN ({_in(ALLOWED)}) AND ({clause})", [v for pair in pairs for v in pair])
+    if not ev:
+        return None
+    places = sorted({loc for _, a, b, *_ in rows for loc in (*a, *b)})
+    return _gap("G7", "High" if any(r[4] for r in rows) else "Medium",
+                "A threat is blocked at one Prisma Access location but allowed at another", ev,
+                f"{len(rows)} {'threat was' if len(rows) == 1 else 'threats were'} blocked at some locations but "
+                "allowed at others "
+                f"({ev['logs']:,} allowed logs across {', '.join(places[:6])}).",
+                "Compare the security profile groups attached to the Mobile Users, Remote Networks and Service "
+                "Connections policies, and apply the stricter action everywhere.",
+                locations=[{"threat": t, "allowed_at": a, "blocked_at": b, "allowed_logs": int(n)}
+                           for t, a, b, n, _ in rows])
 
 
-def detect(con, tenant: str, date_from: str | None = None, date_to: str | None = None) -> list[dict]:
-    period = Period(tenant, date_from, date_to)
+RULES: list[Callable] = [g1_high_allowed, g6_inconsistent, g7_locations, g2_proxy, g3_inbound_alert, g4_undecrypted, g5_noise]
+
+
+def detect(con, tenant: str, date_from: str | None = None, date_to: str | None = None,
+           location: str | None = None) -> list[dict]:
+    period = Period(tenant, date_from, date_to, location)
     return [g for rule in RULES if (g := rule(con, period))]

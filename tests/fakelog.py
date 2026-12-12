@@ -52,6 +52,9 @@ class Event:
     file_hash: str | None = None
     session: str | None = None
     packet: str | None = None
+    location: str = "Test Region"
+    src_country: str | None = None
+    dst_country: str | None = None
     extra: dict = field(default_factory=dict)
 
     def row(self) -> dict:
@@ -63,7 +66,8 @@ class Event:
             "To Zone": self.to_zone, "Destination Address": self.dst, "Destination Port": self.port,
             "Application": self.app, "Direction Of Attack": "client to server", "File Name": self.file_name,
             "File Hash": self.file_hash, "URL Domain": self.url,
-            "Session ID": self.session or str(next(_session)), "Prisma Access Location": "Test Region",
+            "Session ID": self.session or str(next(_session)), "Prisma Access Location": self.location,
+            "Source Location": self.src_country, "Destination Location": self.dst_country,
             "Protocol": "udp" if self.port == "53" else "tcp", "Source Port": "50000",
             "Action": self.action, "Rule": self.rule, "Packet": self.packet,
         })

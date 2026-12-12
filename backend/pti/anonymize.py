@@ -86,6 +86,16 @@ class Pseudonymizer:
         self._remember(value, alias)
         return alias
 
+    def location(self, value: str | None) -> str | None:
+        """Prisma Access location: region names stay; a remote network or service connection is named
+        "<site>:<region>", and the site part is replaced."""
+        if not value or ":" not in value:
+            return value
+        site, _, region = value.partition(":")
+        alias = self._alias("site", site)
+        self._remember(site, alias)
+        return f"{alias}:{region}"
+
     def entity(self, value: str | None) -> str | None:
         """A case entity: user, host address, or 'Internet → <internal target>'."""
         if not value:
@@ -97,7 +107,8 @@ class Pseudonymizer:
     def learn(self, value: str | None, kind: str) -> None:
         """Remember a sensitive value so it is replaced wherever it appears in free text."""
         if value:
-            {"user": self.user, "rule": self.rule, "entity": self.entity, "ip": self.ip}[kind](value)
+            {"user": self.user, "rule": self.rule, "entity": self.entity, "ip": self.ip,
+             "location": self.location}[kind](value)
 
     # -- free text --
 
@@ -152,6 +163,12 @@ def report_content(con, content: dict) -> dict:
             p.learn(rule, "rule")
     for u in content["stats"]["top_users"]:
         p.learn(u["entity"], "entity")
+    for site in [content["report"].get("location"), *(s["location"] for s in content.get("locations", []))]:
+        p.learn(site, "location")
+    for g in content["gaps"]:
+        for item in g.get("locations", []):
+            for site in (*item["allowed_at"], *item["blocked_at"]):
+                p.learn(site, "location")
     slim = {**content, "cases": [{k: v for k, v in c.items() if k not in ("evidence", "packets", "events")}
                                  for c in content["cases"]]}
     out = p.deep(slim)
@@ -161,7 +178,7 @@ def report_content(con, content: dict) -> dict:
 
 # Columns rewritten in a raw log export; Packet is dropped (payloads can hold anything).
 LOG_FIELDS = {"Source User": "user", "Destination User": "user", "Source Address": "ip",
-              "Destination Address": "ip", "Rule": "rule"}
+              "Destination Address": "ip", "Rule": "rule", "Prisma Access Location": "location"}
 DROPPED = {"Packet"}
 
 

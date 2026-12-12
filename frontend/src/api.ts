@@ -56,6 +56,22 @@ export type MonthRow = {month: string; logs: number; high_allowed: number; new_c
 export type Gap = {
   id: string; severity: 'High' | 'Medium' | 'Low'; title: string; evidence: string; recommendation: string;
   logs: number; users: number; share: number; rules: string[]; categories: string[]; case_ids: string[]; indicators?: string[];
+  locations?: {threat: string; allowed_at: string[]; blocked_at: string[]; allowed_logs: number}[];
+};
+export type LocationRow = {location: string; logs: number; users: number; high_allowed: number; high_blocked: number; allowed_pct: number; cases: {P1: number; P2: number}};
+export type Geo = {
+  inbound: {country: string; logs: number; sources: number; allowed: number}[];
+  outbound_allowed: {country: string; logs: number; users: number; high: number}[];
+  other: {code: string; label: string; logs: number}[];
+};
+export type TrendMonth = {
+  month: string; logs: number; high_allowed: number; cases: Record<Tier, number>; decided: number;
+  false_positive_rate: number | null; mttr_hours: number | null; gaps: string[];
+};
+export type Triage = {
+  open: Record<Tier, {new: number; investigating: number}>;
+  oldest_open: {id: string; entity: string; threat: string; tier: Tier; status: Status; logs: number; opened_at: string | null; age_days: number | null}[];
+  new_last_import: number; decided_pct: number; p1_p2_total: number;
 };
 export type PeriodStats = {
   tenant: string; date_from: string | null; date_to: string | null;
@@ -67,7 +83,7 @@ export type PeriodStats = {
   severity_action: Impact['severity_action'];
 };
 export type Report = {
-  id: number; tenant: string; date_from: string; date_to: string; created_at: string; updated_at: string;
+  id: number; tenant: string; date_from: string; date_to: string; location: string | null; created_at: string; updated_at: string;
   title: string; key_points: string[]; narrative: string; case_ids: string[]; gap_ids: string[];
 };
 export type RelatedCase = {id: string; entity: string; threat: string; tier: Tier; status: Status; shared: string[]};
@@ -115,11 +131,15 @@ export const api = {
     send<EnrichSettings>('PUT', 'settings/enrichment', body),
   enrichRun: (tenant: string) => post<EnrichStatus>('enrich/run', {tenant}),
   enrichStatus: () => get<EnrichStatus>('enrich/status'),
-  gaps: (tenant: string, date_from?: string, date_to?: string) => get<Gap[]>('gaps', {tenant, date_from, date_to}),
-  stats: (tenant: string, date_from?: string, date_to?: string) => get<PeriodStats>('stats', {tenant, date_from, date_to}),
-  cases: (tenant: string, date_from?: string, date_to?: string) => get<Case[]>('cases', {tenant, date_from, date_to}),
+  gaps: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Gap[]>('gaps', {tenant, date_from, date_to, location}),
+  stats: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<PeriodStats>('stats', {tenant, date_from, date_to, location}),
+  cases: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Case[]>('cases', {tenant, date_from, date_to, location}),
+  locations: (tenant: string, date_from?: string, date_to?: string) => get<LocationRow[]>('locations', {tenant, date_from, date_to}),
+  geo: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Geo>('geo', {tenant, date_from, date_to, location}),
+  trend: (tenant: string, location?: string) => get<TrendMonth[]>('trend', {tenant, location}),
+  triage: (tenant: string) => get<Triage>('triage', {tenant}),
   reports: (tenant: string) => get<Report[]>('reports', {tenant}),
-  newReport: (tenant: string, month: string) => post<Report>('reports', {tenant, month}),
+  newReport: (tenant: string, month: string, location?: string | null) => post<Report>('reports', {tenant, month, location: location || null}),
   saveReport: (id: number, changes: Partial<Report>) => send<Report>('PUT', `reports/${id}`, changes),
   reportUrl: (id: number, kind: 'pdf' | 'xlsx', anonymize = false) => `/api/reports/${id}/${kind}${anonymize ? '?anonymize=true' : ''}`,
   logsExportUrl: (tenant: string, date_from: string, date_to: string) =>

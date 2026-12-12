@@ -8,7 +8,7 @@ import tempfile
 import threading
 from contextlib import asynccontextmanager
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -23,7 +23,7 @@ STATIC = Path(__file__).parent / "static"
 from .columns import SLS_COLUMNS, db_name
 from .period import InvalidPeriod, Period
 from . import anonymize as anonymizer
-from . import cases, db, enrich, gaps, ingest, packets, reports, retention, search, stats, tenants, verdicts
+from . import cases, db, enrich, gaps, ingest, insights, packets, reports, retention, search, stats, tenants, verdicts
 
 
 class StatusChange(BaseModel):
@@ -49,6 +49,7 @@ class EnrichRun(BaseModel):
 class NewReport(BaseModel):
     tenant: str
     month: str
+    location: str | None = None
 
 
 class ReportChanges(BaseModel):
@@ -66,6 +67,10 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
     packets.index_payloads(con)  # databases from before payload search
     lock = threading.Lock()
     enricher = enrich.Enricher(con, http=http, clock=clock, **({"sleep": sleep} if sleep else {}))
+
+    def now() -> datetime:
+        """Naive UTC, as stored in DuckDB TIMESTAMP columns."""
+        return (clock or (lambda: datetime.now(timezone.utc)))().astimezone(timezone.utc).replace(tzinfo=None)
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -91,7 +96,7 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
                 tenants.remember(c, tenant)
                 retention.purge(c, tenant)
                 packets.index_payloads(c)
-                cases.rebuild(c, tenant)
+                cases.rebuild(c, tenant, now())
                 if enrich.auto_enrich(c):
                     enricher.schedule(tenant)
         except (ingest.ImportRejected, tenants.InvalidTenant) as e:
@@ -110,14 +115,20 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
 
     @app.get("/api/cases")
     def list_cases(tenant: str | None = None, tier: str | None = None, status: str | None = None,
-                   date_from: str | None = None, date_to: str | None = None, limit: int = 1000):
-        return cases.list_cases(con.cursor(), tenant=tenant, tier=tier, status=status, date_from=date_from,
-                                date_to=date_to, limit=limit)
+                   date_from: str | None = None, date_to: str | None = None, location: str | None = None,
+                   limit: int = 1000):
+        c = con.cursor()
+        found = cases.list_cases(c, tenant=tenant, tier=tier, status=status, date_from=date_from, date_to=date_to,
+                                 limit=limit if not location else 1_000_000)
+        if location and tenant:
+            here = cases.case_ids_in(c, Period(tenant, date_from, date_to, location))
+            found = [x for x in found if x["id"] in here][:limit]
+        return found
 
     def change_status(ids: list[str], change: StatusChange) -> int:
         try:
             with lock:
-                return verdicts.set_status(con.cursor(), ids, change.status, change.note)
+                return verdicts.set_status(con.cursor(), ids, change.status, change.note, now())
         except verdicts.InvalidStatus as e:
             raise HTTPException(status_code=422, detail=str(e))
 
@@ -205,17 +216,33 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
         return stats.overview(con.cursor(), tenant)
 
     @app.get("/api/gaps")
-    def get_gaps(tenant: str, date_from: str | None = None, date_to: str | None = None):
-        return gaps.detect(con.cursor(), tenant, date_from, date_to)
+    def get_gaps(tenant: str, date_from: str | None = None, date_to: str | None = None, location: str | None = None):
+        return gaps.detect(con.cursor(), tenant, date_from, date_to, location)
 
     @app.get("/api/stats")
-    def get_stats(tenant: str, date_from: str | None = None, date_to: str | None = None):
-        return stats.period_stats(con.cursor(), tenant, date_from, date_to)
+    def get_stats(tenant: str, date_from: str | None = None, date_to: str | None = None, location: str | None = None):
+        return stats.period_stats(con.cursor(), tenant, date_from, date_to, location)
+
+    @app.get("/api/locations")
+    def get_locations(tenant: str, date_from: str | None = None, date_to: str | None = None):
+        return insights.locations(con.cursor(), tenant, date_from, date_to)
+
+    @app.get("/api/geo")
+    def get_geo(tenant: str, date_from: str | None = None, date_to: str | None = None, location: str | None = None):
+        return insights.geo(con.cursor(), tenant, date_from, date_to, location)
+
+    @app.get("/api/trend")
+    def get_trend(tenant: str, location: str | None = None):
+        return insights.trend(con.cursor(), tenant, location)
+
+    @app.get("/api/triage")
+    def get_triage(tenant: str):
+        return insights.triage(con.cursor(), tenant, now())
 
     @app.post("/api/reports", status_code=201)
     def create_report(body: NewReport):
         try:
-            return reports.create(con.cursor(), body.tenant, body.month)
+            return reports.create(con.cursor(), body.tenant, body.month, body.location)
         except reports.InvalidReport as e:
             raise HTTPException(status_code=422, detail=str(e))
 

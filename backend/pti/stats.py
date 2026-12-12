@@ -173,9 +173,10 @@ def tenants(con) -> list[dict]:
             for t, n, a, b in rows]
 
 
-def period_stats(con, tenant: str, date_from: str | None = None, date_to: str | None = None) -> dict:
+def period_stats(con, tenant: str, date_from: str | None = None, date_to: str | None = None,
+                 location: str | None = None) -> dict:
     """Numbers for one tenant and period: report material (KPIs, categories, time pattern, MITRE, top users)."""
-    p = Period(tenant, date_from, date_to)
+    p = Period(tenant, date_from, date_to, location)
     allowed = ", ".join(f"'{a}'" for a in ALLOWED_ACTIONS)
     high = ", ".join(f"'{h}'" for h in HIGH)
     tiered = f"""
@@ -206,7 +207,7 @@ def period_stats(con, tenant: str, date_from: str | None = None, date_to: str | 
     sev_action = con.execute(f"""
         SELECT severity, action, count(*) FROM logs {p.where} GROUP BY ALL ORDER BY 3 DESC""", p.params).fetchall()
     return {
-        "tenant": tenant, "date_from": date_from, "date_to": date_to,
+        "tenant": tenant, "date_from": date_from, "date_to": date_to, "location": location,
         "kpis": {"logs": logs, "high_allowed": high_allowed, "high_blocked": high_blocked,
                  "cases": {t: by_tier.get(t, 0) for t in TIERS}},
         "categories": [{"category": c, "logs": n, "cases": k, "allowed": a} for c, n, k, a in categories],
