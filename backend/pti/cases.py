@@ -204,8 +204,15 @@ def _case_dict(row) -> dict:
     return d
 
 
-def list_cases(con, tenant=None, tier=None, status=None, limit=1000) -> list[dict]:
+def list_cases(con, tenant=None, tier=None, status=None, category=None, action=None, date_from=None, date_to=None,
+               limit=1000) -> list[dict]:
+    """Cases matching the filters; a period keeps cases with activity inside it."""
     where, params = [], []
+    for clause, value in (("category = ?", category), ("list_contains(string_split(actions, ','), ?)", action),
+                          ("CAST(last_ts AS DATE) >= CAST(? AS DATE)", date_from),
+                          ("CAST(first_ts AS DATE) <= CAST(? AS DATE)", date_to)):
+        if value:
+            where.append(clause); params.append(value)
     if status == "open":
         where.append(f"status IN ({', '.join('?' * len(verdicts.OPEN))})"); params.extend(verdicts.OPEN)
     elif status:
@@ -298,9 +305,9 @@ def _iocs(evidence: list[dict], inbound: bool, is_dns: bool) -> list[dict]:
     return out
 
 
-def queue(con, tenant=None, tier=None, q=None, status=None) -> list[dict]:
-    """Cases grouped by entity (user/host), worst entity first."""
-    cases = list_cases(con, tenant=tenant, tier=tier, status=status, limit=100000)
+def queue(con, tenant=None, tier=None, q=None, **filters) -> list[dict]:
+    """Cases grouped by entity (user/host), worst entity first. Filters as in list_cases."""
+    cases = list_cases(con, tenant=tenant, tier=tier, limit=100000, **filters)
     if q:
         needle = q.lower()
         cases = [c for c in cases if needle in f"{c['id']} {c['entity']} {c['threat']} {c['category']}".lower()]

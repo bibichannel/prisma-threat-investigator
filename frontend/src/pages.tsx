@@ -105,12 +105,15 @@ export function Queue({tenant}: {tenant: string}) {
   const [q, setQ] = useState('');
   const [debounced, setDebounced] = useState('');
   const [status, setStatus] = useState('open');
+  const [category, setCategory] = useState('');
+  const [action, setAction] = useState('');
   const [rev, setRev] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   useEffect(() => { const t = setTimeout(() => setDebounced(q), 250); return () => clearTimeout(t); }, [q]);
   const {data: groups, err} = useLoad<Group[]>(
-    () => api.queue(tenant, tier === 'all' ? undefined : tier, debounced || undefined, status === 'all' ? undefined : status),
-    [tenant, tier, debounced, status, rev]);
+    () => api.queue(tenant, tier === 'all' ? undefined : tier, debounced || undefined, status === 'all' ? undefined : status,
+      {category: category.trim() || undefined, action: action.trim() || undefined}),
+    [tenant, tier, debounced, status, category, action, rev]);
   const {data: ov} = useLoad<OV>(() => api.overview(tenant), [tenant, rev]);
   return (
     <VStack gap={4}>
@@ -122,7 +125,9 @@ export function Queue({tenant}: {tenant: string}) {
         </SegmentedControl>
         <Selector label="Status" isLabelHidden value={status} onChange={v => setStatus(v ?? 'open')} width={200}
           options={[{value: 'open', label: 'Open (new + investigating)'}, ...STATUS_OPTIONS, {value: 'all', label: 'All statuses'}]} />
-        <TextInput label="Search" isLabelHidden startIcon="search" placeholder="User, host, threat, case ID…" value={q} onChange={setQ} width={320} hasClear />
+        <TextInput label="Search" isLabelHidden startIcon="search" placeholder="User, host, threat, case ID…" value={q} onChange={setQ} width={280} hasClear />
+        <TextInput label="Category" isLabelHidden placeholder="Category, e.g. dns-c2" value={category} onChange={setCategory} width={190} hasClear />
+        <TextInput label="Action" isLabelHidden placeholder="Action, e.g. alert" value={action} onChange={setAction} width={160} hasClear />
       </HStack>
       {err && <Banner status="error" title="Could not load the queue" description={err} />}
       {!groups ? <Spinner /> : groups.length === 0 ? (

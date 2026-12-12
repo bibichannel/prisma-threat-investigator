@@ -191,3 +191,13 @@ def to_pcap(packets_b64: list[str]) -> bytes:
             continue
         out.append(struct.pack("<IIII", epoch or 0, 0, len(eth), len(eth)) + eth)
     return b"".join(out)
+
+
+def index_payloads(con) -> int:
+    """Store the decoded payload text of every packet not indexed yet, so search can match it."""
+    rows = con.execute("""
+        SELECT rowid, packet FROM logs WHERE coalesce(packet, '') <> '' AND payload_text IS NULL
+    """).fetchall()
+    for rowid, packet in rows:
+        con.execute("UPDATE logs SET payload_text = ? WHERE rowid = ?", [decode(packet).get("payload_text", ""), rowid])
+    return len(rows)
