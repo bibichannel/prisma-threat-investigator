@@ -153,7 +153,7 @@ def _case_dict(row) -> dict:
 def list_cases(con, tenant=None, tier=None, status=None, limit=1000) -> list[dict]:
     where, params = [], []
     if status == "open":
-        where.append("status IN ('new', 'investigating')")
+        where.append(f"status IN ({', '.join('?' * len(verdicts.OPEN))})"); params.extend(verdicts.OPEN)
     elif status:
         where.append("status = ?"); params.append(status)
     if tenant:

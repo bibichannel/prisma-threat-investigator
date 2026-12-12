@@ -73,9 +73,11 @@ def create_app(db_path: Path | str) -> FastAPI:
 
     @app.post("/api/cases/{case_id}/status")
     def case_status(case_id: str, change: StatusChange):
-        if not change_status([case_id], change):
+        if not verdicts.exists(con.cursor(), case_id):
             raise HTTPException(status_code=404, detail="Case not found")
-        return cases.get_case(con.cursor(), case_id)
+        change_status([case_id], change)
+        with lock:
+            return cases.get_case(con.cursor(), case_id)
 
     @app.get("/api/cases/{case_id}")
     def get_case(case_id: str):

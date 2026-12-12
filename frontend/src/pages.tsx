@@ -168,16 +168,24 @@ export function Queue({tenant}: {tenant: string}) {
 
 function BulkStatus({ids, onDone}: {ids: string[]; onDone: () => void}) {
   const [status, setStatus] = useState<Status>('investigating');
+  const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   const apply = async () => {
-    setBusy(true);
-    try { await api.bulkStatus(ids, status, null); onDone(); } finally { setBusy(false); }
+    setBusy(true); setErr(null);
+    try { await api.bulkStatus(ids, status, note.trim() || null); setNote(''); onDone(); }
+    catch (e: any) { setErr(String(e.message ?? e)); }
+    finally { setBusy(false); }
   };
   return (
-    <HStack gap={2} vAlign="end" wrap="wrap">
-      <Selector label="Set status of all cases" value={status} options={STATUS_OPTIONS} onChange={v => v && setStatus(v as Status)} width={200} />
-      <Button label={`Apply to ${ids.length} case${ids.length > 1 ? 's' : ''}`} isLoading={busy} onClick={apply} />
-    </HStack>
+    <VStack gap={2}>
+      <HStack gap={2} vAlign="end" wrap="wrap">
+        <Selector label="Set status of the cases listed above" value={status} options={STATUS_OPTIONS} onChange={v => v && setStatus(v as Status)} width={220} />
+        <TextInput label="Note" value={note} onChange={setNote} placeholder="Optional" width={280} />
+        <Button label={`Apply to ${ids.length} case${ids.length > 1 ? 's' : ''}`} isLoading={busy} onClick={apply} />
+      </HStack>
+      {err && <Banner status="error" title="Could not update the cases" description={err} />}
+    </VStack>
   );
 }
 

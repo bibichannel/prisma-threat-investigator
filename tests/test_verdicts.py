@@ -104,8 +104,8 @@ def test_queue_and_cases_filter_by_status(client):
     upload(client, to_csv(malware_dns(user="corp\\bob") + high_allowed(user="corp\\dave")))
     bob = next(c for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json() if c["entity"] == "corp\\bob")
     set_status(client, bob["id"], "false_positive")
-    open_cases = client.get("/api/cases", params={"tenant": "tenant-a", "status": "new"}).json()
-    assert [c["entity"] for c in open_cases] == ["corp\\dave"]
+    new_cases = client.get("/api/cases", params={"tenant": "tenant-a", "status": "new"}).json()
+    assert [c["entity"] for c in new_cases] == ["corp\\dave"]
     groups = client.get("/api/queue", params={"tenant": "tenant-a", "status": "false_positive"}).json()
     assert [g["entity"] for g in groups] == ["corp\\bob"]
 
@@ -137,3 +137,35 @@ def test_open_filter_means_new_or_investigating(client):
     set_status(client, cases[1]["id"], "tp_resolved")
     open_ids = [c["id"] for c in client.get("/api/cases", params={"tenant": "tenant-a", "status": "open"}).json()]
     assert open_ids == [cases[0]["id"]]
+
+
+def test_saving_the_same_verdict_again_keeps_its_baseline(client):
+    upload(client, to_csv(malware_dns(n=3, day=4)))
+    cid = first_case(client)["id"]
+    set_status(client, cid, "tp_resolved")
+    upload(client, to_csv(malware_dns(n=2, day=25)))
+    client.post("/api/cases/status", json={"ids": [cid], "status": "tp_resolved"})
+    case = detail(client, cid)
+    assert case["recurring"] is True and case["new_since_verdict"] == 2
+
+
+def test_empty_change_is_rejected(client):
+    upload(client, to_csv(malware_dns()))
+    cid = first_case(client)["id"]
+    assert client.post(f"/api/cases/{cid}/status", json={}).status_code == 422
+    assert client.post(f"/api/cases/{cid}/status", json={"note": "   "}).status_code == 422
+    assert detail(client, cid)["events"] == []
+
+
+def test_history_records_who_made_the_change(client):
+    upload(client, to_csv(malware_dns()))
+    cid = first_case(client)["id"]
+    set_status(client, cid, "investigating")
+    assert detail(client, cid)["events"][0]["by"]
+
+
+def test_bulk_with_unknown_status_changes_nothing(client):
+    upload(client, to_csv(malware_dns(user="corp\\bob") + high_allowed(user="corp\\bob")))
+    ids = [c["id"] for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()]
+    assert client.post("/api/cases/status", json={"ids": ids, "status": "nope"}).status_code == 422
+    assert {detail(client, i)["status"] for i in ids} == {"new"}

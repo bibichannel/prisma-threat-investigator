@@ -42,7 +42,7 @@ export function StatusEditor({c, onSaved}: {c: CaseDetail; onSaved: (c: CaseDeta
           <Text weight="semibold">History</Text>
           {[...c.events].reverse().map((e, i) => (
             <HStack key={i} gap={2} vAlign="start" wrap="wrap">
-              <Text type="supporting" color="secondary">{day(e.at)}</Text>
+              <Text type="supporting" color="secondary">{day(e.at)}{e.by ? ` · ${e.by}` : ''}</Text>
               {e.status && <StatusBadge status={e.status} />}
               {e.note && <Text type="supporting">{e.note}</Text>}
             </HStack>

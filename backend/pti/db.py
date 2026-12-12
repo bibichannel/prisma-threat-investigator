@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS case_events (
     status VARCHAR,
     note VARCHAR
 );
+ALTER TABLE case_events ADD COLUMN IF NOT EXISTS changed_by VARCHAR;
 """
 
 

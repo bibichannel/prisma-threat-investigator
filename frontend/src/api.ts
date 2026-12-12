@@ -8,7 +8,7 @@ export type Case = {
   status: Status; new_since_verdict: number; recurring: boolean;
 };
 export type Status = 'new' | 'investigating' | 'tp_resolved' | 'false_positive' | 'risk_accepted';
-export type CaseEvent = {at: string; status: Status | null; note: string | null};
+export type CaseEvent = {at: string; status: Status | null; note: string | null; by: string | null};
 export type CaseDetail = Case & {
   evidence: Record<string, string | null>[];
   timeline: Record<string, number>;
