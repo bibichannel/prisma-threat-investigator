@@ -159,7 +159,7 @@ IP = ("ip", "198.51.100.7")
                "usageType": "Data Center/Web Hosting/Transit", "isTor": True}},
      "malicious", "confidence 100% · 523 reports"),
     ("otx", None, "https://otx.alienvault.com/api/v1/indicators/IPv4/198.51.100.7/general",
-     {"pulse_info": {"count": 4}}, "suspicious", "4 pulses"),
+     {"pulse_info": {"count": 6}}, "suspicious", "6 pulses"),
     ("greynoise", None, "https://api.greynoise.io/v3/community/198.51.100.7",
      {"noise": True, "riot": False, "classification": "malicious", "last_seen": "2026-11-30"},
      "malicious", "internet scanner · malicious"),
@@ -218,3 +218,37 @@ def test_newly_registered_domain_is_suspicious(client, web):  # clock: 2026-12-1
     s = source(enriched(client, case_id(client, "corp\\bob"))[("domain", "evil-cdn.test")], "rdap")
     assert s["verdict"] == "suspicious"
     assert s["summary"] == "registered 2026-12-01 (11 days ago) · newly registered · Example Registrar"
+
+
+def test_background_run_paces_virustotal_for_the_free_tier(client, web, sleeps):
+    set_keys(client, virustotal="k")
+    events = high_allowed() + [Event(time="2026-11-05 12:00:00 UTC", severity="High", subtype="vulnerability",
+                                     threat="Other exploit", category="inline-cloud-exploit", user="corp\\dave",
+                                     dst="198.51.100.99", to_zone="untrust", port="443", action="alert")]
+    upload(client, to_csv(events))
+    wait_for_enrichment(client)
+    assert [r.url.host for r in web.calls].count("www.virustotal.com") == 2
+    assert any(s > 10 for s in sleeps)     # ~15 s between VirusTotal calls (4 per minute)
+
+
+def test_ipv4_mapped_ipv6_addresses_are_not_sent(client, web):
+    events = [Event(time="2026-11-05 10:00:00 UTC", severity="High", subtype="vulnerability", threat="x",
+                    category="inline-cloud-exploit", user="corp\\hank", dst="::ffff:10.1.2.3", to_zone="untrust",
+                    port="443", action="alert")]
+    upload(client, to_csv(events))
+    wait_for_enrichment(client)
+    web.calls.clear()
+    enriched(client, case_id(client, "corp\\hank"), force=True)
+    assert web.calls == []
+
+
+def test_url_query_strings_are_not_sent(client, web):
+    set_keys(client, virustotal="k", abusech="k")
+    client.put("/api/settings/enrichment", json={"auto_enrich": False})
+    events = [Event(time="2026-11-05 10:00:00 UTC", severity="High", subtype="url", category="phishing",
+                    threat="phish", user="corp\\ivan", dst="198.51.100.8", to_zone="untrust", port="443",
+                    url="login.bad.test/reset?user=ivan&token=secret", action="alert")]
+    upload(client, to_csv(events))
+    enriched(client, case_id(client, "corp\\ivan"))
+    sent = " ".join(str(r.url) + r.content.decode(errors="ignore") for r in web.calls)
+    assert web.calls and "token" not in sent and "ivan" not in sent

@@ -55,9 +55,15 @@ def web():
 
 
 @pytest.fixture
-def client(tmp_path, web, clock):
+def sleeps():
+    """Seconds the background enrichment run asked to wait (no real waiting in tests)."""
+    return []
+
+
+@pytest.fixture
+def client(tmp_path, web, clock, sleeps):
     app = create_app(db_path=tmp_path / "test.duckdb", http=httpx.Client(transport=httpx.MockTransport(web)),
-                     clock=clock, sleep=lambda s: None)
+                     clock=clock, sleep=sleeps.append)
     with TestClient(app) as c:
         yield c
 

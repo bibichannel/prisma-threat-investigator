@@ -5,6 +5,7 @@ domains under the configured internal suffixes never are.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import threading
@@ -13,10 +14,12 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
+import duckdb
 import httpx
 
 from . import cases, packets
-from .sources import BY_NAME, KEY_NAMES, SOURCES, VERDICT_RANK, RateLimited, SourceError, Source, url_host
+from .sources import (BY_NAME, KEY_NAMES, SOURCES, VERDICT_RANK, RateLimited, Source, SourceError, outbound_url,
+                      url_host)
 
 TTL = timedelta(days=7)
 TYPES = ("ip", "domain", "url", "hash")
@@ -99,7 +102,6 @@ def shareable(kind: str, value: str, suffixes: list[str]) -> bool:
 
 
 def _is_ip(text: str | None) -> bool:
-    import ipaddress
     try:
         ipaddress.ip_address(text)
         return True
@@ -120,7 +122,17 @@ class Enricher:
         self._pending: deque[str] = deque()
         self._worker: threading.Thread | None = None
         self._stop = threading.Event()
-        self.status = {"running": False, "tenant": None, "done": 0, "total": 0, "errors": {}, "finished_at": None}
+        self._last_call: dict[str, float] = {}  # per source, for free-tier pacing across a whole run
+        self._status = {"running": False, "tenant": None, "done": 0, "total": 0, "errors": {}, "finished_at": None}
+
+    @property
+    def status(self) -> dict:
+        with self._lock:
+            return {**self._status, "errors": dict(self._status["errors"])}
+
+    def _set(self, **changes) -> None:
+        with self._lock:
+            self._status.update(changes)
 
     def _now(self) -> datetime:
         return self.clock().astimezone(timezone.utc).replace(tzinfo=None)
@@ -131,7 +143,6 @@ class Enricher:
                errors: dict | None = None) -> None:
         """Look up each shareable IOC in every usable source, unless a fresh cached answer exists."""
         suffixes = internal_suffixes(con)
-        last_call: dict[str, float] = {}
         for ioc in iocs:
             if self._stop.is_set():
                 return
@@ -145,17 +156,18 @@ class Enricher:
                 if src.key_required and not key:
                     continue
                 if throttle and src.min_interval:
-                    wait = src.min_interval - (time.monotonic() - last_call.get(src.name, -1e9))
+                    wait = src.min_interval - (time.monotonic() - self._last_call.get(src.name, -1e9))
                     if wait > 0:
                         self.sleep(wait)
-                last_call[src.name] = time.monotonic()
+                self._last_call[src.name] = time.monotonic()
                 self._lookup(con, src, ioc["type"], ioc["value"], key, skip, errors)
 
     def _lookup(self, con, src: Source, kind, value, key, skip, errors) -> None:
         verdict = summary = link = error = None
         details = {}
+        sent = outbound_url(value) if kind == "url" else value
         try:
-            f = src.lookup(self.http, kind, value, key, now=self.clock())
+            f = src.lookup(self.http, kind, sent, key, now=self.clock())
             verdict, summary, link, details = f.verdict, f.summary, f.link, f.details
         except RateLimited as e:
             error = str(e)
@@ -163,14 +175,26 @@ class Enricher:
                 skip.add(src.name)  # don't hammer a source that said stop
         except (SourceError, httpx.HTTPError) as e:
             error = str(e) or type(e).__name__
-        except (KeyError, TypeError, ValueError, IndexError, AttributeError) as e:
+        except Exception as e:  # noqa: BLE001 - one bad answer must not stop the other lookups
             error = f"unexpected answer ({type(e).__name__})"
         if error and errors is not None:
-            errors[src.name] = error
-        con.execute("""INSERT OR REPLACE INTO enrichment
-                       (kind, value, source, fetched_at, verdict, summary, link, details, error)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    [kind, value, src.name, self._now(), verdict, summary, link, json.dumps(details), error])
+            with self._lock:
+                errors[src.name] = error
+        try:
+            if error:
+                # keep the last good answer visible; the error marks it stale so it is retried next time
+                updated = con.execute("UPDATE enrichment SET error = ? WHERE kind = ? AND value = ? AND source = ? "
+                                      "RETURNING 1", [error, kind, value, src.name]).fetchall()
+                if updated:
+                    return
+            con.execute("""INSERT OR REPLACE INTO enrichment
+                           (kind, value, source, fetched_at, verdict, summary, link, details, error)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        [kind, value, src.name, self._now(), verdict, summary, link, json.dumps(details), error])
+        except duckdb.Error as e:  # e.g. the same row written by a manual lookup and the background run
+            if errors is not None:
+                with self._lock:
+                    errors[src.name] = f"not saved ({type(e).__name__})"
 
     def _fresh(self, con, kind, value) -> set[str]:
         rows = con.execute("""SELECT source FROM enrichment
@@ -197,8 +221,8 @@ class Enricher:
         with self._lock:
             if tenant not in self._pending:
                 self._pending.append(tenant)
-            self.status["running"] = True
-            if not (self._worker and self._worker.is_alive()):
+            self._status["running"] = True
+            if self._worker is None:
                 self._worker = threading.Thread(target=self._work, daemon=True, name="enrich")
                 self._worker.start()
 
@@ -208,19 +232,23 @@ class Enricher:
             while not self._stop.is_set():
                 with self._lock:
                     if not self._pending:
-                        self.status.update(running=False, finished_at=self._now().isoformat())
+                        # cleared under the lock, so a schedule() from now on starts a new worker
+                        self._worker = None
+                        self._status.update(running=False, finished_at=self._now().isoformat())
                         return
                     tenant = self._pending.popleft()
                 self._run(con, tenant)
         finally:
             with self._lock:
-                self.status["running"] = bool(self._pending) and not self._stop.is_set()
+                if self._stop.is_set():
+                    self._worker = None
+                    self._status["running"] = False
             con.close()
 
     def _run(self, con, tenant: str) -> None:
         iocs = self.tier_iocs(con, tenant)
         errors: dict = {}
-        self.status.update(tenant=tenant, done=0, total=len(iocs), errors=errors)
+        self._set(tenant=tenant, done=0, total=len(iocs), errors=errors)
         skip: set[str] = set()
         for ioc in iocs:
             if self._stop.is_set():
@@ -228,14 +256,16 @@ class Enricher:
             try:
                 self.enrich(con, [ioc], throttle=True, skip=skip, errors=errors)
             except Exception as e:  # noqa: BLE001 - keep the job alive; show the error
-                errors["job"] = f"{type(e).__name__}: {e}"
-            self.status["done"] += 1
+                with self._lock:
+                    errors["job"] = f"{type(e).__name__}: {e}"
+            with self._lock:
+                self._status["done"] += 1
 
     def tier_iocs(self, con, tenant: str) -> list[dict]:
         """Shareable IOCs of open P1/P2 cases, worst case first, capped at JOB_LIMIT."""
         suffixes = internal_suffixes(con)
         seen, out = set(), []
-        for c in cases.list_cases(con, tenant=tenant, limit=100000):
+        for c in cases.list_cases(con, tenant=tenant, status="open", limit=100000):
             if c["tier"] not in AUTO_TIERS:
                 continue
             for ioc in (cases.get_case(con, c["id"]) or {}).get("iocs", []):
@@ -262,7 +292,7 @@ def _summarise(rows) -> dict:
                         "fetched_at": fetched_at and fetched_at.isoformat()})
     order = [s.name for s in SOURCES]
     sources.sort(key=lambda s: order.index(s["source"]) if s["source"] in order else 99)
-    ok = [s for s in sources if not s["error"]]
+    ok = [s for s in sources if s["verdict"]]  # a failed refresh keeps the previous answer
     verdict = max((s["verdict"] for s in ok), key=lambda v: VERDICT_RANK.get(v, 0), default="unknown")
     return {
         "verdict": verdict,

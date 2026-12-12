@@ -128,6 +128,9 @@ def abuseipdb(http, kind, value, key, **_) -> Finding:
 
 # ---- AlienVault OTX ------------------------------------------------------------------
 
+OTX_SUSPICIOUS_PULSES = 5
+
+
 def otx(http, kind, value, key, **_) -> Finding:
     section = {"domain": "domain", "hash": "file", "url": "url"}.get(kind) or ("IPv6" if ":" in value else "IPv4")
     r = _get(http, f"https://otx.alienvault.com/api/v1/indicators/{section}/{quote(value, safe='')}/general",
@@ -138,7 +141,8 @@ def otx(http, kind, value, key, **_) -> Finding:
     pulses = (d.get("pulse_info") or {}).get("count", 0) or 0
     if d.get("validation"):
         return Finding("harmless", "allow-listed by OTX", f"https://otx.alienvault.com/indicator/{section.lower()}/{value}")
-    return Finding("suspicious" if pulses else "unknown", f"{pulses} pulses",
+    # Many benign indicators appear in a few community pulses; only many pulses are a signal.
+    return Finding("suspicious" if pulses >= OTX_SUSPICIOUS_PULSES else "unknown", f"{pulses} pulses",
                    f"https://otx.alienvault.com/indicator/{section.lower()}/{quote(value, safe='')}",
                    {"pulses": pulses})
 
@@ -146,6 +150,8 @@ def otx(http, kind, value, key, **_) -> Finding:
 # ---- abuse.ch (URLhaus, ThreatFox, MalwareBazaar; one Auth-Key) -----------------------
 
 def urlhaus(http, kind, value, key, **_) -> Finding:
+    if kind == "hash" and len(value) not in (32, 64):
+        return Finding("unknown", "only MD5 and SHA256 are searchable")
     path, form = {"url": ("url", {"url": value}), "domain": ("host", {"host": value}),
                   "ip": ("host", {"host": value})}.get(kind) or ("payload", {"sha256_hash" if len(value) == 64
                                                                             else "md5_hash": value})
@@ -294,3 +300,12 @@ def url_host(url: str) -> str | None:
         return urlsplit(url if "://" in url else f"http://{url}").hostname
     except ValueError:
         return None
+
+
+def outbound_url(url: str) -> str:
+    """The form of a URL sent to sources: scheme, host, port and path only. Query strings, fragments and
+    user info can carry user names or tokens, so they are dropped."""
+    parts = urlsplit(url if "://" in url else f"http://{url}")
+    host = parts.hostname or ""
+    port = f":{parts.port}" if parts.port else ""
+    return f"{parts.scheme or 'http'}://{host}{port}{parts.path or '/'}"
