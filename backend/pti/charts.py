@@ -9,10 +9,9 @@ from __future__ import annotations
 import io
 
 import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.ticker import FuncFormatter, MaxNLocator  # noqa: E402
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
+from matplotlib.ticker import FuncFormatter, MaxNLocator
 
 NAVY = "#1F3A5F"
 SOFT = "#9DB3CC"
@@ -23,15 +22,22 @@ WIDTH = 6.3  # inches: A4 text width with 2 cm margins
 ALLOWED = ("alert", "allow")
 SEVERITIES = ["Critical", "High", "Medium", "Low", "Informational"]
 
-plt.rcParams.update({"font.size": 8, "axes.edgecolor": GRID, "axes.labelcolor": INK, "xtick.color": INK,
+matplotlib.rcParams.update({"font.size": 8, "axes.edgecolor": GRID, "axes.labelcolor": INK, "xtick.color": INK,
                      "ytick.color": INK, "font.family": "DejaVu Sans"})
 _thousands = FuncFormatter(lambda v, _: f"{int(v):,}")
+
+
+def _figure(width: float, height: float, cols: int = 1):
+    """A figure outside pyplot's global registry: safe in the web server's worker threads, nothing to close."""
+    fig = Figure(figsize=(width, height))
+    FigureCanvasAgg(fig)
+    axes = fig.subplots(1, cols)
+    return fig, axes
 
 
 def _png(fig) -> bytes:
     out = io.BytesIO()
     fig.savefig(out, format="png", dpi=200, bbox_inches="tight", facecolor="white")
-    plt.close(fig)
     return out.getvalue()
 
 
@@ -43,7 +49,7 @@ def _short(label: str, n: int = 38) -> str:
 def _bars(labels, blocked, allowed, *, title, legend=("Blocked / sinkholed", "Allowed")) -> bytes:
     """Horizontal stacked bars, biggest first at the top."""
     n = len(labels)
-    fig, ax = plt.subplots(figsize=(WIDTH, 0.32 * n + 0.9))
+    fig, ax = _figure(WIDTH, 0.32 * n + 0.9)
     y = range(n)
     ax.barh(y, blocked, color=NAVY, height=0.6, label=legend[0])
     ax.barh(y, allowed, left=blocked, color=RED, height=0.6, label=legend[1])
@@ -58,8 +64,8 @@ def _bars(labels, blocked, allowed, *, title, legend=("Blocked / sinkholed", "Al
     for i, (b, a) in enumerate(zip(blocked, allowed)):
         ax.text(b + a, i, f"  {b + a:,}", va="center", fontsize=7, color=INK)
     ax.set_title(title, loc="left", fontsize=9, color=INK, fontweight="bold")
-    if any(allowed):  # above the plot, right-aligned, so it never covers a bar
-        ax.legend(loc="lower right", bbox_to_anchor=(1.0, 1.0), ncol=2, frameon=False, fontsize=7)
+    if any(allowed) and legend[1]:  # under the axis, so it never covers a bar or the title
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12 - 0.6 / (n + 2)), ncol=2, frameon=False, fontsize=7)
     return _png(fig)
 
 
@@ -80,7 +86,7 @@ def severity_action(cells: list[dict]) -> bytes | None:
         return None
     order = [s for s in SEVERITIES if s in totals] + [s for s in totals if s not in SEVERITIES]
     return _bars(order, [totals[s][0] for s in order], [totals[s][1] for s in order],
-                 title="Threat logs by severity: blocked vs allowed")
+                 title="Threat logs by severity")
 
 
 def top_users(rows: list[dict], top: int = 10) -> bytes | None:
@@ -116,7 +122,7 @@ def trend(months: list[dict]) -> bytes | None:
     labels = [m["month"] for m in months]
     series = [("High/Critical events allowed", [m["high_allowed"] for m in months], RED),
               ("P1 + P2 cases", [m["cases"]["P1"] + m["cases"]["P2"] for m in months], NAVY)]
-    fig, axes = plt.subplots(1, 2, figsize=(WIDTH, 2.1))
+    fig, axes = _figure(WIDTH, 2.1, cols=2)
     for ax, (title, values, color) in zip(axes, series):
         ax.plot(labels, values, color=color, linewidth=2, marker="o", markersize=4)
         for x, v in zip(labels, values):

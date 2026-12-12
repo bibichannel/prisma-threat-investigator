@@ -144,8 +144,8 @@ def _previous_gaps(con, tenant: str, date_from: str, location: str | None) -> li
     d = date.fromisoformat(date_from)
     prev = f"{d.year - (d.month == 1)}-{(d.month - 2) % 12 + 1:02d}"
     pfrom, pto = month_range(prev)
-    has_logs = con.execute("SELECT count(*) FROM logs WHERE tenant = ? AND ts >= ? AND ts < ?",
-                           [tenant, pfrom, date_from]).fetchone()[0]
+    p = Period(tenant, pfrom, pto, location)
+    has_logs = con.execute(f"SELECT count(*) FROM logs {p.where}", p.params).fetchone()[0]
     return gaps.detect(con, tenant, pfrom, pto, location) if has_logs else None
 
 
@@ -342,7 +342,6 @@ def _impact(x: dict) -> str:
 
 def to_docx(c: dict) -> bytes:
     from docx import Document
-    from docx.enum.section import WD_SECTION
     from docx.enum.table import WD_TABLE_ALIGNMENT
     from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
     from docx.oxml import OxmlElement
@@ -431,7 +430,7 @@ def to_docx(c: dict) -> bytes:
     tr.bold, tr.font.size, tr.font.color.rgb = True, Pt(24), navy
     para("Monthly threat investigation report · Prisma Access", size=13)
     doc.add_paragraph()
-    level, why = assessment(st, c["all_gaps"])
+    level, why = assessment(st, c["gaps"])
     table(None, [["Reporting period", f"{r['date_from']} to {r['date_to']}"],
                      ["Customer tenant", r["tenant"]],
                      ["Prisma Access location", r.get("location") or "All locations"],
@@ -444,17 +443,21 @@ def to_docx(c: dict) -> bytes:
     # -- 1. executive summary -----------------------------------------------------------------
     doc.add_heading("1. Executive summary", level=1)
     para(why, bold_lead=f"Overall assessment: {level}. ")
-    change = _month_change(c["trend"])
-    table(["Measure", "This month", "Comment"], [
-        ["Threat logs", f"{k['logs']:,}", ""],
-        ["High/Critical events allowed", f"{k['high_allowed']:,}", "Reached the target (action alert/allow)"],
-        ["High/Critical events blocked", f"{k['high_blocked']:,}", ""],
-        ["P1 cases (act now)", k["cases"]["P1"], ""],
-        ["P2 cases (review)", k["cases"]["P2"], ""],
-        ["Policy gaps found", len(c["all_gaps"]), ""],
-    ], widths=[6, 3.5, 7])
-    if change:
-        para(change, size=9.5, italic=True)
+    before = _month_before(c["trend"], r["date_from"][:7])
+    prev_gaps = c["previous_gaps"]
+
+    def was(value):
+        return "-" if value is None else f"{value:,}"
+    table(["Measure", "This month", "Month before", "Note"], [
+        ["Threat logs", f"{k['logs']:,}", was(before and before["logs"]), ""],
+        ["High/Critical events allowed", f"{k['high_allowed']:,}", was(before and before["high_allowed"]),
+         "Reached the target (action alert/allow)"],
+        ["High/Critical events blocked", f"{k['high_blocked']:,}", "-", ""],
+        ["P1 cases (act now)", k["cases"]["P1"], was(before and before["cases"]["P1"]), ""],
+        ["P2 cases (review)", k["cases"]["P2"], was(before and before["cases"]["P2"]), ""],
+        ["Policy changes recommended", len(c["gaps"]), was(None if prev_gaps is None else len(prev_gaps)),
+         "Month before: gaps detected"],
+    ], widths=[5.5, 2.8, 2.8, 5.4])
     doc.add_heading("Key findings", level=2)
     bullets(r["key_points"] or ["No key finding recorded."])
     if r["narrative"].strip():
@@ -502,7 +505,7 @@ def to_docx(c: dict) -> bytes:
         para(_impact(x), bold_lead="Impact: ")
         para(x["reason"], bold_lead="Why this priority: ")
         if x["playbook"]:
-            para("", bold_lead="Actions:")
+            para("", bold_lead="Recommended actions:")
             for n, step in enumerate(x["playbook"], 1):  # numbered by hand: Word list numbering runs on across cases
                 p = para(f"{n}. {step}")
                 p.paragraph_format.left_indent, p.paragraph_format.first_line_indent = Cm(0.8), Cm(-0.5)
@@ -543,9 +546,9 @@ def to_docx(c: dict) -> bytes:
     if not c["gaps"]:
         para("No policy change is recommended for this period.")
     else:
-        table(["Priority", "Finding", "Recommendation", "Effort", "Expected effect"],
-              [[g["severity"], f"{g['id']}: {g['title']}", g["recommendation"], g["effort"], g["effect"]]
-               for g in c["gaps"]], widths=[1.8, 3.6, 6.2, 1.6, 3.8])
+        table(["Priority", "Finding", "Recommendation", "Effort", "Expected effect", "Owner"],
+              [[g["severity"], f"{g['id']}: {g['title']}", g["recommendation"], g["effort"], g["effect"],
+                "Firewall team"] for g in c["gaps"]], widths=[1.6, 3.2, 5.6, 1.5, 3.2, 1.9])
         for g in c["gaps"]:
             doc.add_heading(f"{g['id']}: {g['title']}", level=3)
             para(g["evidence"], bold_lead="Evidence: ")
@@ -563,7 +566,7 @@ def to_docx(c: dict) -> bytes:
     elif not prev:
         para("No policy gap was found the month before.")
     else:
-        now_ids = {g["id"] for g in c["all_gaps"]}
+        now_ids = {g["id"] for g in c["all_gaps"]}  # detected this month, selected for the report or not
         table(["Gap", "Finding last month", "Status this month"],
               [[g["id"], g["title"], "Still seen" if g["id"] in now_ids else "No longer seen"] for g in prev],
               widths=[1.5, 10, 5.5])
@@ -594,22 +597,11 @@ def to_docx(c: dict) -> bytes:
     return out.getvalue()
 
 
-def _month_change(trend: list[dict]) -> str:
-    """One line comparing the report month with the month before."""
-    if len(trend) < 2:
-        return ""
-    now, before = trend[-1], trend[-2]
-
-    def diff(label, a, b):
-        if b == 0:
-            return f"{label} {a:,} (none the month before)"
-        return f"{label} {a:,} ({'+' if a >= b else ''}{round(100 * (a - b) / b)}% vs {before['month']})"
-    parts = [diff("High/Critical allowed", now["high_allowed"], before["high_allowed"]),
-             diff("P1 cases", now["cases"]["P1"], before["cases"]["P1"])]
-    fixed = sorted(set(before["gaps"]) - set(now["gaps"]))
-    if fixed:
-        parts.append(f"policy gaps no longer seen: {', '.join(fixed)}")
-    return "Compared with the month before: " + "; ".join(parts) + "."
+def _month_before(trend: list[dict], month: str) -> dict | None:
+    """The trend row of the calendar month before `month` ("2026-11"), if it has logs."""
+    y, m = map(int, month.split("-"))
+    prev = f"{y - (m == 1)}-{(m - 2) % 12 + 1:02d}"
+    return next((t for t in trend if t["month"] == prev), None)
 
 
 def filename(report: dict, ext: str, anonymised: bool = False) -> str:

@@ -81,7 +81,7 @@ def test_word_report_has_the_sections_of_a_monthly_threat_report(client):
     assert {"Appendix B. Methodology", "Appendix C. Glossary"} <= set(headings)
     for needle in ("Threat investigation report: tenant-a, November 2026", "Reporting period", "Overall assessment",
                    "Top risks", "Priority actions", "Reviewed with the IT team.", "corp\\dave",
-                   "What happened", "Impact", "Actions", "High/Critical threats are only alerted", "Expected effect"):
+                   "What happened", "Impact", "Recommended actions", "Owner", "Month before", "High/Critical threats are only alerted", "Expected effect"):
         assert needle in text, needle
     assert ids["corp\\bob"] not in text                               # case not selected
     assert "Proxy/VPN avoidance is only sinkholed" not in text        # gap not selected
