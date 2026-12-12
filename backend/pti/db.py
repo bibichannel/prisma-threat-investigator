@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS cases (
     log_count INTEGER, days INTEGER, top_severity VARCHAR, actions VARCHAR,
     first_ts TIMESTAMP, last_ts TIMESTAMP, mitre VARCHAR, mitre_name VARCHAR
 );
+ALTER TABLE logs ADD COLUMN IF NOT EXISTS payload_text VARCHAR;
 ALTER TABLE cases ADD COLUMN IF NOT EXISTS base_tier VARCHAR;
 ALTER TABLE cases ADD COLUMN IF NOT EXISTS base_score INTEGER;
 ALTER TABLE cases ADD COLUMN IF NOT EXISTS base_reason VARCHAR;
@@ -51,6 +52,12 @@ CREATE TABLE IF NOT EXISTS case_events (
     note VARCHAR
 );
 ALTER TABLE case_events ADD COLUMN IF NOT EXISTS changed_by VARCHAR;
+CREATE TABLE IF NOT EXISTS purged (
+    tenant VARCHAR, entity VARCHAR, category VARCHAR, threat VARCHAR,
+    logs INTEGER, first_ts TIMESTAMP,
+    PRIMARY KEY (tenant, entity, category, threat)
+);
+ALTER TABLE imports ADD COLUMN IF NOT EXISTS expired INTEGER;
 """
 
 

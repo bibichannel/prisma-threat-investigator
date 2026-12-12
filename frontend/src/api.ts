@@ -43,9 +43,15 @@ export type Overview = {
   daily: ({day: string} & Record<Tier, number>)[];
   top_entities: {entity: string; logs: number}[];
   impact: Impact;
+  months: MonthRow[];
+};
+export type MonthRow = {month: string; logs: number; high_allowed: number; new_cases: number; active_cases: Record<Tier, number>};
+export type SearchResult = {
+  query: string; kind: 'ip' | 'domain' | 'hash' | 'case' | 'text'; total_logs: number;
+  logs: (Record<string, string | null> & {case_id: string})[]; cases: Case[];
 };
 export type TenantInfo = {tenant: string; logs: number; first_ts: string; last_ts: string};
-export type ImportRow = {id: number; tenant: string; filename: string; imported_at: string; rows: number; duplicates: number; first_ts: string; last_ts: string};
+export type ImportRow = {id: number; tenant: string; filename: string; imported_at: string; rows: number; duplicates: number; expired: number | null; first_ts: string; last_ts: string};
 export type ImportResult = ImportRow & {missing_columns: string[]};
 
 async function get<T>(path: string, params: Record<string, string | undefined> = {}): Promise<T> {
@@ -66,11 +72,14 @@ export const api = {
   savedTenants: () => get<string[]>('tenants/saved'),
   imports: () => get<ImportRow[]>('imports'),
   overview: (tenant: string) => get<Overview>('overview', {tenant}),
-  queue: (tenant: string, tier?: string, q?: string, status?: string) => get<Group[]>('queue', {tenant, tier, q, status}),
+  queue: (tenant: string, tier?: string, q?: string, status?: string, f: {category?: string; action?: string} = {}) =>
+    get<Group[]>('queue', {tenant, tier, q, status, ...f}),
   setStatus: (id: string, status: Status | null, note: string | null) =>
     post<CaseDetail>(`cases/${encodeURIComponent(id)}/status`, {status, note}),
   bulkStatus: (ids: string[], status: Status, note: string | null) => post<{updated: number}>('cases/status', {ids, status, note}),
   caseDetail: (id: string) => get<CaseDetail>(`cases/${encodeURIComponent(id)}`),
+  search: (p: {q: string; tenant?: string; tier?: string; action?: string; date_from?: string; date_to?: string}) =>
+    get<SearchResult>('search', p),
   pcapUrl: (id: string) => `/api/cases/${encodeURIComponent(id)}/packets.pcap`,
   async upload(tenant: string, file: File): Promise<ImportResult> {
     const body = new FormData();

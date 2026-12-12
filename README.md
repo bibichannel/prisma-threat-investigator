@@ -22,10 +22,14 @@ Options: `pti --db /other/path.duckdb --port 8765 --no-browser`.
 ## Usage
 
 1. **Import logs**: pick a tenant and a CSV/XLSX export from SLS. Re-importing the same file does not create duplicate logs.
+   Raw logs are kept for 3 months back from the tenant's newest log; older logs are deleted after each import, while
+   cases, verdicts and their history (including how many logs a case had) are kept for good.
 2. **Overview**: impact first (likely compromised hosts, High/Critical allowed vs blocked, assets attacked from
    the internet, special IOCs, severity × action, MITRE techniques), then volume (cases per tier, daily logs,
-   top log sources).
-3. **Case queue**: cases grouped by user/host, filtered by tier, searchable by user/threat/case ID.
+   top log sources), and a month-over-month table (logs, High/Critical allowed, new and active cases per tier).
+3. **Search**: one box for IP, domain, URL, file hash, user, threat name or case ID, across cases and raw logs
+   (including decoded packet payloads), filtered by tenant, tier, action and dates.
+4. **Case queue**: cases grouped by user/host, filtered by tier, searchable by user/threat/case ID.
    Open a case to see why it got its tier, MITRE mapping, IOCs (with VirusTotal, AbuseIPDB… lookup links),
    a suggested playbook and the evidence logs. Packet captures from the SLS "Packet" column are decoded
    (addresses, ports, flags, payload as text/hex, HTTP fields, URLs/IPs/commands in the payload) and can be
