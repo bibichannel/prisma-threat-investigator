@@ -5,10 +5,11 @@ import {Selector} from '@astryxdesign/core/Selector';
 import {VStack} from '@astryxdesign/core/VStack';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Button} from '@astryxdesign/core/Button';
-import {ArrowUpTrayIcon, Cog6ToothIcon, HomeIcon, QueueListIcon, MagnifyingGlassIcon} from '@heroicons/react/24/outline';
+import {ArrowUpTrayIcon, ChartBarIcon, Cog6ToothIcon, HomeIcon, QueueListIcon, MagnifyingGlassIcon} from '@heroicons/react/24/outline';
 import {api, type TenantInfo} from './api';
 import {Imports, Overview, Queue} from './pages';
 import {Search} from './Search';
+import {Insights} from './Insights';
 import {Settings} from './Settings';
 
 const pageFromHash = () => window.location.hash.replace(/^#/, '') || 'overview';
@@ -39,6 +40,7 @@ export function App() {
         <SideNavItem label="Overview" icon={HomeIcon} isSelected={page === 'overview'} onClick={() => go('overview')} />
         <SideNavItem label="Case queue" icon={QueueListIcon} isSelected={page === 'queue'} onClick={() => go('queue')} />
         <SideNavItem label="Search" icon={MagnifyingGlassIcon} isSelected={page === 'search'} onClick={() => go('search')} />
+        <SideNavItem label="Insights" icon={ChartBarIcon} isSelected={page === 'insights'} onClick={() => go('insights')} />
       </SideNavSection>
       <SideNavSection title="Data">
         <SideNavItem label="Import logs" icon={ArrowUpTrayIcon} isSelected={page === 'imports'} onClick={() => go('imports')} />
@@ -57,6 +59,7 @@ export function App() {
         )}
         {!needsData && page === 'overview' && <Overview tenant={tenant!} go={go} />}
         {!needsData && page === 'queue' && <Queue key={tenant} tenant={tenant!} />}
+        {!needsData && page === 'insights' && <Insights key={tenant} tenant={tenant!} />}
         {!needsData && page === 'search' && <Search tenants={tenants.map(t => t.tenant)} />}
         {page === 'settings' && <Settings tenant={tenant} />}
         {page === 'imports' && <Imports onImported={t => { refreshTenants().then(() => setTenant(t)); }} />}

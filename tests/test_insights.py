@@ -1,0 +1,39 @@
+"""Statistics for a period (report material) and cases that share an IOC."""
+from conftest import upload
+from fakelog import Event, high_allowed, malware_dns, parked_noise, to_csv
+
+
+def stats(client, **params):
+    r = client.get("/api/stats", params={"tenant": "tenant-a", **params})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_period_statistics(client):
+    upload(client, to_csv(malware_dns() + high_allowed() + parked_noise()))
+    s = stats(client, date_from="2026-11-01", date_to="2026-11-30")
+    assert s["kpis"]["logs"] == 10
+    assert s["kpis"]["high_allowed"] == 2
+    assert s["kpis"]["cases"]["P1"] == 2
+    cats = {c["category"]: c for c in s["categories"]}
+    assert cats["dns-parked"]["logs"] == 5 and cats["dns-malware"]["cases"] == 1
+    assert len(s["hour_of_week"]) == 7 and all(len(row) == 24 for row in s["hour_of_week"])
+    assert sum(map(sum, s["hour_of_week"])) == 10
+    assert s["hour_of_week"][2][10] == 3              # 2026-11-04 is a Wednesday (Mon = 0), 10:00
+    assert s["top_users"][0] == {"entity": "corp\\erin", "logs": 5}
+    assert {m["technique"] for m in s["mitre"]} >= {"T1071.004"}
+    assert {"severity", "action", "logs"} <= set(s["severity_action"][0])
+
+
+def test_statistics_respect_the_period(client):
+    upload(client, to_csv(malware_dns(day=4) + malware_dns(user="corp\\amy", day=25)))
+    assert stats(client, date_from="2026-11-20", date_to="2026-11-30")["kpis"]["logs"] == 3
+
+
+def test_case_lists_other_cases_with_the_same_ioc(client):
+    upload(client, to_csv(malware_dns(user="corp\\bob") + malware_dns(user="corp\\amy", n=1)))
+    cases = {c["entity"]: c["id"] for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()}
+    bob = cases["corp\\bob"]
+    related = client.get(f"/api/cases/{bob}").json()["related"]
+    assert related == [{"id": cases["corp\\amy"], "entity": "corp\\amy", "threat": "generic:evil-cdn.test",
+                        "tier": "P1", "status": "new", "shared": ["evil-cdn.test"]}]

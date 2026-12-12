@@ -27,11 +27,15 @@ Options: `pti --db /other/path.duckdb --port 8765 --no-browser`.
 2. **Overview**: impact first (likely compromised hosts, High/Critical allowed vs blocked, assets attacked from
    the internet, special IOCs, severity × action, MITRE techniques), then volume (cases per tier, daily logs,
    top log sources), and a month-over-month table (logs, High/Critical allowed, new and active cases per tier).
-3. **Search**: one box for IP, domain, URL, file hash, user, threat name or case ID, across cases and raw logs
+3. **Insights**: per month, the policy gaps found in the logs (High/Critical only alerted, proxy/VPN only
+   sinkholed, inbound threats only alerted, undecrypted TLS, noise categories, an indicator blocked in one place
+   but allowed in another) with evidence, rules involved, example cases and a recommendation; plus categories,
+   weekday × hour pattern, severity × action, MITRE techniques and top users. This is the report material.
+4. **Search**: one box for IP, domain, URL, file hash, user, threat name or case ID, across cases and raw logs
    (including decoded packet payloads), filtered by tenant, tier, action and dates.
-4. **Case queue**: cases grouped by user/host, filtered by tier, searchable by user/threat/case ID.
+5. **Case queue**: cases grouped by user/host, filtered by tier, searchable by user/threat/case ID.
    Open a case to see why it got its tier, MITRE mapping, IOCs (with VirusTotal, AbuseIPDB… lookup links),
-   a suggested playbook and the evidence logs. Packet captures from the SLS "Packet" column are decoded
+   a suggested playbook, other cases that share an IOC, and the evidence logs. Packet captures from the SLS "Packet" column are decoded
    (addresses, ports, flags, payload as text/hex, HTTP fields, URLs/IPs/commands in the payload) and can be
    downloaded as a `.pcap` for Wireshark.
 

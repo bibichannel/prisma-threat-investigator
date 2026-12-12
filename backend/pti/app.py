@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 STATIC = Path(__file__).parent / "static"
 
-from . import cases, db, enrich, ingest, packets, retention, search, stats, tenants, verdicts
+from . import cases, db, enrich, gaps, ingest, packets, retention, search, stats, tenants, verdicts
 
 
 class StatusChange(BaseModel):
@@ -176,6 +176,14 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
     @app.get("/api/overview")
     def get_overview(tenant: str):
         return stats.overview(con.cursor(), tenant)
+
+    @app.get("/api/gaps")
+    def get_gaps(tenant: str, date_from: str | None = None, date_to: str | None = None):
+        return gaps.detect(con.cursor(), tenant, date_from, date_to)
+
+    @app.get("/api/stats")
+    def get_stats(tenant: str, date_from: str | None = None, date_to: str | None = None):
+        return stats.period_stats(con.cursor(), tenant, date_from, date_to)
 
     @app.get("/api/tenants/saved")
     def get_saved_tenants():

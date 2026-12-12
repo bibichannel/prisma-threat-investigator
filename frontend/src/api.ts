@@ -14,6 +14,7 @@ export type CaseDetail = Case & {
   timeline: Record<string, number>;
   iocs: Ioc[];
   playbook: string[];
+  related: RelatedCase[];
   packets: Packet[];
   events: CaseEvent[];
 };
@@ -52,6 +53,20 @@ export type Overview = {
   months: MonthRow[];
 };
 export type MonthRow = {month: string; logs: number; high_allowed: number; new_cases: number; active_cases: Record<Tier, number>};
+export type Gap = {
+  id: string; severity: 'High' | 'Medium' | 'Low'; title: string; evidence: string; recommendation: string;
+  logs: number; users: number; share: number; rules: string[]; categories: string[]; case_ids: string[]; indicators?: string[];
+};
+export type PeriodStats = {
+  tenant: string; date_from: string | null; date_to: string | null;
+  kpis: {logs: number; high_allowed: number; high_blocked: number; cases: Record<Tier, number>};
+  categories: {category: string; logs: number; cases: number; allowed: number}[];
+  hour_of_week: number[][];
+  top_users: {entity: string; logs: number}[];
+  mitre: Impact['mitre'];
+  severity_action: Impact['severity_action'];
+};
+export type RelatedCase = {id: string; entity: string; threat: string; tier: Tier; status: Status; shared: string[]};
 export type SearchResult = {
   query: string; kind: 'ip' | 'domain' | 'hash' | 'case' | 'text'; total_logs: number;
   logs: (Record<string, string | null> & {case_id: string})[]; cases: Case[];
@@ -96,6 +111,8 @@ export const api = {
     send<EnrichSettings>('PUT', 'settings/enrichment', body),
   enrichRun: (tenant: string) => post<EnrichStatus>('enrich/run', {tenant}),
   enrichStatus: () => get<EnrichStatus>('enrich/status'),
+  gaps: (tenant: string, date_from?: string, date_to?: string) => get<Gap[]>('gaps', {tenant, date_from, date_to}),
+  stats: (tenant: string, date_from?: string, date_to?: string) => get<PeriodStats>('stats', {tenant, date_from, date_to}),
   pcapUrl: (id: string) => `/api/cases/${encodeURIComponent(id)}/packets.pcap`,
   async upload(tenant: string, file: File): Promise<ImportResult> {
     const body = new FormData();
