@@ -6,6 +6,7 @@ import {Heading} from '@astryxdesign/core/Heading';
 import {Card} from '@astryxdesign/core/Card';
 import {Badge} from '@astryxdesign/core/Badge';
 import {Icon} from '@astryxdesign/core/Icon';
+import {Link} from '@astryxdesign/core/Link';
 import {StopIcon} from '@heroicons/react/24/solid';
 import type {Status, Tier} from './api';
 
@@ -40,12 +41,13 @@ export function Stat({label, value, hint}: {label: string; value: string; hint?:
     </Card>
   );
 }
-export function PageHeader({title, sub, end}: {title: string; sub?: string; end?: React.ReactNode}) {
+/** Page title with an optional "How this works" link to a section of the in-app docs (#docs/<slug>/<heading>). */
+export function PageHeader({title, sub, end, help}: {title: string; sub?: string; end?: React.ReactNode; help?: string}) {
   return (
     <HStack hAlign="between" vAlign="center" wrap="wrap" gap={3}>
       <VStack gap={1}>
         <Heading level={1} accessibilityLevel={1}>{title}</Heading>
-        {sub && <Text color="secondary">{sub}</Text>}
+        {sub && <Text color="secondary">{sub}{help && <> <Link href={`#docs/${help}`}>How this works</Link></>}</Text>}
       </VStack>
       {end}
     </HStack>

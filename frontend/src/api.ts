@@ -115,7 +115,12 @@ async function send<T>(method: string, path: string, body: unknown): Promise<T> 
   return res.json();
 }
 
+export type DocPage = {slug: string; title: string; summary: string};
+export type DocContent = {slug: string; title: string; markdown: string};
+
 export const api = {
+  docs: () => get<DocPage[]>('docs'),
+  doc: (slug: string) => get<DocContent>(`docs/${encodeURIComponent(slug)}`),
   tenants: () => get<TenantInfo[]>('tenants'),
   savedTenants: () => get<string[]>('tenants/saved'),
   imports: () => get<ImportRow[]>('imports'),

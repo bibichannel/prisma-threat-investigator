@@ -1,0 +1,76 @@
+"""In-app documentation: served by the API and kept in step with the rules in the code."""
+import pytest
+
+from pti import cases, enrich, gaps, retention, sources, verdicts
+
+
+def pages(client):
+    r = client.get("/api/docs")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def page(client, slug):
+    r = client.get(f"/api/docs/{slug}")
+    assert r.status_code == 200, r.text
+    return r.json()["markdown"]
+
+
+def all_docs(client) -> str:
+    return "\n".join(page(client, p["slug"]) for p in pages(client))
+
+
+def test_pages_are_listed_in_reading_order_with_titles(client):
+    listed = pages(client)
+    slugs = [p["slug"] for p in listed]
+    assert slugs[0] == "why"
+    assert {"why", "workflow", "triage-rules", "policy-gaps", "pages", "enrichment", "data", "glossary"} <= set(slugs)
+    assert all(p["title"] and not p["title"].startswith("#") for p in listed)
+
+
+def test_a_page_is_markdown_starting_with_its_title(client):
+    first = pages(client)[0]
+    r = client.get(f"/api/docs/{first['slug']}")
+    assert r.json()["title"] == first["title"]
+    assert r.json()["markdown"].startswith(f"# {first['title']}")
+
+
+@pytest.mark.parametrize("slug", ["nope", "..%2Fapp", "WHY"])
+def test_unknown_page_is_404(client, slug):
+    assert client.get(f"/api/docs/{slug}").status_code == 404
+
+
+def test_every_policy_gap_rule_is_documented(client):
+    text = page(client, "policy-gaps")
+    for rule in gaps.RULES:
+        gap_id = rule.__name__.split("_")[0].upper()
+        assert f"## {gap_id}" in text, f"{gap_id} missing from docs"
+
+
+def test_tier_thresholds_match_the_code(client):
+    text = page(client, "triage-rules")
+    for category in sorted(cases.P1_CATEGORIES | cases.P2_CATEGORIES | cases.NOISE_CATEGORIES):
+        assert f"`{category}`" in text, f"category {category} missing from docs"
+    assert f"{cases.REPEAT_P2} times" in text
+    assert f"{verdicts.FP_MAX_SCORE}" in text
+
+
+def test_every_enrichment_source_and_limit_is_documented(client):
+    text = page(client, "enrichment")
+    for src in sources.SOURCES:
+        assert src.label in text, f"source {src.label} missing from docs"
+    assert f"{enrich.JOB_LIMIT}" in text
+    assert f"{round(enrich.BACKGROUND_SHARE * 100)}%" in text
+    assert f"{enrich.TTL.days} days" in text
+
+
+def test_retention_window_is_documented(client):
+    assert f"{retention.KEEP_DAYS} days" in all_docs(client)
+
+
+def test_links_between_pages_point_at_existing_pages(client):
+    import re
+    slugs = {p["slug"] for p in pages(client)}
+    for p in pages(client):
+        for target in re.findall(r"\]\(#docs/([a-z0-9-]+)", page(client, p["slug"])):
+            assert target in slugs, f"{p['slug']} links to missing page {target}"

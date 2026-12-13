@@ -5,8 +5,9 @@ import {Selector} from '@astryxdesign/core/Selector';
 import {VStack} from '@astryxdesign/core/VStack';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Button} from '@astryxdesign/core/Button';
-import {ArrowUpTrayIcon, ChartBarIcon, Cog6ToothIcon, DocumentTextIcon, HomeIcon, QueueListIcon, MagnifyingGlassIcon} from '@heroicons/react/24/outline';
-import {api, type TenantInfo} from './api';
+import {ArrowUpTrayIcon, BookOpenIcon, ChartBarIcon, Cog6ToothIcon, DocumentTextIcon, HomeIcon, QueueListIcon, MagnifyingGlassIcon} from '@heroicons/react/24/outline';
+import {api, type DocPage, type TenantInfo} from './api';
+import {Docs, docsHref, parseDocsRoute} from './Docs';
 import {Imports, Overview, Queue} from './pages';
 import {Search} from './Search';
 import {Insights} from './Insights';
@@ -18,12 +19,13 @@ const pageFromHash = () => window.location.hash.replace(/^#/, '') || 'overview';
 export function App() {
   const [page, setPage] = useState(pageFromHash());
   const [tenants, setTenants] = useState<TenantInfo[]>([]);
+  const [docPages, setDocPages] = useState<DocPage[]>([]);
   const [tenant, setTenant] = useState<string | null>(localStorage.getItem('pti.tenant'));
   const refreshTenants = () => api.tenants().then(ts => {
     setTenants(ts);
     setTenant(cur => (cur && ts.some(t => t.tenant === cur) ? cur : ts[0]?.tenant ?? null));
   });
-  useEffect(() => { refreshTenants(); }, []);
+  useEffect(() => { refreshTenants(); api.docs().then(setDocPages, () => setDocPages([])); }, []);
   useEffect(() => { if (tenant) localStorage.setItem('pti.tenant', tenant); }, [tenant]);
   useEffect(() => {
     const h = () => setPage(pageFromHash());
@@ -31,6 +33,10 @@ export function App() {
     return () => window.removeEventListener('hashchange', h);
   }, []);
   const go = (p: string) => { window.location.hash = p; };
+  const inDocs = page === 'docs' || page.startsWith('docs/');
+  const docSlug = inDocs ? parseDocsRoute(page).slug ?? docPages[0]?.slug : null;
+  const [docsOpen, setDocsOpen] = useState(inDocs);
+  useEffect(() => { if (inDocs) setDocsOpen(true); }, [inDocs]);
 
   const nav = (
     <SideNav header={<SideNavHeading heading="Threat Investigator" subheading="Prisma Access" />}
@@ -48,16 +54,28 @@ export function App() {
         <SideNavItem label="Import logs" icon={ArrowUpTrayIcon} isSelected={page === 'imports'} onClick={() => go('imports')} />
         <SideNavItem label="Settings" icon={Cog6ToothIcon} isSelected={page === 'settings'} onClick={() => go('settings')} />
       </SideNavSection>
+      <SideNavSection title="Help">
+        <SideNavItem label="How it works" icon={BookOpenIcon} isSelected={inDocs && !docSlug}
+          onClick={() => go('docs')} collapsible={{isCollapsed: !docsOpen, onCollapsedChange: c => setDocsOpen(!c)}}>
+          {docPages.map(d => (
+            <SideNavItem key={d.slug} label={d.title} isSelected={docSlug === d.slug}
+              onClick={() => { window.location.hash = docsHref(d.slug); }} />
+          ))}
+        </SideNavItem>
+      </SideNavSection>
     </SideNav>
   );
 
-  const needsData = page !== 'imports' && page !== 'settings' && !tenant;
+  const needsData = page !== 'imports' && page !== 'settings' && !inDocs && !tenant;
   return (
     <AppShell sideNav={nav} contentPadding={8}>
       <VStack gap={0} paddingBlockEnd={10}>
         {needsData && (
           <EmptyState title="No data yet" description="Import an export from Strata Logging Service to get started."
-            actions={<Button variant="primary" label="Import logs" onClick={() => go('imports')} />} />
+            actions={<>
+              <Button variant="primary" label="Import logs" onClick={() => go('imports')} />
+              <Button variant="secondary" label="How it works" onClick={() => go('docs')} />
+            </>} />
         )}
         {!needsData && page === 'overview' && <Overview tenant={tenant!} go={go} />}
         {!needsData && page === 'queue' && <Queue key={tenant} tenant={tenant!} />}
@@ -65,6 +83,7 @@ export function App() {
         {!needsData && page === 'insights' && <Insights key={tenant} tenant={tenant!} />}
         {!needsData && page === 'search' && <Search tenants={tenants.map(t => t.tenant)} />}
         {page === 'settings' && <Settings tenant={tenant} />}
+        {inDocs && <Docs route={page} pages={docPages} />}
         {page === 'imports' && <Imports onImported={t => { refreshTenants().then(() => setTenant(t)); }} />}
       </VStack>
     </AppShell>

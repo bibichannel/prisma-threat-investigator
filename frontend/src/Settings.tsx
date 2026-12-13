@@ -46,7 +46,7 @@ export function Settings({tenant}: {tenant: string | null}) {
 
   return (
     <VStack gap={5}>
-      <PageHeader title="Settings" sub="Threat-intel sources used to enrich IOCs. Keys are stored only in the local database file." />
+      <PageHeader title="Settings" help="enrichment" sub="Threat-intel sources used to enrich IOCs. Keys are stored only in the local database file." />
       {msg && <Banner status={msg.ok ? 'success' : 'error'} title={msg.text} />}
       <Card>
         <VStack gap={4}>
