@@ -21,6 +21,12 @@ Options: `pti --db /other/path.duckdb --port 8765 --no-browser`.
 
 ## Usage
 
+The same guide, in more depth (why the tool exists, the monthly workflow, tier and policy-gap rules, enrichment,
+data handling, glossary), is built into the app under **Help → How it works**, and every page links to its
+section. The pages are Markdown files in `backend/pti/docs/`; `tests/test_docs.py` fails when they fall out of
+step with the rules in the code.
+
+
 1. **Import logs**: pick a tenant and a CSV/XLSX export from SLS. Re-importing the same file does not create duplicate logs.
    Raw logs are kept for 3 months back from the tenant's newest log; older logs are deleted after each import, while
    cases, verdicts and their history (including how many logs a case had) are kept for good.

@@ -1,0 +1,71 @@
+# The monthly workflow
+
+This is the investigation process the tool is built around, from the SLS export to the customer report. Each step
+names the page that does it.
+
+## 1. Export and import
+
+Export the month's threat logs for one tenant from Strata Logging Service as CSV or XLSX and load it on
+[Import logs](#imports). Pick the tenant (saved tenants appear in the list, or type a new name).
+
+On every import the tool:
+
+1. Reads the file, skipping rows it already has (re-importing the same file is safe).
+2. Deletes raw logs older than the 3-month window (see [Data and privacy](#docs/data)).
+3. Decodes packet captures and indexes their payloads for search.
+4. Rebuilds every case of the tenant: grouping, tier, score, linked escalation (see
+   [How logs become cases](#docs/triage-rules)). Case ids, statuses and verdicts are kept.
+5. Applies the allowlist, closing open cases that are fully explained by a rule.
+6. Starts background enrichment of P1/P2 indicators, if it is turned on in Settings.
+
+The file must have at least these SLS columns: Time Generated, Severity, Threat Name Firewall, Threat Category,
+Source Address, Action, From Zone. Missing optional columns are reported but do not stop the import.
+
+## 2. See what needs doing
+
+Open [Overview](#overview). It answers "what needs doing now": open P1/P2 cases (new vs. investigating), the oldest
+open cases with their age, cases new in the last import, and the share of P1/P2 work that has a verdict. Below that,
+the impact section shows likely compromised hosts, High/Critical traffic allowed vs. blocked, special indicators and
+internal systems attacked from the internet.
+
+## 3. Triage the queue
+
+Work through the [Case queue](#queue), P1 first. Cases are grouped by user/host, or by threat to handle one
+signature across many users. For each case:
+
+1. Open it and read **why** it got its tier (the reason line), the timeline and the evidence logs.
+2. Check the indicators and their enrichment results; use the lookup links for a deeper look.
+3. Follow the suggested playbook (EDR scan, isolate, reset password, confirm with the app owner...).
+4. Look at **related cases** (same indicator or same threat): often one finding explains several cases.
+5. Set a status and write a note: *Investigating*, then a verdict (*TP resolved*, *False positive*,
+   *Risk accepted*).
+
+Bulk actions save time: tick several cases (or a whole group) and set their status at once, or tick related cases
+from inside a case. If a case is harmless and will keep coming back (an internal scanner, a known business site),
+create an **allowlist rule** from it instead of closing it every month.
+
+## 4. Hunt and check
+
+Use [Search](#search) for any indicator from a ticket, a threat-intel feed or a colleague: IP, domain, URL, hash,
+user, threat name or case id, across cases and raw logs (including packet payloads).
+
+## 5. Look at the customer view
+
+[Insights](#insights) is the customer's view of the month: KPIs compared with last month, a 6-month trend, the policy
+gaps with evidence and recommendations, Prisma Access locations, a threat map and patterns by category, time and
+MITRE technique.
+
+## 6. Report
+
+On [Reports](#reports) pick the month (and optionally one Prisma Access location). The draft preselects P1/P2 cases
+that are not false positives or accepted risks, and every policy gap. Choose what to include, edit the title, key
+findings and assessment, then download the Word report and the Excel appendix. Use the anonymised versions when the
+file leaves the team.
+
+## Cadence
+
+| When | What |
+| --- | --- |
+| Monthly (weekly later) | Export and import each tenant, triage P1 then P2, report. |
+| Every import | Verdicts carry over; allowlist re-applied; enrichment of new P1/P2 indicators. |
+| Next month | Check *Recurring* cases and *+N since verdict* badges; follow up last month's policy gaps (report section 6). |

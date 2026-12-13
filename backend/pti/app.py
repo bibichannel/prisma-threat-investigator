@@ -23,7 +23,7 @@ STATIC = Path(__file__).parent / "static"
 from .columns import SLS_COLUMNS, db_name
 from .period import InvalidPeriod, Period
 from . import anonymize as anonymizer
-from . import allowlist, cases, db, enrich, gaps, ingest, insights, packets, reports, retention, search, stats, tenants, verdicts
+from . import allowlist, cases, db, docs, enrich, gaps, ingest, insights, packets, reports, retention, search, stats, tenants, verdicts
 
 
 class StatusChange(BaseModel):
@@ -353,6 +353,17 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
         name = f"threat-logs-{'customer' if anonymize else tenant}-{date_from or 'all'}{suffix}.csv"
         return StreamingResponse(lines(), media_type="text/csv; charset=utf-8",
                                  headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.get("/api/docs")
+    def list_docs():
+        return docs.pages()
+
+    @app.get("/api/docs/{slug}")
+    def get_doc(slug: str):
+        found = docs.page(slug)
+        if found is None:
+            raise HTTPException(status_code=404, detail="No such page")
+        return found
 
     @app.get("/api/tenants/saved")
     def get_saved_tenants():

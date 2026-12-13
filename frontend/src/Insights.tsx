@@ -92,7 +92,7 @@ export function Insights({tenant}: {tenant: string}) {
   const siteOptions = [{value: ALL, label: 'All locations'}, ...(sites ?? []).map(s => ({value: s.location, label: s.location}))];
   return (
     <VStack gap={6}>
-      <PageHeader title="Insights" sub={`How ${tenant} is doing: trend, where threats hit, and what to change. Material for the customer report.`}
+      <PageHeader title="Insights" help="pages/insights" sub={`How ${tenant} is doing: trend, where threats hit, and what to change. Material for the customer report.`}
         end={<HStack gap={2} wrap="wrap">
           <Selector label="Prisma Access location" isLabelHidden value={location} onChange={v => setLocation(v ?? ALL)} options={siteOptions} width={220} />
           <Selector label="Month" isLabelHidden value={month} onChange={setMonth} options={months} width={140} />

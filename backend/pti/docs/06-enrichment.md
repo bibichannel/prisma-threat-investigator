@@ -1,0 +1,55 @@
+# Enrichment
+
+Enrichment answers "is this indicator known to be bad?" by asking public threat-intel sources about the IPs,
+domains, URLs and file hashes of a case. The result appears next to each indicator in the case details. The code is
+in `backend/pti/enrich.py` and `backend/pti/sources.py`.
+
+## Sources
+
+| Source | Looks up | Needs a key |
+| --- | --- | --- |
+| VirusTotal | IP, domain, URL, hash | Yes |
+| AbuseIPDB | IP | Yes |
+| AlienVault OTX | IP, domain, URL, hash | No (key optional) |
+| URLhaus (abuse.ch) | URL, domain, IP, hash | Yes (abuse.ch Auth-Key) |
+| ThreatFox (abuse.ch) | URL, domain, IP, hash | Yes (abuse.ch Auth-Key) |
+| MalwareBazaar (abuse.ch) | hash | Yes (abuse.ch Auth-Key) |
+| GreyNoise Community | IP | No (key optional) |
+| Shodan InternetDB | IP | No |
+| RDAP (registration) | domain, IP | No |
+| IPinfo Lite | IP | Yes |
+
+Enter keys in Settings, or set environment variables `PTI_KEY_VIRUSTOTAL`, `PTI_KEY_ABUSEIPDB`, `PTI_KEY_OTX`,
+`PTI_KEY_ABUSECH`, `PTI_KEY_GREYNOISE`, `PTI_KEY_IPINFO`. A source without its key is skipped.
+
+Each answer is reduced to a verdict (malicious, suspicious, harmless or unknown) plus a short detail, such as the
+number of engines that flagged it or a domain registered less than 30 days ago. The indicator shows the worst
+verdict across sources.
+
+## When it runs
+
+- **Automatically after each import** (if turned on in Settings): the indicators of **P1 and P2** cases only. P3
+  cases are noise by definition and would waste quota.
+- **On demand** from any case, including P3, with "Refresh (ignore cache)" to skip the cache.
+
+The background run handles up to 300 indicators per import, in this order: P1 before P2, allowed before blocked
+traffic, then hashes, URLs, domains, IPs (most specific first). The rest waits for the next run.
+
+## Quotas and cache
+
+- Answers are cached for 7 days, so the same indicator is not looked up twice in a week.
+- The background run is paced for free tiers and uses at most 80% of each source's daily quota (for example
+  VirusTotal 500, AbuseIPDB 1000, GreyNoise 25 per day), leaving the rest for manual lookups.
+
+## What is sent, and what never is
+
+Only **public** indicators leave the machine: public IPs, external domains, URLs and file hashes. These are never
+sent:
+
+- private, CGNAT and other non-routable addresses;
+- the customer's own public ranges (Settings → Customer IP ranges);
+- single-label host names and domains under the internal suffixes in Settings (add the customer's AD and intranet
+  domains before the first real run);
+- user names, rule names, tenant names or anything else from the logs.
+
+Such indicators are marked "Internal · not sent" in the case.

@@ -1,0 +1,101 @@
+# Page guide
+
+What each page is for, what you see on it and when to use it. Every page has a **How this works** link at the top
+that opens the matching section here.
+
+## Overview
+
+*For the analyst: what needs doing now, in the selected tenant.*
+
+- **Triage numbers**: open P1/P2 cases split into new and investigating, cases new in the last import, and the
+  share of P1/P2 cases that have a verdict. The oldest open P1/P2 cases are listed with their age, so nothing
+  waits forever.
+- **Impact**:
+  - *Likely compromised hosts*: users/hosts with a P1 case, not counting inbound attacks that were blocked.
+  - *High/Critical allowed vs. blocked*: how much serious traffic got through.
+  - *Special IOCs*: indicators from P1/P2 cases and from packet payloads of any case (proxy/VPN and noise left out).
+  - *Assets attacked from the internet*: internal targets of inbound traffic and how many sources hit them.
+  - Severity × action and MITRE ATT&CK techniques.
+- Daily logs per tier and the top log sources.
+
+Trends and customer-facing numbers are on Insights, not here.
+
+## Case queue
+
+*Where the investigation happens.*
+
+- Cases are grouped **by user/host** (everything one person or machine did) or **by threat** (one signature across
+  users). Groups with the worst case come first.
+- Filter by tier, search by user, threat, category or case id.
+- Tick cases or whole groups to set their status in one go.
+- **Case details** shows: tier, score and reason; status, notes and history; MITRE technique; a daily timeline;
+  indicators with enrichment verdicts and lookup links (VirusTotal, AbuseIPDB...); a suggested playbook; related
+  cases; decoded packet captures; and the newest 200 evidence logs.
+- **Packets**: the SLS "Packet" column is decoded (addresses, ports, TCP flags, TTL, payload as text or hex, HTTP
+  request fields, and URLs/IPs/commands found in the payload). Download all of a case's packets as a `.pcap` for
+  Wireshark.
+- **Allowlist…** opens the allowlist editor from the case (see below).
+
+### Allowlist
+
+For cases that are harmless and will keep coming back: an internal vulnerability scanner, a business site that
+trips a signature, a known file.
+
+- A rule combines **signals**: threat, category, user/host, domain, URL, IP, hash. A log matches a rule only when it
+  matches **every** signal in it.
+- A rule needs **at least two signals**, one of which must be an indicator or the user/host. A file hash alone is
+  enough. A threat or category alone is refused: it would hide the same signature everywhere.
+- **Preview** shows which open cases the rule would close. A case closes only when **all** of its logs are
+  explained by the allowlist.
+- Closing marks the cases *False positive* with a note naming the rule and your reason.
+- Rules apply again on every import, so new matching cases close automatically. They are listed in Settings.
+  Removing a rule does **not** reopen cases.
+
+## Search
+
+One box for an IP, domain, URL, file hash, user, threat name or case id. It searches cases and raw logs, including
+decoded packet payloads, across tenants. Filter by tenant, tier, action and dates. Raw logs are only searchable for
+the 3-month retention window; cases are searchable for good.
+
+## Insights
+
+*For the customer: is it getting better?* Pick a month and optionally a Prisma Access location.
+
+- **KPIs** compared with the month before: threat logs, High/Critical allowed and blocked, P1 cases, median time
+  to verdict (hours from a case's first import to its verdict).
+- **6-month trend**: High/Critical allowed, P1+P2 cases, false-positive rate, median time to verdict.
+- **Policy gaps** G1-G7 with evidence and recommendations (see [Policy gaps](#docs/policy-gaps)).
+- **Prisma Access locations** table.
+- **Threat map**: source countries of inbound attacks, or destination countries of allowed threat traffic, from the
+  SLS location columns.
+- Categories, weekday × hour pattern, severity × action, MITRE techniques, top users.
+
+## Reports
+
+Pick a month, and optionally a Prisma Access location for a site report, to create a **draft**. The draft
+preselects P1 and P2 cases that are not false positives or accepted risks, and every policy gap, and writes key
+findings from the numbers. Choose the cases and policy changes, edit the title, key findings and assessment, then
+download:
+
+- **Word report** (English): cover; 1 executive summary (assessment, KPIs, key findings, top risks, priority
+  actions); 2 threat landscape (trend, categories, severity, MITRE); 3 notable incidents; 4 exposure (locations,
+  users, systems attacked from the internet, countries); 5 recommendations with effort and expected effect;
+  6 follow-up on last month's policy gaps; appendices (IOCs, methodology, glossary).
+- **Excel**: Cases, IOCs, Policy changes, Statistics, Trend, Locations, Countries.
+- **Anonymised Word / Excel**: the same with users, internal addresses, host names, rule and site names replaced by
+  stable aliases. Use these whenever the file leaves the team.
+
+## Import logs
+
+Upload a CSV or XLSX export from Strata Logging Service for one tenant. See
+[The monthly workflow](#docs/workflow) for what happens on import. The import list shows rows added, duplicates
+skipped and rows too old for the retention window.
+
+## Settings
+
+- **API keys** for the threat-intel sources (stored in the local database, never shown again).
+- **Enrich P1/P2 IOCs automatically after each import**, and the status of the background run.
+- **Internal domain suffixes**: the customer's AD and intranet domains. Indicators under them are never sent out.
+- **Customer IP ranges**: the customer's own public ranges. Never sent out, and anonymised in exports. Fill this in
+  before sharing anonymised files.
+- **Allowlist** rules of the tenant, with the option to remove them.

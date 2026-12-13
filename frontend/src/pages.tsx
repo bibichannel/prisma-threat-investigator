@@ -85,7 +85,7 @@ export function Overview({tenant, go}: {tenant: string; go: (p: string) => void}
   const topShare = top && ov.logs ? (100 * top.logs) / ov.logs : 0;
   return (
     <VStack gap={6}>
-      <PageHeader title="Overview" sub={`What needs attention in ${tenant} · logs ${day(ov.period[0])} → ${day(ov.period[1])}. Trends and customer numbers are on Insights.`}
+      <PageHeader title="Overview" help="pages/overview" sub={`What needs attention in ${tenant} · logs ${day(ov.period[0])} → ${day(ov.period[1])}. Trends and customer numbers are on Insights.`}
         end={<Button variant="primary" label="Open P1 queue" onClick={() => go('queue')} />} />
       {topShare >= 20 && (
         <Banner status="warning" collapsible={false}
@@ -166,7 +166,7 @@ export function Queue({tenant}: {tenant: string}) {
   const reload = () => setRev(r => r + 1);
   return (
     <VStack gap={4}>
-      <PageHeader title="Investigation queue"
+      <PageHeader title="Investigation queue" help="triage-rules"
         sub={byThreat ? 'Cases are grouped by threat so one verdict can cover every user it hit.' : 'Cases are grouped by user/host so each machine is handled once.'} />
       <HStack gap={3} vAlign="end" wrap="wrap">
         <SegmentedControl label="Priority" value={tier} onChange={setTier}>
@@ -313,7 +313,7 @@ export function Imports({onImported}: {onImported: (tenant: string) => void}) {
   ], []);
   return (
     <VStack gap={5}>
-      <PageHeader title="Import logs" sub="CSV or XLSX export from Strata Logging Service. Data stays on this machine." />
+      <PageHeader title="Import logs" help="workflow/1-export-and-import" sub="CSV or XLSX export from Strata Logging Service. Data stays on this machine." />
       <Card>
         <VStack gap={4}>
           <HStack gap={3} vAlign="end" wrap="wrap">
