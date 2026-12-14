@@ -26,11 +26,16 @@ Trends and customer-facing numbers are on Insights, not here.
 
 - Cases are grouped **by user/host** (everything one person or machine did) or **by threat** (one signature across
   users). Groups with the worst case come first.
-- Filter by tier, search by user, threat, category or case id.
+- Filter by tier, search by user, threat, category, case id, queried domain, URL or source/destination IP.
 - Tick cases or whole groups to set their status in one go.
 - **Case details** shows: tier, score and reason; status, notes and history; MITRE technique; a daily timeline;
-  indicators with enrichment verdicts and lookup links (VirusTotal, AbuseIPDB...); a suggested playbook; related
-  cases; decoded packet captures; and the newest 200 evidence logs.
+  a **traffic flow** diagram; indicators with enrichment verdicts and lookup links (VirusTotal, AbuseIPDB...); a
+  suggested playbook; related cases; decoded packet captures; and the newest 200 evidence logs.
+- **Traffic flow**: every log of the case drawn as Source → Rule → Action → Destination, band width = number of logs.
+  Red bands were let through (alert/allow), orange were sinkholed, green were blocked. Outbound cases start at the
+  user's source IPs; inbound cases start at the attacking IPs and end at the targeted server and port. Destinations
+  are base domains for DNS and URLs, otherwise IP:port. The six busiest sources and ten busiest destinations are
+  shown, the rest folded into one "other" node. Click a node to filter the evidence table.
 - **Packets**: the SLS "Packet" column is decoded (addresses, ports, TCP flags, TTL, payload as text or hex, HTTP
   request fields, and URLs/IPs/commands found in the payload). Download all of a case's packets as a `.pcap` for
   Wireshark.

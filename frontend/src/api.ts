@@ -9,8 +9,14 @@ export type Case = {
 };
 export type Status = 'new' | 'investigating' | 'tp_resolved' | 'false_positive' | 'risk_accepted';
 export type CaseEvent = {at: string; status: Status | null; note: string | null; by: string | null};
+export type FlowNode = {name: string; column: number; kind?: 'allowed' | 'sinkhole' | 'blocked'};
+export type Flow = {columns: string[]; nodes: FlowNode[]; links: {source: number; target: number; value: number}[]; total: number};
+export type DomainSummary = {distinct: number; base_distinct: number; top: {domain: string; hosts: number; logs: number}[]};
+export type Evidence = Record<string, string | null> & {flow?: string[]};
 export type CaseDetail = Case & {
-  evidence: Record<string, string | null>[];
+  evidence: Evidence[];
+  flow: Flow;
+  domains: DomainSummary;
   timeline: Record<string, number>;
   iocs: Ioc[];
   playbook: string[];
@@ -22,7 +28,8 @@ export type IocType = 'domain' | 'ip' | 'hash' | 'url' | 'command' | 'user_agent
 export type Verdict = 'malicious' | 'suspicious' | 'harmless' | 'unknown';
 export type SourceResult = {source: string; label: string; verdict: Verdict | null; summary: string | null; link: string | null; error: string | null; fetched_at: string | null};
 export type Enrichment = {verdict: Verdict; flagged_by: string[]; checked_at: string | null; sources: SourceResult[]};
-export type Ioc = {type: IocType; value: string; shareable?: boolean; enrichment?: Enrichment | null};
+export type Ioc = {type: IocType; value: string; shareable?: boolean; enrichment?: Enrichment | null;
+  logs?: number; subdomains?: number; examples?: string[]};
 export type EnrichSource = {name: string; label: string; types: string[]; key: string | null; key_required: boolean; signup: string; usable: boolean};
 export type EnrichSettings = {sources: EnrichSource[]; keys: Record<string, boolean>; internal_suffixes: string[]; customer_networks: string[]; auto_enrich: boolean};
 export type EnrichStatus = {running: boolean; tenant: string | null; done: number; total: number; errors: Record<string, string>; finished_at: string | null};

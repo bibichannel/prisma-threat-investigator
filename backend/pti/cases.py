@@ -1,8 +1,8 @@
 """Case engine: groups logs into cases, scores them and assigns a tier.
 
 A case is one (tenant, entity, category, threat) over all time. The entity is the
-source user (or source IP when no user); traffic from the internet is grouped by the
-internal target instead. All proxy/VPN-avoidance domains of one entity form one case.
+source user, normalised by the `pti_user` SQL macro (or the source IP when there is no
+user); traffic from the internet is grouped by the internal target instead. All proxy/VPN-avoidance domains of one entity form one case.
 """
 from __future__ import annotations
 
@@ -13,7 +13,8 @@ import math
 
 import duckdb
 
-from . import packets, playbooks, verdicts
+from . import flow, packets, playbooks, verdicts
+from .domains import base_domain
 
 SEV_WEIGHT = {"Critical": 40, "High": 30, "Medium": 15, "Low": 6, "Informational": 2}
 P1_CATEGORIES = {"dns-c2", "botnet", "dns-malware", "cryptominer", "dns-phishing", "hacktool"}
@@ -24,6 +25,8 @@ MALWARE_SUBTYPE = "wildfire-virus"
 PROXY_THREAT = "Proxy/VPN avoidance (all domains)"
 REPEAT_P2 = 50
 EVIDENCE_LIMIT = 200  # newest logs shown on a case
+IOC_LIMIT = 300  # per IOC type on a case
+TOP_DOMAINS = 10
 QUEUE_LIMIT = 500  # entity groups returned by the queue
 
 MITRE = {
@@ -44,7 +47,7 @@ MITRE = {
 GROUPED_LOGS = """
     SELECT tenant,
            CASE WHEN from_zone = 'untrust' THEN 'Internet → ' || coalesce(destination_address, '?')
-                ELSE coalesce(nullif(source_user, ''), source_address) END AS entity,
+                ELSE coalesce(pti_user(source_user), source_address) END AS entity,
            threat_category AS category,
            CASE WHEN threat_category = 'dns-proxy' THEN '{proxy}' ELSE threat_name_firewall END AS threat,
            from_zone = 'untrust' AS inbound,
@@ -203,6 +206,58 @@ def rebuild(con: duckdb.DuckDBPyConnection, tenant: str, now: datetime | None = 
                         list(values.values()))
 
 
+_NORMAL_ENTITY = "CASE WHEN starts_with({e}, 'Internet → ') THEN {e} ELSE coalesce(pti_user({e}), {e}) END"
+
+
+def normalize_entities(con) -> None:
+    """Bring cases saved before user names were normalised in line with `pti_user`.
+
+    Cases that now name the same account are merged into the oldest one: it keeps its id, takes the status of the
+    case decided last when it was still new itself, and gets every note. Purged history is merged the same way."""
+    norm = _NORMAL_ENTITY.format(e="entity")
+    stale = con.execute(f"""
+        SELECT id, tenant, {norm} AS new_entity, category, threat FROM cases
+        WHERE {norm} <> entity ORDER BY id
+    """).fetchall()
+    tenants = set()
+    for case_id, tenant, entity, category, threat in stale:
+        tenants.add(tenant)
+        key = case_key(tenant, entity, category, threat)
+        twins = [r[0] for r in con.execute(
+            "SELECT id FROM cases WHERE case_key = ? OR (tenant = ? AND entity = ? AND category = ? AND threat = ?)",
+            [key, tenant, entity, category, threat]).fetchall()]
+        if not twins:
+            con.execute("UPDATE cases SET entity = ?, case_key = ? WHERE id = ?", [entity, key, case_id])
+            continue
+        keep, drop = sorted([twins[0], case_id])
+        decided = con.execute("""
+            SELECT c.id FROM cases c LEFT JOIN case_events e ON e.case_id = c.id
+            WHERE c.id IN (?, ?) AND c.status <> 'new'
+            GROUP BY c.id ORDER BY max(e.created_at) DESC NULLS LAST, c.id LIMIT 1
+        """, [keep, drop]).fetchone()
+        if decided and decided[0] == drop and con.execute(
+                "SELECT status FROM cases WHERE id = ?", [keep]).fetchone()[0] == "new":
+            con.execute("""UPDATE cases SET status = d.status, verdict_log_count = d.verdict_log_count
+                           FROM (SELECT status, verdict_log_count FROM cases WHERE id = ?) d WHERE cases.id = ?""",
+                        [drop, keep])
+        con.execute("UPDATE case_events SET case_id = ? WHERE case_id = ?", [keep, drop])
+        con.execute("DELETE FROM cases WHERE id = ?", [drop])
+        con.execute("UPDATE cases SET entity = ?, case_key = ? WHERE id = ?", [entity, key, keep])
+    pnorm = _NORMAL_ENTITY.format(e="entity")
+    if con.execute(f"SELECT count(*) FROM purged WHERE {pnorm} <> entity").fetchone()[0]:
+        con.execute(f"""
+            CREATE OR REPLACE TEMP TABLE purged_norm AS
+            SELECT tenant, {pnorm} AS entity, category, threat, sum(logs)::INTEGER AS logs, min(first_ts) AS first_ts
+            FROM purged GROUP BY ALL;
+            DELETE FROM purged;
+            INSERT INTO purged SELECT * FROM purged_norm;
+            DROP TABLE purged_norm;
+        """)
+        tenants |= {t for t, in con.execute("SELECT DISTINCT tenant FROM purged").fetchall()}
+    for tenant in sorted(tenants):
+        rebuild(con, tenant)
+
+
 def case_ids_in(con, period) -> set[str]:
     """Ids of the cases that have logs inside `period` (tenant, dates, location)."""
     return {i for i, in con.execute(f"""
@@ -274,7 +329,15 @@ def get_case(con, case_id: str) -> dict | None:
     is_dns = category.startswith("dns")
     case["packets"] = [{"time": e["time_generated"], "session_id": e["session_id"], **packets.decode(e["packet"])}
                        for e in evidence if e.get("packet")]
-    case["iocs"] = _iocs(evidence, case["inbound"], is_dns)
+    case_logs = (tenant, entity, category, threat)
+    case["iocs"], case["domains"] = _iocs(con, case_logs, case["inbound"], is_dns)
+    case["flow"], folder = flow.build(con.execute(f"""
+        WITH g AS ({GROUPED_LOGS} WHERE tenant = ?)
+        SELECT source_address, rule, action, file_name, url_domain, destination_address, destination_port, count(*)
+        FROM g WHERE entity = ? AND category = ? AND threat = ? GROUP BY ALL
+    """, list(case_logs)).fetchall(), is_dns)
+    for e in evidence:
+        e["flow"] = folder.fold(flow.path(e, is_dns))
     known = {(i["type"], i["value"]) for i in case["iocs"]}
     for p in case["packets"]:
         for i in p.get("iocs", []):
@@ -309,7 +372,9 @@ def related_cases(con, case_id: str, tenant: str, iocs: list[dict], threat: str 
         if kind == "ip":
             cond, args = "(source_address = ? OR destination_address = ?)", [value, value]
         elif kind == "domain":
-            cond, args = "(file_name = ? OR url_domain = ? OR starts_with(url_domain, ?))", [value, value, f"{value}/"]
+            hosts = ("lower(file_name)", "lower(split_part(url_domain, '/', 1))")  # the domain and its subdomains
+            cond = "(" + " OR ".join(f"{h} = ? OR ends_with({h}, ?)" for h in hosts) + ")"
+            args = [value.lower(), f".{value.lower()}"] * 2
         elif kind == "hash":
             cond, args = "file_hash = ?", [value]
         elif kind == "url":
@@ -346,28 +411,60 @@ def case_packets(con, case_id: str) -> list[str] | None:
     """, [tenant, entity, category, threat]).fetchall()]
 
 
-def _iocs(evidence: list[dict], inbound: bool, is_dns: bool) -> list[dict]:
-    seen, out = set(), []
+def _iocs(con, case_logs: tuple, inbound: bool, is_dns: bool) -> tuple[list[dict], dict]:
+    """IOCs over every log of the case (not only the evidence shown), busiest first, and a summary of its domains.
 
-    def add(kind, value):
-        if value and (kind, value) not in seen:
-            seen.add((kind, value)); out.append({"type": kind, "value": value})
-
-    for e in evidence:
-        # DNS-security events put the queried domain in "File Name".
-        add("domain", e.get("file_name") if is_dns else None)
-        url = e.get("url_domain")
-        add("url" if url and "/" in url else "domain", url)  # SLS "URL Domain" may hold a full URL
-        add("hash", e.get("file_hash"))
-        if inbound:
-            if packets.routable(e.get("source_address")):
-                add("ip", e["source_address"])
-        elif packets.routable(e.get("destination_address")):
-            add("ip", e["destination_address"])
-    return out
+    Domains are grouped by base domain: when a case touches several hosts of one site, the site is the IOC
+    (`subdomains` counts the hosts), which keeps the list readable and enrichment cheap."""
+    rows = con.execute(f"""
+        WITH g AS ({GROUPED_LOGS} WHERE tenant = ?),
+        c AS (SELECT * FROM g WHERE entity = ? AND category = ? AND threat = ?)
+        SELECT kind, value, count(*) AS n, max(ts) AS last FROM (
+            -- DNS-security events put the queried domain in "File Name"
+            SELECT 'domain' AS kind, file_name AS value, ts FROM c WHERE ?
+            -- SLS "URL Domain" may hold a full URL
+            UNION ALL SELECT CASE WHEN contains(url_domain, '/') THEN 'url' ELSE 'domain' END, url_domain, ts FROM c
+            UNION ALL SELECT 'hash', file_hash, ts FROM c
+            UNION ALL SELECT 'ip', CASE WHEN ? THEN source_address ELSE destination_address END, ts FROM c
+        ) WHERE coalesce(value, '') <> ''
+        GROUP BY ALL ORDER BY n DESC, last DESC, value
+    """, [*case_logs, is_dns, inbound]).fetchall()
+    out: dict[str, list[dict]] = {"url": [], "domain": [], "hash": [], "ip": []}
+    sites: dict[str, dict] = {}
+    for kind, value, n, _last in rows:
+        if kind == "domain":
+            site = sites.setdefault(base_domain(value) or value, {"hosts": [], "logs": 0})
+            if value not in site["hosts"]:
+                site["hosts"].append(value)
+            site["logs"] += n
+        elif kind != "ip" or packets.routable(value):
+            out[kind].append({"type": kind, "value": value, "logs": n})
+    ranked = sorted(sites.items(), key=lambda kv: (-kv[1]["logs"], kv[0]))
+    for base, site in ranked:
+        if len(site["hosts"]) == 1:
+            out["domain"].append({"type": "domain", "value": site["hosts"][0], "logs": site["logs"]})
+        else:
+            out["domain"].append({"type": "domain", "value": base, "logs": site["logs"],
+                                  "subdomains": len(site["hosts"]), "examples": site["hosts"][:5]})
+    domains = {"distinct": sum(len(s["hosts"]) for s in sites.values()), "base_distinct": len(sites),
+               "top": [{"domain": b, "hosts": len(s["hosts"]), "logs": s["logs"]} for b, s in ranked[:TOP_DOMAINS]]}
+    # most specific first; busiest first within a type
+    return [i for kind in ("url", "domain", "hash", "ip") for i in out[kind][:IOC_LIMIT]], domains
 
 
 GROUP_BY = ("entity", "threat")
+
+
+def _cases_with_logs_matching(con, needle: str, tenant: str | None) -> set[tuple]:
+    """Cases with a log whose queried domain, URL, user or source/destination address contains `needle`."""
+    like = f"%{needle}%"
+    where = "WHERE tenant = ?" if tenant else ""
+    return set(con.execute(f"""
+        WITH g AS ({GROUPED_LOGS} {where})
+        SELECT DISTINCT tenant, entity, category, threat FROM g
+        WHERE file_name ILIKE ? OR url_domain ILIKE ? OR source_user ILIKE ?
+           OR source_address LIKE ? OR destination_address LIKE ?
+    """, [*([tenant] if tenant else []), like, like, like, like, like]).fetchall())
 
 
 def queue(con, tenant=None, tier=None, q=None, group_by="entity", **filters) -> list[dict]:
@@ -376,8 +473,10 @@ def queue(con, tenant=None, tier=None, q=None, group_by="entity", **filters) -> 
     The group label is returned as "entity" whichever grouping is used."""
     cases = list_cases(con, tenant=tenant, tier=tier, limit=100000, **filters)
     if q:
-        needle = q.lower()
-        cases = [c for c in cases if needle in f"{c['id']} {c['entity']} {c['threat']} {c['category']}".lower()]
+        needle = q.strip().lower()
+        hits = _cases_with_logs_matching(con, needle, tenant)
+        cases = [c for c in cases if needle in f"{c['id']} {c['entity']} {c['threat']} {c['category']}".lower()
+                 or (c["tenant"], c["entity"], c["category"], c["threat"]) in hits]
     groups: dict[str, dict] = {}
     for c in cases:
         key = c[group_by]

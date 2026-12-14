@@ -71,6 +71,7 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
     """`http`, `clock` and `sleep` are replaced in tests so that no lookup reaches the internet."""
     con = db.connect(db_path)
     packets.index_payloads(con)  # databases from before payload search
+    cases.normalize_entities(con)  # databases from before user names were normalised
     lock = threading.Lock()
     enricher = enrich.Enricher(con, http=http, clock=clock, **({"sleep": sleep} if sleep else {}))
 

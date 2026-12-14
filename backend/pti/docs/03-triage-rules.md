@@ -7,11 +7,20 @@ reason. The code is in `backend/pti/cases.py` and `backend/pti/verdicts.py`.
 
 A case is **one entity + one threat category + one threat signature**, in one tenant, over all time.
 
-- **Entity** is the source user (`DOMAIN\user`), or the source IP when there is no user.
+- **Entity** is the source user, or the source IP when there is no user. User names are normalised so one account
+  is one entity: lower case, spaces trimmed, and a UPN `user@corp.example` becomes `corp\user` (the first label of
+  its domain is taken as the prefix). The same name under two different prefixes stays two entities. "IP:port"
+  values, which inbound logs carry in Source User, are not people and are ignored.
 - **Inbound traffic** (From Zone `untrust`) is grouped by the internal **target** instead, shown as
   `Internet → <destination IP>`, because the attacker's address changes but the exposed system does not.
 - **Proxy/VPN avoidance** (`dns-proxy`): all such domains of one entity form a single case,
   "Proxy/VPN avoidance (all domains)", so one VPN extension does not create fifty cases.
+
+**Queried domains.** DNS-security events carry the queried domain in "File Name". Domains are grouped by their base
+domain (the registrable part, per the Public Suffix List, e.g. `a.b.example.co.uk` → `example.co.uk`): a case that
+touches several hosts of one site lists the site once as an IOC, with the number of subdomains, so VPN services and
+generated subdomains do not flood the list or the enrichment quota. IOCs and domain counts cover every log of the
+case, not only the evidence shown.
 
 Because a case spans all time, next month's logs for the same user and threat land in the same case, which keeps its
 id, status and history.
