@@ -108,4 +108,6 @@ skipped and rows too old for the retention window.
 - **Internal domain suffixes**: the customer's AD and intranet domains. Indicators under them are never sent out.
 - **Customer IP ranges**: the customer's own public ranges. Never sent out, and anonymised in exports. Fill this in
   before sharing anonymised files.
+- **TLS verification**: how lookups check certificates (system trust store, a custom CA bundle, or off as a
+  temporary workaround behind a TLS-inspecting proxy). See [Enrichment](#docs/enrichment).
 - **Allowlist** rules of the tenant, with the option to remove them.

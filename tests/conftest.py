@@ -15,6 +15,7 @@ class FakeWeb:
     def __init__(self):
         self.routes: list[tuple[str, int, object]] = []
         self.calls: list[httpx.Request] = []
+        self.tls_error: str | None = None  # set to make every request fail the TLS handshake
 
     def on(self, url_prefix: str, body: object = None, status: int = 200):
         self.routes.insert(0, (url_prefix, status, body))
@@ -24,6 +25,8 @@ class FakeWeb:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.calls.append(request)
+        if self.tls_error:
+            raise httpx.ConnectError(self.tls_error, request=request)
         for prefix, status, body in self.routes:
             if str(request.url).startswith(prefix):
                 return httpx.Response(status, content=json.dumps(body or {}).encode(),
@@ -61,9 +64,22 @@ def sleeps():
 
 
 @pytest.fixture
-def client(tmp_path, web, clock, sleeps):
-    app = create_app(db_path=tmp_path / "test.duckdb", http=httpx.Client(transport=httpx.MockTransport(web)),
-                     clock=clock, sleep=sleeps.append)
+def tls_clients():
+    """The `verify` value of every HTTP client the app built, oldest first."""
+    return []
+
+
+@pytest.fixture
+def http_factory(web, tls_clients):
+    def build(verify):
+        tls_clients.append(verify)
+        return httpx.Client(transport=httpx.MockTransport(web))
+    return build
+
+
+@pytest.fixture
+def client(tmp_path, http_factory, clock, sleeps):
+    app = create_app(db_path=tmp_path / "test.duckdb", http_factory=http_factory, clock=clock, sleep=sleeps.append)
     with TestClient(app) as c:
         yield c
 
