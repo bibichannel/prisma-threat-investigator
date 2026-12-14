@@ -34,7 +34,7 @@ Trends and customer-facing numbers are on Insights, not here.
 - **Traffic flow**: every log of the case drawn as Source → Rule → Action → Destination, band width = number of logs.
   Red bands were let through (alert/allow), orange were sinkholed, green were blocked. Outbound cases start at the
   user's source IPs; inbound cases start at the attacking IPs and end at the targeted server and port. Destinations
-  are base domains for DNS and URLs, otherwise IP:port. The six busiest sources and ten busiest destinations are
+  are domains for DNS and URLs (base domains in proxy/VPN and noise cases), otherwise IP:port. The six busiest sources and ten busiest destinations are
   shown, the rest folded into one "other" node. Click a node to filter the evidence table.
 - **Packets**: the SLS "Packet" column is decoded (addresses, ports, TCP flags, TTL, payload as text or hex, HTTP
   request fields, and URLs/IPs/commands found in the payload). Download all of a case's packets as a `.pcap` for

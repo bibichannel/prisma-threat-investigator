@@ -17,10 +17,12 @@ A case is **one entity + one threat category + one threat signature**, in one te
   "Proxy/VPN avoidance (all domains)", so one VPN extension does not create fifty cases.
 
 **Queried domains.** DNS-security events carry the queried domain in "File Name". Domains are grouped by their base
-domain (the registrable part, per the Public Suffix List, e.g. `a.b.example.co.uk` → `example.co.uk`): a case that
-touches several hosts of one site lists the site once as an IOC, with the number of subdomains, so VPN services and
-generated subdomains do not flood the list or the enrichment quota. IOCs and domain counts cover every log of the
-case, not only the evidence shown.
+domain (the registrable part, per the Public Suffix List, e.g. `a.b.example.co.uk` → `example.co.uk`) in proxy/VPN
+and noise cases: a case that touches several hosts of one site lists the site once as an IOC, with the number of
+subdomains, so VPN services do not flood the list or the enrichment quota. Threat cases (malware, C2, phishing...)
+keep every host, because a C2 subdomain on an otherwise clean site is the indicator. Hosts under the internal
+suffixes set in Settings are never folded into a site. IOCs and domain counts cover every log of the case, not only
+the evidence shown; "Enrich now" and reports take the 50 busiest.
 
 Because a case spans all time, next month's logs for the same user and threat land in the same case, which keeps its
 id, status and history.

@@ -1,7 +1,7 @@
 """Traffic flow of a case, for a Sankey diagram: Source -> Rule -> Action -> Destination, weighted by log count.
 
 Outbound cases start at the internal source IPs of the user or host; inbound cases start at the attacking IPs.
-Destinations are base domains for DNS queries and URLs, otherwise IP:port. The busiest sources and destinations
+Destinations are domains (base domains for proxy/VPN and noise cases) for DNS queries and URLs, otherwise IP:port. The busiest sources and destinations
 are kept and the rest folded into one "N other ..." node, so a case with hundreds of domains still reads at a glance.
 """
 from __future__ import annotations
@@ -24,12 +24,14 @@ def action_kind(action: str) -> str:
     return "blocked"
 
 
-def path(row: dict, is_dns: bool) -> list[str]:
-    """The four raw labels of one log (before the long tail is folded)."""
+def path(row: dict, is_dns: bool, sites: bool = True) -> list[str]:
+    """The four raw labels of one log (before the long tail is folded). With `sites`, domains are shown as their
+    base domain; otherwise as the host itself."""
+    site = base_domain if sites else host_of
     if is_dns and row.get("file_name"):
-        dst = base_domain(row["file_name"])
+        dst = site(row["file_name"])
     elif row.get("url_domain") and host_of(row["url_domain"]):
-        dst = base_domain(row["url_domain"])
+        dst = site(row["url_domain"])
     else:
         ip, port = row.get("destination_address") or "?", row.get("destination_port")
         dst = f"{ip}:{port}" if port else ip
@@ -56,10 +58,10 @@ class Folder:
                 p[3] if p[3] in self.dst else self.other_dst]
 
 
-def build(rows: list[tuple], is_dns: bool) -> tuple[dict, Folder]:
+def build(rows: list[tuple], is_dns: bool, sites: bool = True) -> tuple[dict, Folder]:
     """`rows`: (source_address, rule, action, file_name, url_domain, destination_address, destination_port, logs)."""
     keys = ("source_address", "rule", "action", "file_name", "url_domain", "destination_address", "destination_port")
-    weighted = [(path(dict(zip(keys, r[:-1])), is_dns), r[-1]) for r in rows]
+    weighted = [(path(dict(zip(keys, r[:-1])), is_dns, sites), r[-1]) for r in rows]
     folder = Folder(weighted)
     nodes: dict[tuple[int, str], int] = {}
     links: dict[tuple[int, int], int] = defaultdict(int)

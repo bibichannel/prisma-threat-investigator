@@ -333,7 +333,7 @@ class Enricher:
             if c["tier"] not in AUTO_TIERS:
                 continue
             allowed = bool(ALLOWED_ACTIONS & set(c["actions"]))
-            for ioc in (cases.get_case(con, c["id"]) or {}).get("iocs", []):
+            for ioc in cases.case_iocs(con, c["id"])[:cases.ENRICH_LIMIT]:
                 k = (ioc["type"], ioc["value"])
                 if not priv.shareable(*k):
                     continue

@@ -61,30 +61,82 @@ def test_allowlist_user_signal_accepts_any_spelling(client):
     assert detail(client, case["id"])["status"] == "false_positive"
 
 
+def _app(path, web, clock):
+    return TestClient(create_app(db_path=path, clock=clock, http=httpx.Client(transport=httpx.MockTransport(web))))
+
+
+def _as_before_normalisation(path, sql: list[tuple[str, list]]):
+    """Exception to "tests go through the HTTP API": a database written by an older version cannot be produced
+    through today's API, so the old shape is restored with SQL between two app starts."""
+    con = db.connect(path)
+    for statement, params in sql:
+        con.execute(statement, params)
+    con.close()
+
+
+def _legacy_twin(case_id, entity, status="new"):
+    """A second case for the same logs under an old spelling of the user."""
+    return ("""INSERT INTO cases (id, case_key, tenant, entity, category, threat, inbound, tier, score, reason,
+               log_count, days, status, verdict_log_count) SELECT ?, ?, tenant, ?, category, threat, inbound, tier,
+               score, reason, 1, 1, ?, CASE WHEN ? = 'new' THEN NULL ELSE 1 END FROM cases WHERE id = ?""",
+            [f"CASE-9{case_id[-5:]}", f'["tenant-a", "{entity}", "x", "y"]', entity, status, status, case_id])
+
+
 def test_cases_from_before_normalisation_are_merged_keeping_the_verdict(tmp_path, web, clock):
-    """A database written before user names were normalised: two cases for one account."""
     path = tmp_path / "old.duckdb"
-    with TestClient(create_app(db_path=path, clock=clock, http=httpx.Client(transport=httpx.MockTransport(web)))) as c:
+    with _app(path, web, clock) as c:
         upload(c, to_csv(malware_dns(user="corp\\bob", n=2)))
         [case] = cases_of(c)
         c.post(f"/api/cases/{case['id']}/status", json={"status": "investigating", "note": "checking"})
-    con = db.connect(path)
-    con.execute("UPDATE cases SET entity = 'CORP\\Bob', case_key = replace(case_key, 'corp', 'CORP')"
-                " WHERE id = ?", [case["id"]])
-    con.execute("UPDATE cases SET case_key = replace(case_key, 'bob', 'Bob') WHERE id = ?", [case["id"]])
-    con.execute("UPDATE logs SET source_user = 'CORP\\Bob'")
-    con.execute("""INSERT INTO cases (id, case_key, tenant, entity, category, threat, inbound, tier, score, reason,
-                   log_count, days, status) SELECT 'CASE-999999', '["tenant-a", "bob@corp.example.test", "x", "y"]',
-                   tenant, 'bob@corp.example.test', category, threat, inbound, tier, score, reason, 1, 1, 'new'
-                   FROM cases WHERE id = ?""", [case["id"]])
-    con.close()
-    with TestClient(create_app(db_path=path, clock=clock, http=httpx.Client(transport=httpx.MockTransport(web)))) as c:
+        rid = c.post("/api/reports", json={"tenant": "tenant-a", "month": "2026-11"}).json()["id"]
+    twin = f"CASE-9{case['id'][-5:]}"
+    _as_before_normalisation(path, [
+        ("UPDATE cases SET entity = 'CORP\\Bob' WHERE id = ?", [case["id"]]),
+        ("UPDATE logs SET source_user = 'CORP\\Bob'", []),
+        _legacy_twin(case["id"], "bob@corp.example.test"),
+        ("UPDATE reports SET case_ids = ? WHERE id = ?", [f'["{twin}"]', rid]),
+    ])
+    with _app(path, web, clock) as c:
         [merged] = cases_of(c)
         assert merged["id"] == case["id"]
         assert merged["entity"] == "corp\\bob"
         assert merged["status"] == "investigating"
         assert merged["log_count"] == 2
         assert [e["note"] for e in detail(c, merged["id"])["events"] if e["note"]] == ["checking"]
+        assert c.get(f"/api/reports/{rid}").json()["case_ids"] == [case["id"]]
+
+
+def test_merged_verdict_does_not_count_the_other_cases_logs_as_new(tmp_path, web, clock):
+    path = tmp_path / "old.duckdb"
+    with _app(path, web, clock) as c:
+        upload(c, to_csv(malware_dns(user="corp\\bob", n=3)))
+        [case] = cases_of(c)
+    _as_before_normalisation(path, [
+        ("UPDATE logs SET source_user = 'CORP\\Bob' WHERE time_generated LIKE '%10:02%'", []),
+        _legacy_twin(case["id"], "CORP\\Bob", status="false_positive"),
+        ("UPDATE cases SET log_count = 2 WHERE id = ?", [case["id"]]),
+    ])
+    with _app(path, web, clock) as c:
+        [merged] = cases_of(c)
+        assert merged["status"] == "false_positive"
+        assert merged["log_count"] == 3
+        assert merged["new_since_verdict"] == 0
+        assert merged["recurring"] is False
+
+
+def test_old_case_of_an_ip_port_user_moves_to_its_source_address(tmp_path, web, clock):
+    path = tmp_path / "old.duckdb"
+    with _app(path, web, clock) as c:
+        upload(c, to_csv(malware_dns(user="", n=2)))
+        [case] = cases_of(c)
+        c.post(f"/api/cases/{case['id']}/status", json={"status": "investigating", "note": "who is this"})
+    _as_before_normalisation(path, [
+        ("UPDATE logs SET source_user = '198.51.100.5:51234'", []),
+        ("UPDATE cases SET entity = '198.51.100.5:51234' WHERE id = ?", [case["id"]]),
+    ])
+    with _app(path, web, clock) as c:
+        [moved] = cases_of(c)
+        assert (moved["id"], moved["entity"], moved["status"]) == (case["id"], "10.1.0.20", "investigating")
 
 
 # ---- Domains and IOCs --------------------------------------------------------------------
@@ -134,6 +186,33 @@ def test_related_cases_match_subdomains_of_a_base_domain_ioc(client):
     assert related[0]["shared"] == ["tunnel-net.test"]
 
 
+def test_threat_cases_keep_each_queried_host(client):
+    """A C2 host on an otherwise clean site is the indicator: it is not folded into the site."""
+    events = [replace(e, file_name=h) for e, h in zip(malware_dns(n=2), ["c2.shop-site.test", "www.shop-site.test"])]
+    upload(client, to_csv(events))
+    [case] = cases_of(client)
+    values = sorted(i["value"] for i in detail(client, case["id"])["iocs"] if i["type"] == "domain")
+    assert values == ["c2.shop-site.test", "www.shop-site.test"]
+
+
+def test_internal_hosts_are_not_folded_into_a_public_base_domain(client):
+    client.put("/api/settings/enrichment", json={"internal_suffixes": ["corp.example.test"]})
+    upload(client, to_csv(proxy_domains(hosts=["dc1.corp.example.test", "fs.corp.example.test", "a.vpn.test",
+                                               "b.vpn.test"])))
+    [case] = cases_of(client)
+    iocs = {i["value"]: i for i in detail(client, case["id"])["iocs"] if i["type"] == "domain"}
+    assert set(iocs) == {"dc1.corp.example.test", "fs.corp.example.test", "vpn.test"}
+    assert not iocs["dc1.corp.example.test"]["shareable"]
+
+
+def test_host_spellings_count_once(client):
+    upload(client, to_csv(proxy_domains(hosts=["Evil.test", "evil.test."])))
+    [case] = cases_of(client)
+    d = detail(client, case["id"])
+    assert d["domains"]["distinct"] == 1
+    assert [(i["value"], i.get("subdomains")) for i in d["iocs"]] == [("evil.test", None)]
+
+
 # ---- Queue search ------------------------------------------------------------------------
 
 def test_queue_search_finds_cases_by_queried_domain(client):
@@ -146,6 +225,12 @@ def test_queue_search_finds_cases_by_source_address(client):
     upload(client, to_csv(proxy_domains(hosts=["x.test"], src="10.9.9.9") + malware_dns(user="corp\\bob")))
     groups = client.get("/api/queue", params={"tenant": "tenant-a", "q": "10.9.9.9"}).json()
     assert [g["entity"] for g in groups] == ["corp\\carol"]
+
+
+def test_queue_search_treats_underscore_literally(client):
+    upload(client, to_csv(proxy_domains(hosts=["svc-db.test"])))
+    groups = client.get("/api/queue", params={"tenant": "tenant-a", "q": "svc_db"}).json()
+    assert groups == []
 
 
 # ---- Traffic flow ------------------------------------------------------------------------
