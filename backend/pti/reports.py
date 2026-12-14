@@ -123,6 +123,8 @@ def content(con, report: dict) -> dict:
         if not c:
             continue
         enrich.attach(con, c["iocs"])
+        flagged = [i for i in c["iocs"] if (i.get("enrichment") or {}).get("verdict") in ("malicious", "suspicious")]
+        c["iocs"] = flagged + [i for i in c["iocs"][:cases.ENRICH_LIMIT] if i not in flagged]
         notes = [e["note"] for e in verdicts.events(con, cid) if e.get("note")]
         c["last_note"] = notes[-1] if notes else ""
         detail.append(c)

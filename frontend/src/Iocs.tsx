@@ -34,6 +34,9 @@ function IocRow({ioc}: {ioc: Ioc}) {
     <HStack gap={2} vAlign="center" wrap="wrap">
       <Token size="sm" label={`${ioc.type}: ${ioc.value}`} />
       <VerdictBadge ioc={ioc} />
+      {ioc.subdomains && <Text type="supporting" color="secondary">
+        {ioc.subdomains} subdomains{ioc.examples?.length ? `, e.g. ${ioc.examples.slice(0, 3).join(', ')}` : ''}</Text>}
+      {ioc.logs && <Text type="supporting" color="secondary">{ioc.logs.toLocaleString()} log{ioc.logs === 1 ? '' : 's'}</Text>}
       {e && e.flagged_by.length > 0 && <Text type="supporting" color="secondary">flagged by {e.flagged_by.join(', ')}</Text>}
       {(LOOKUP[ioc.type]?.(ioc.value) ?? []).map(([name, href]) => <Link key={name} href={href} isExternalLink>{name}</Link>)}
     </HStack>

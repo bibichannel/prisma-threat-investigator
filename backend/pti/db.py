@@ -86,8 +86,25 @@ CREATE TABLE IF NOT EXISTS enrichment (
 """
 
 
+# One account, one spelling: "CORP\Bob", "corp\bob" and "bob@corp.example" all become "corp\bob". A UPN takes the
+# first label of its domain as the prefix. Inbound logs carry "IP:port" in Source User; that is not a person (NULL).
+MACROS = r"""
+CREATE OR REPLACE MACRO pti_user(u) AS (
+    CASE
+        WHEN u IS NULL OR trim(u) = '' THEN NULL
+        WHEN regexp_full_match(trim(u), '(\d{1,3}\.){3}\d{1,3}(:\d+)?|\[[0-9A-Fa-f:.]+\](:\d+)?'
+                                        || '|[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,7}') THEN NULL
+        WHEN contains(trim(u), '\') THEN lower(trim(u))
+        WHEN contains(trim(u), '@') THEN
+            lower(split_part(split_part(trim(u), '@', 2), '.', 1) || '\' || split_part(trim(u), '@', 1))
+        ELSE lower(trim(u))
+    END);
+"""
+
+
 def connect(path: Path | str) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(str(path))
     con.execute("SET TimeZone = 'UTC'")  # current_timestamp defaults store UTC, like the app clock
     con.execute(SCHEMA)
+    con.execute(MACROS)
     return con

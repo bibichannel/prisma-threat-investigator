@@ -20,6 +20,7 @@ import {FollowUpBadges, ScorePill, STATUS_OPTIONS, StatusBadge, TierBadge, TIER}
 import {StatusEditor} from './StatusEditor';
 import {Iocs} from './Iocs';
 import {Packets} from './Packets';
+import {TrafficFlow, type FlowPick} from './Flow';
 
 const EVIDENCE_COLS: [string, string, number | 'flex'][] = [
   ['time_generated', 'Time', 190], ['source_address', 'Source', 130], ['destination_address', 'Destination', 130],
@@ -33,10 +34,11 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
   const [done, setDone] = useState<Record<number, boolean>>({});
   const [allowing, setAllowing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pick, setPick] = useState<FlowPick | null>(null);
   const reload = () => api.caseDetail(id).then(setC).catch(e => setErr(String(e.message ?? e)));
   useEffect(() => { setId(start); }, [start]);
   useEffect(() => {
-    setC(null); setErr(null); setDone({}); setNotice(null);
+    setC(null); setErr(null); setDone({}); setNotice(null); setPick(null);
     api.caseDetail(id).then(setC).catch(e => setErr(String(e.message ?? e)));
   }, [id]);
   if (err) return <Banner status="error" title="Could not load the case" description={err} />;
@@ -45,7 +47,8 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
   const cols = EVIDENCE_COLS.filter(([k]) => c.evidence.some(e => e[k])).map(([key, header, w]) => ({
     key, header, width: w === 'flex' ? proportional(1) : pixel(w),
   }));
-  const rows = c.evidence.map((e, i) => ({id: String(i), ...e}));
+  const shown = pick ? c.evidence.filter(e => e.flow?.[pick.column] === pick.name) : c.evidence;
+  const rows = shown.map((e, i) => ({id: String(i), ...e, flow: undefined}));
   const timeline = Object.entries(c.timeline).map(([d, v]) => ({d, v}));
   return (
     <VStack gap={5}>
@@ -77,6 +80,12 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
         <MetadataListItem label="Highest severity">{c.top_severity}</MetadataListItem>
         <MetadataListItem label="Action">{c.actions.join(', ')}</MetadataListItem>
         <MetadataListItem label="MITRE ATT&CK">{c.mitre ? `${c.mitre} ${c.mitre_name}` : '—'}</MetadataListItem>
+        {c.domains.distinct > 0 && (
+          <MetadataListItem label="Domains">
+            {fmt(c.domains.distinct)} distinct · {fmt(c.domains.base_distinct)} base domain{c.domains.base_distinct === 1 ? '' : 's'}
+            {' '}(top: {c.domains.top.slice(0, 3).map(d => `${d.domain} ${fmt(d.logs)}`).join(', ')})
+          </MetadataListItem>
+        )}
       </MetadataList>
       {timeline.length > 0 && (
         <VStack gap={2}>
@@ -90,6 +99,7 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
           </ResponsiveContainer>
         </VStack>
       )}
+      <TrafficFlow flow={c.flow} pick={pick} onPick={setPick} />
       <Iocs c={c} onEnriched={setC} />
       {c.related.length > 0 && <Related key={c.id + c.events.length} related={c.related} onOpen={setId}
         onDone={() => { reload(); onChanged?.(); }} />}
@@ -101,7 +111,9 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
         ))}
       </VStack>
       <VStack gap={2}>
-        <Heading level={4} accessibilityLevel={3}>Evidence (latest {fmt(c.evidence.length)} logs)</Heading>
+        <Heading level={4} accessibilityLevel={3}>
+          Evidence ({pick ? `${fmt(shown.length)} of the ` : ''}latest {fmt(c.evidence.length)} logs)
+        </Heading>
         <Table data={rows as any} columns={cols as any} idKey="id" density="compact" textOverflow="truncate" />
       </VStack>
     </VStack>

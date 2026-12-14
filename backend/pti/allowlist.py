@@ -73,7 +73,7 @@ def _condition(signal: str, value: str) -> tuple[str, list]:
     if signal == "category":
         return "(threat_category = ?)", [value]
     if signal == "user":
-        return "(lower(entity) = lower(?))", [value]
+        return "(entity = coalesce(pti_user(?), lower(?)))", [value, value]  # any spelling of the account
     if signal == "domain":  # the domain itself and its subdomains, in DNS queries (File Name) and URLs
         hosts = ("lower(file_name)", "lower(split_part(url_domain, '/', 1))")
         sql = " OR ".join(f"({h} = ? OR ends_with({h}, ?))" for h in hosts)

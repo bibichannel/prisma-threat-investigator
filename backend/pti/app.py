@@ -71,6 +71,7 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
     """`http`, `clock` and `sleep` are replaced in tests so that no lookup reaches the internet."""
     con = db.connect(db_path)
     packets.index_payloads(con)  # databases from before payload search
+    cases.normalize_entities(con)  # databases from before user names were normalised
     lock = threading.Lock()
     enricher = enrich.Enricher(con, http=http, clock=clock, **({"sleep": sleep} if sleep else {}))
 
@@ -170,7 +171,7 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
         case = cases.get_case(c, case_id)
         if case is None:
             raise HTTPException(status_code=404, detail="Case not found")
-        enricher.enrich(c, case["iocs"], force=force)
+        enricher.enrich(c, case["iocs"][:cases.ENRICH_LIMIT], force=force)  # the busiest; the rest on later runs
         enricher.attach(c, case["iocs"])
         return case
 
