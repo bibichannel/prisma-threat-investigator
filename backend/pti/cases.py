@@ -368,11 +368,12 @@ def get_case(con, case_id: str) -> dict | None:
     case["iocs"], case["domains"] = _iocs(con, case_logs, case["inbound"], is_dns, sites)
     case["flow"], folder = flow.build(con.execute(f"""
         WITH g AS ({GROUPED_LOGS} WHERE tenant = ?)
-        SELECT source_address, rule, action, file_name, url_domain, destination_address, destination_port, count(*)
+        SELECT {', '.join(flow.KEYS)}, count(*)
         FROM g WHERE entity = ? AND category = ? AND threat = ? GROUP BY ALL
-    """, list(case_logs)).fetchall(), is_dns, sites)
+    """, list(case_logs)).fetchall(), is_dns, sites, case["inbound"])
     for e in evidence:
-        e["flow"] = folder.fold(flow.path(e, is_dns, sites))
+        e["flow"] = folder.fold(flow.path(e, is_dns, sites, case["inbound"]))
+    flow.link_iocs(case["flow"], case["iocs"], sites)
     known = {(i["type"], i["value"]) for i in case["iocs"]}
     for p in case["packets"]:
         for i in p.get("iocs", []):
