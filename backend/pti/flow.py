@@ -50,6 +50,29 @@ def path(row: dict, is_dns: bool, sites: bool = True, inbound: bool = False) -> 
             dst]
 
 
+def link_iocs(flow_out: dict, iocs: list[dict], sites: bool) -> None:
+    """Mark each destination node with the case IOC it stands for (`ioc`: {type, value}), so the diagram can show
+    that indicator's threat-intel verdict. Destinations are labelled as sites, hosts or IP:port, IOCs as hosts, sites,
+    URLs or IPs: both are brought to the destination's form before matching; the busiest IOC wins."""
+    site = base_domain if sites else host_of
+    best: dict[str, dict] = {}
+    for i in iocs:  # busiest first within a type
+        kind, value = i["type"], i["value"]
+        labels = {value} if kind == "ip" else {site(value), host_of(value)} if kind in ("domain", "url") else set()
+        for label in labels:
+            best.setdefault(label, i)
+    for n in flow_out["nodes"]:
+        if n["column"] != DST:
+            continue
+        label = n["name"]
+        hit = best.get(label)
+        if not hit and ":" in label:  # IP:port -> the IP
+            ip, _, port = label.rpartition(":")
+            hit = best.get(ip) if port.isdigit() else None
+        if hit:
+            n["ioc"] = {"type": hit["type"], "value": hit["value"]}
+
+
 class Folder:
     """Maps raw labels to what the diagram shows: the top ones as they are, the rest as one "other" node."""
 

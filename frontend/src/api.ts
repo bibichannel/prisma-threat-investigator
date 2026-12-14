@@ -9,7 +9,8 @@ export type Case = {
 };
 export type Status = 'new' | 'investigating' | 'tp_resolved' | 'false_positive' | 'risk_accepted';
 export type CaseEvent = {at: string; status: Status | null; note: string | null; by: string | null};
-export type FlowNode = {name: string; column: number; kind?: 'allowed' | 'sinkhole' | 'blocked'; locations?: string[]};
+export type FlowNode = {name: string; column: number; kind?: 'allowed' | 'sinkhole' | 'blocked'; locations?: string[];
+  ioc?: {type: string; value: string}};
 export type Flow = {columns: string[]; nodes: FlowNode[]; links: {source: number; target: number; value: number}[];
   rules: {name: string; logs: number}[]; total: number};
 export type DomainSummary = {distinct: number; base_distinct: number; top: {domain: string; hosts: number; logs: number}[]};

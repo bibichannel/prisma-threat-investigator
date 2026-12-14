@@ -373,6 +373,7 @@ def get_case(con, case_id: str) -> dict | None:
     """, list(case_logs)).fetchall(), is_dns, sites, case["inbound"])
     for e in evidence:
         e["flow"] = folder.fold(flow.path(e, is_dns, sites, case["inbound"]))
+    flow.link_iocs(case["flow"], case["iocs"], sites)
     known = {(i["type"], i["value"]) for i in case["iocs"]}
     for p in case["packets"]:
         for i in p.get("iocs", []):

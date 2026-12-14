@@ -285,3 +285,12 @@ def test_flow_folds_the_long_tail_into_other(client):
     assert "4 other destinations" in dests
     # evidence rows carry their place in the flow so the table can be filtered by a node
     assert {e["flow"][4] for e in d["evidence"]} == set(dests)
+
+
+def test_flow_destinations_point_at_their_ioc(client):
+    upload(client, to_csv(proxy_domains(hosts=["x.evil-site.test", "a.multi.test", "b.multi.test"])))
+    [case] = cases_of(client)
+    dests = {n["name"]: n.get("ioc") for n in detail(client, case["id"])["flow"]["nodes"] if n["column"] == 4}
+    # a site with one host is listed as the host; a site with several is the site itself
+    assert dests == {"evil-site.test": {"type": "domain", "value": "x.evil-site.test"},
+                     "multi.test": {"type": "domain", "value": "multi.test"}}

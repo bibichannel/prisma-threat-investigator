@@ -1,4 +1,4 @@
-import {useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {useCallback, useRef, useState, type ReactNode} from 'react';
 import {VStack} from '@astryxdesign/core/VStack';
 import {HStack} from '@astryxdesign/core/HStack';
 import {Heading} from '@astryxdesign/core/Heading';
@@ -10,7 +10,7 @@ import {VerdictBadge} from './Iocs';
 
 export type FlowPick = {column: number; name: string};
 type Kind = 'allowed' | 'sinkhole' | 'blocked';
-type Row = {name: string; value: number; kind?: Kind; other: boolean; count: number; ioc?: Ioc; where?: string[]};
+type Row = {name: string; value: number; kind?: Kind; other: boolean; count: number; ioc?: Ioc; where?: string[]; iocKey?: string};
 
 const ROW = 40;  // px per source/destination row; connectors start from these fixed positions
 const GUTTER = 48;
@@ -46,7 +46,7 @@ function rowsOf(flow: Flow, column: number): Row[] {
     const kind: Kind | undefined = n.kind ?? (!k ? undefined : k.has('allowed') ? 'allowed' : k.has('sinkhole') ? 'sinkhole' : 'blocked');
     const other = OTHER.exec(n.name);
     return {name: n.name, value: value.get(i) ?? 0, kind, other: !!other, count: other ? Number(other[1]) : 1,
-      where: n.locations};
+      where: n.locations, iocKey: n.ioc && `${n.ioc.type}:${n.ioc.value}`};
   });
 }
 
@@ -56,13 +56,13 @@ export function TrafficFlow({flow, iocs, inbound, isDns, entity, pick, onPick}: 
   flow: Flow; iocs: Ioc[]; inbound: boolean; isDns: boolean; entity: string; pick: FlowPick | null;
   onPick: (p: FlowPick | null) => void;
 }) {
-  const box = useRef<HTMLDivElement>(null);
   const [cardHeight, setCardHeight] = useState(0);
-  useLayoutEffect(() => {
-    if (!box.current) return;
-    const ro = new ResizeObserver(([e]) => setCardHeight(e.contentRect.height));
-    ro.observe(box.current);
-    return () => ro.disconnect();
+  const observer = useRef<ResizeObserver | null>(null);
+  const box = useCallback((el: HTMLDivElement | null) => {  // attaches whenever the card mounts
+    observer.current?.disconnect();
+    if (!el) return;
+    observer.current = new ResizeObserver(([e]) => setCardHeight(e.contentRect.height));
+    observer.current.observe(el);
   }, []);
   if (!flow.links.length) return null;
 
@@ -70,10 +70,9 @@ export function TrafficFlow({flow, iocs, inbound, isDns, entity, pick, onPick}: 
   const locLinks = flow.links.filter(l => flow.nodes[l.source].column === 0)
     .map(l => ({from: locations.findIndex(r => r.name === flow.nodes[l.source].name),
                 to: sources.findIndex(r => r.name === flow.nodes[l.target].name), value: l.value}));
-  // the threat-intel verdict of each destination (destination IP:port matches its IP indicator)
-  const byValue = new Map(iocs.map(i => [i.value.toLowerCase(), i]));
-  const dests = rowsOf(flow, 4).map(r => ({...r, ioc: r.other ? undefined
-    : byValue.get(r.name.toLowerCase()) ?? byValue.get(r.name.replace(/:\d+$/, '').toLowerCase())}));
+  // the threat-intel verdict of each destination: the backend says which case IOC a destination stands for
+  const byKey = new Map(iocs.map(i => [`${i.type}:${i.value}`, i]));
+  const dests = rowsOf(flow, 4).map(r => ({...r, ioc: r.iocKey ? byKey.get(r.iocKey) : undefined}));
   const total = flow.total;
   const byKind = (k: Kind) => actions.filter(a => a.kind === k).reduce((s, a) => s + a.value, 0);
   const height = Math.max(cardHeight, Math.max(locations.length, sources.length, dests.length) * ROW);
@@ -209,12 +208,13 @@ function LinkBands({left, right, links, height, total}: {
 function Connectors({rows, height, total, side}: {rows: Row[]; height: number; total: number; side: 'left' | 'right'}) {
   const pad = Math.max((height - rows.length * ROW) / 2, 0);
   const band = Math.min(height * 0.5, 96);  // the bands meet the card on its middle part
-  let stack = height / 2 - band / 2;
+  const widths = rows.map(r => Math.max(2, Math.min(ROW * 0.6, (band * r.value) / total)));
+  let stack = height / 2 - widths.reduce((a, b) => a + b, 0) / 2;  // centred on the card whatever the clamping
   const mid = GUTTER / 2;
   return (
     <svg width={GUTTER} height={height} aria-hidden style={{display: 'block'}}>
       {rows.map((r, i) => {
-        const w = Math.max(2, Math.min(ROW * 0.6, (band * r.value) / total));
+        const w = widths[i];
         const yRow = pad + i * ROW + ROW / 2, yCard = stack + w / 2;
         stack += w;
         const [y0, y1] = side === 'left' ? [yRow, yCard] : [yCard, yRow];
@@ -259,12 +259,12 @@ function Decision({apps, actions, picked, toggle}: {
 /** The matched rule is policy context, not part of the path: one line, with a hint when only a default rule saw it. */
 function RuleNote({rules}: {rules: {name: string; logs: number}[]}) {
   if (!rules.length) return null;
-  const defaults = rules.filter(r => DEFAULT_RULES.test(r.name)).map(r => r.name);
+  const onlyDefaults = rules.every(r => DEFAULT_RULES.test(r.name));
   return (
     <Text type="supporting" color="secondary">
       Security rule matched: {rules.map(r => `${r.name} (${fmt(r.logs)})`).join(', ')}.
-      {defaults.length > 0 && ` ⚠ ${defaults.join(', ')} is a built-in default rule: no custom rule covers this
-        traffic. Consider an explicit rule with its own security profile and logging.`}
+      {onlyDefaults && ` ⚠ Only a built-in default rule covers this traffic: no custom rule matched it. Consider an
+        explicit rule with its own security profile and logging.`}
     </Text>
   );
 }
