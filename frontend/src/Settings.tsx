@@ -9,12 +9,13 @@ import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
 import {Link} from '@astryxdesign/core/Link';
 import {Switch} from '@astryxdesign/core/Switch';
+import {Selector} from '@astryxdesign/core/Selector';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {Spinner} from '@astryxdesign/core/Spinner';
 import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {AllowlistSettings} from './Allowlist';
-import {api, type EnrichSettings, type EnrichStatus} from './api';
+import {api, type EnrichSettings, type EnrichStatus, type TlsMode} from './api';
 import {PageHeader} from './ui';
 
 const KEY_LABEL: Record<string, string> = {
@@ -22,14 +23,23 @@ const KEY_LABEL: Record<string, string> = {
   abusech: 'abuse.ch Auth-Key (URLhaus, ThreatFox, MalwareBazaar)', greynoise: 'GreyNoise (optional)', ipinfo: 'IPinfo token',
 };
 
+const TLS_OPTIONS: {value: TlsMode; label: string}[] = [
+  {value: 'system', label: 'System trust store (recommended)'},
+  {value: 'ca_bundle', label: 'Custom CA bundle (PEM file)'},
+  {value: 'off', label: 'Off (temporary workaround only)'},
+];
+
 export function Settings({tenant}: {tenant: string | null}) {
   const [s, setS] = useState<EnrichSettings | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [suffixes, setSuffixes] = useState('');
   const [networks, setNetworks] = useState('');
+  const [tlsMode, setTlsMode] = useState<TlsMode>('system');
+  const [caBundle, setCaBundle] = useState('');
   const [msg, setMsg] = useState<{ok: boolean; text: string} | null>(null);
   const [status, setStatus] = useState<EnrichStatus | null>(null);
-  const load = (x: EnrichSettings) => { setS(x); setSuffixes(x.internal_suffixes.join('\n')); setNetworks(x.customer_networks.join('\n')); setKeys({}); };
+  const load = (x: EnrichSettings) => { setS(x); setSuffixes(x.internal_suffixes.join('\n')); setNetworks(x.customer_networks.join('\n')); setKeys({});
+    setTlsMode(x.tls.mode); setCaBundle(x.tls.ca_bundle ?? ''); };
   useEffect(() => { api.enrichSettings().then(load).catch(e => setMsg({ok: false, text: String(e.message ?? e)})); }, []);
   useEffect(() => {
     const tick = () => api.enrichStatus().then(setStatus).catch(() => undefined);
@@ -90,13 +100,30 @@ export function Settings({tenant}: {tenant: string | null}) {
       </Card>
       <Card>
         <VStack gap={3}>
+          <Heading level={4} accessibilityLevel={2}>TLS verification</Heading>
+          <Text color="secondary">How lookups check the certificates of threat-intel sites. Behind a corporate proxy that inspects HTTPS, the system trust store usually already has the company CA.</Text>
+          {s.tls.warning && <Banner status="warning" title={s.tls.warning} />}
+          {s.tls.error && <Banner status="error" title={s.tls.error} />}
+          {s.tls.from_env && <Banner status="info" title="Set by environment variable PTI_TLS_VERIFY / PTI_CA_BUNDLE, which wins over this setting." />}
+          <Selector label="Verify certificates with" value={tlsMode} options={TLS_OPTIONS} width={360} isDisabled={s.tls.from_env}
+            onChange={v => v && setTlsMode(v as TlsMode)} />
+          {tlsMode === 'ca_bundle' && <TextInput label="CA bundle path" width={420} value={caBundle} onChange={setCaBundle}
+            isDisabled={s.tls.from_env} description="Full path of a PEM file on this machine, for example the company root CA." />}
+          <HStack><Button label="Save TLS setting" isDisabled={s.tls.from_env}
+            onClick={() => save({tls: {mode: tlsMode, ca_bundle: tlsMode === 'ca_bundle' ? caBundle : null}}, 'TLS setting saved')} /></HStack>
+        </VStack>
+      </Card>
+      <Card>
+        <VStack gap={3}>
           <Heading level={4} accessibilityLevel={2}>Background run</Heading>
+          {status?.tls_warning && <Banner status="warning" title={`This run was not verified. ${status.tls_warning}`} />}
           {status?.running ? (
             <ProgressBar label={`Enriching ${status.tenant ?? ''}: ${status.done}/${status.total} IOCs`}
               value={status.total ? (100 * status.done) / status.total : 0} />
           ) : (
             <Text color="secondary">{status?.finished_at ? `Last run: ${status.tenant} · ${status.done}/${status.total} IOCs` : 'No run yet.'}</Text>
           )}
+          {!!status?.unverified_runs.length && <Text type="supporting" color="secondary">Unverified runs: {status.unverified_runs.map(r => `${r.tenant} (${r.started_at.slice(0, 16).replace('T', ' ')})`).join(', ')}</Text>}
           {status && Object.entries(status.errors).map(([k, v]) => <Text key={k} type="supporting" color="secondary">{k}: {v}</Text>)}
           {tenant && <HStack><Button label={`Enrich P1/P2 of ${tenant} now`} isDisabled={status?.running}
             onClick={() => api.enrichRun(tenant).then(setStatus)} /></HStack>}

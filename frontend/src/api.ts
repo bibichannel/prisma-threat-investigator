@@ -33,8 +33,11 @@ export type Enrichment = {verdict: Verdict; flagged_by: string[]; checked_at: st
 export type Ioc = {type: IocType; value: string; shareable?: boolean; enrichment?: Enrichment | null;
   logs?: number; subdomains?: number; examples?: string[]};
 export type EnrichSource = {name: string; label: string; types: string[]; key: string | null; key_required: boolean; signup: string; usable: boolean};
-export type EnrichSettings = {sources: EnrichSource[]; keys: Record<string, boolean>; internal_suffixes: string[]; customer_networks: string[]; auto_enrich: boolean};
-export type EnrichStatus = {running: boolean; tenant: string | null; done: number; total: number; errors: Record<string, string>; finished_at: string | null};
+export type TlsMode = 'system' | 'ca_bundle' | 'off';
+export type TlsSettings = {mode: TlsMode; ca_bundle: string | null; from_env: boolean; warning: string | null; error: string | null};
+export type EnrichSettings = {sources: EnrichSource[]; keys: Record<string, boolean>; internal_suffixes: string[]; customer_networks: string[]; auto_enrich: boolean; tls: TlsSettings};
+export type EnrichStatus = {running: boolean; tenant: string | null; done: number; total: number; errors: Record<string, string>; finished_at: string | null;
+  verified: boolean | null; tls_warning: string | null; unverified_runs: {tenant: string; started_at: string}[]};
 export type Packet = {
   time: string; session_id: string | null; error?: string; captured_at?: string | null;
   ip?: {version: number; src: string; dst: string; ttl: number; protocol: string};
@@ -152,7 +155,7 @@ export const api = {
     get<SearchResult>('search', p),
   enrichCase: (id: string, force = false) => post<CaseDetail>(`cases/${encodeURIComponent(id)}/enrich?force=${force}`, {}),
   enrichSettings: () => get<EnrichSettings>('settings/enrichment'),
-  saveEnrichSettings: (body: {keys?: Record<string, string>; internal_suffixes?: string[]; customer_networks?: string[]; auto_enrich?: boolean}) =>
+  saveEnrichSettings: (body: {keys?: Record<string, string>; internal_suffixes?: string[]; customer_networks?: string[]; auto_enrich?: boolean; tls?: {mode: TlsMode; ca_bundle?: string | null}}) =>
     send<EnrichSettings>('PUT', 'settings/enrichment', body),
   enrichRun: (tenant: string) => post<EnrichStatus>('enrich/run', {tenant}),
   enrichStatus: () => get<EnrichStatus>('enrich/status'),

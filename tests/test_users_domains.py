@@ -62,7 +62,7 @@ def test_allowlist_user_signal_accepts_any_spelling(client):
 
 
 def _app(path, web, clock):
-    return TestClient(create_app(db_path=path, clock=clock, http=httpx.Client(transport=httpx.MockTransport(web))))
+    return TestClient(create_app(db_path=path, clock=clock, http_factory=lambda _verify: httpx.Client(transport=httpx.MockTransport(web))))
 
 
 def _as_before_normalisation(path, sql: list[tuple[str, list]]):

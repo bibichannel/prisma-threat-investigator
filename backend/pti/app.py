@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import shutil
+import ssl
 import tempfile
 import threading
 from contextlib import asynccontextmanager
@@ -46,6 +47,7 @@ class EnrichmentSettings(BaseModel):
     internal_suffixes: list[str] | None = None
     customer_networks: list[str] | None = None
     auto_enrich: bool | None = None
+    tls: dict[str, str | None] | None = None
 
 
 class EnrichRun(BaseModel):
@@ -66,14 +68,15 @@ class ReportChanges(BaseModel):
     gap_ids: list[str] | None = None
 
 
-def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Callable[[], datetime] | None = None,
+def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | bool], httpx.Client] | None = None,
+               clock: Callable[[], datetime] | None = None,
                sleep: Callable[[float], None] | None = None) -> FastAPI:
-    """`http`, `clock` and `sleep` are replaced in tests so that no lookup reaches the internet."""
+    """`http_factory`, `clock` and `sleep` are replaced in tests so that no lookup reaches the internet."""
     con = db.connect(db_path)
     packets.index_payloads(con)  # databases from before payload search
     cases.normalize_entities(con)  # databases from before user names were normalised
     lock = threading.Lock()
-    enricher = enrich.Enricher(con, http=http, clock=clock, **({"sleep": sleep} if sleep else {}))
+    enricher = enrich.Enricher(con, http_factory=http_factory, clock=clock, **({"sleep": sleep} if sleep else {}))
 
     def now() -> datetime:
         """Naive UTC, as stored in DuckDB TIMESTAMP columns."""
@@ -177,17 +180,24 @@ def create_app(db_path: Path | str, http: httpx.Client | None = None, clock: Cal
 
     @app.get("/api/settings/enrichment")
     def get_enrichment_settings():
-        return enrich.settings(con.cursor())
+        return enrichment_settings(con.cursor())
 
     @app.put("/api/settings/enrichment")
     def put_enrichment_settings(body: EnrichmentSettings):
         c = con.cursor()
         try:
             enrich.update_settings(c, keys=body.keys, suffixes=body.internal_suffixes, auto=body.auto_enrich,
-                                   networks=body.customer_networks)
+                                   networks=body.customer_networks, tls=body.tls)
         except enrich.InvalidSetting as e:
             raise HTTPException(status_code=422, detail=str(e))
-        return enrich.settings(c)
+        if body.tls is not None:
+            enricher.reload_tls(c)
+        return enrichment_settings(c)
+
+    def enrichment_settings(c) -> dict:
+        s = enrich.settings(c)
+        s["tls"]["error"] = enricher.tls_error
+        return s
 
     @app.post("/api/enrich/run", status_code=202)
     def run_enrichment(body: EnrichRun):

@@ -8,14 +8,17 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import ssl
 import threading
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Callable
 
 import duckdb
 import httpx
+import truststore
 
 from . import cases, packets
 from .sources import (BY_NAME, KEY_NAMES, SOURCES, VERDICT_RANK, RateLimited, Source, SourceError, outbound_url,
@@ -30,6 +33,7 @@ DAILY_LIMITS = {"virustotal": 500, "abuseipdb": 1000, "greynoise": 25}
 BACKGROUND_SHARE = 0.8
 ALLOWED_ACTIONS = {"alert", "allow"}
 TYPE_ORDER = {"hash": 0, "url": 1, "domain": 2, "ip": 3}  # most specific indicators first
+UNVERIFIED_HISTORY = 20  # unverified background runs kept in the status
 DEFAULT_INTERNAL = [".local", ".lan", ".internal", ".intranet", ".localdomain", ".home.arpa", ".corp"]
 
 
@@ -78,6 +82,62 @@ def auto_enrich(con) -> bool:
     return _setting(con, "auto_enrich", True)
 
 
+# ---- TLS verification (PTI_TLS_VERIFY / PTI_CA_BUNDLE win over the stored setting) ----------------
+
+TLS_MODES = ("system", "ca_bundle", "off")
+TLS_OFF_WARNING = ("TLS verification is off: anyone on the network path can read or change enrichment answers. "
+                   "Use it only as a temporary workaround.")
+TLS_HINT = ("TLS certificate not trusted, probably a proxy that inspects HTTPS. In Settings, set TLS verification "
+            "to 'System trust store' or point it to the company CA bundle (PTI_TLS_VERIFY / PTI_CA_BUNDLE).")
+
+
+def tls_config(con) -> dict:
+    env_mode = os.environ.get("PTI_TLS_VERIFY", "").strip().lower()
+    env_ca = os.environ.get("PTI_CA_BUNDLE", "").strip()
+    if env_mode or env_ca:
+        mode, ca, from_env = env_mode or "ca_bundle", env_ca or None, True
+    else:
+        mode, ca, from_env = _setting(con, "tls_mode", "system"), _setting(con, "ca_bundle"), False
+    return {"mode": mode, "ca_bundle": ca if mode == "ca_bundle" else None, "from_env": from_env,
+            "warning": TLS_OFF_WARNING if mode == "off" else None}
+
+
+def tls_verify(mode: str, ca_bundle: str | None = None) -> ssl.SSLContext | bool:
+    """The `verify` value for httpx. Raises InvalidSetting for an unknown mode or an unusable CA bundle."""
+    if mode == "system":
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    if mode == "ca_bundle":
+        return ssl.create_default_context(cafile=_ca_bundle(ca_bundle))
+    if mode == "off":
+        return False
+    raise InvalidSetting(f"unknown TLS verification mode: {mode} (use one of {', '.join(TLS_MODES)})")
+
+
+def _ca_bundle(path: str | None) -> str:
+    if not path or not path.strip():
+        raise InvalidSetting("enter the path of the CA bundle (a PEM file)")
+    p = Path(path.strip()).expanduser()
+    if not p.is_file():
+        raise InvalidSetting(f"CA bundle not found: {p}")
+    try:
+        pem = "-----BEGIN CERTIFICATE-----" in p.read_text(encoding="ascii", errors="replace")
+        if pem:
+            ssl.create_default_context(cafile=str(p))
+    except (OSError, ssl.SSLError):
+        pem = False
+    if not pem:
+        raise InvalidSetting(f"not a PEM certificate bundle: {p}")
+    return str(p)
+
+
+def is_certificate_error(e: BaseException) -> bool:
+    while e is not None:
+        if isinstance(e, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(e):
+            return True
+        e = e.__cause__ or e.__context__
+    return False
+
+
 def settings(con) -> dict:
     keys = {k: api_key(con, k) is not None for k in KEY_NAMES}
     return {
@@ -88,11 +148,16 @@ def settings(con) -> dict:
         "internal_suffixes": internal_suffixes(con),
         "customer_networks": customer_networks(con),
         "auto_enrich": auto_enrich(con),
+        "tls": tls_config(con),
     }
 
 
 def update_settings(con, keys: dict | None = None, suffixes: list[str] | None = None,
-                    auto: bool | None = None, networks: list[str] | None = None) -> None:
+                    auto: bool | None = None, networks: list[str] | None = None, tls: dict | None = None) -> None:
+    if tls is not None:
+        mode = tls.get("mode") or "system"
+        tls_verify(mode, tls.get("ca_bundle"))  # validate before anything is saved
+        ca = _ca_bundle(tls.get("ca_bundle")) if mode == "ca_bundle" else None
     for name in keys or {}:
         if name not in KEY_NAMES:
             raise InvalidSetting(f"unknown API key name: {name}")
@@ -111,6 +176,9 @@ def update_settings(con, keys: dict | None = None, suffixes: list[str] | None = 
         _put(con, "internal_suffixes", [s.strip().lower() for s in suffixes if s.strip()])
     if auto is not None:
         _put(con, "auto_enrich", bool(auto))
+    if tls is not None:
+        _put(con, "tls_mode", mode)
+        _put(con, "ca_bundle", ca)
 
 
 # ---- what may be sent ------------------------------------------------------------------------
@@ -159,11 +227,17 @@ def _is_ip(text: str | None) -> bool:
 
 # ---- the engine --------------------------------------------------------------------------------
 
+def default_http(verify: ssl.SSLContext | bool) -> httpx.Client:
+    return httpx.Client(timeout=15.0, verify=verify, headers={"User-Agent": "prisma-threat-investigator"})
+
+
 class Enricher:
-    def __init__(self, con, http: httpx.Client | None = None, clock: Callable[[], datetime] | None = None,
-                 sleep: Callable[[float], None] = time.sleep):
+    def __init__(self, con, http_factory: Callable[[ssl.SSLContext | bool], httpx.Client] | None = None,
+                 clock: Callable[[], datetime] | None = None, sleep: Callable[[float], None] = time.sleep):
         self.con = con
-        self.http = http or httpx.Client(timeout=15.0, headers={"User-Agent": "prisma-threat-investigator"})
+        self._http_factory = http_factory or default_http
+        self.tls_error: str | None = None
+        self.http = self._build_http(con)
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.sleep = sleep
         self._lock = threading.Lock()
@@ -171,16 +245,28 @@ class Enricher:
         self._worker: threading.Thread | None = None
         self._stop = threading.Event()
         self._last_call: dict[str, float] = {}  # per source, for free-tier pacing across a whole run
-        self._status = {"running": False, "tenant": None, "done": 0, "total": 0, "errors": {}, "finished_at": None}
+        self._status = {"running": False, "tenant": None, "done": 0, "total": 0, "errors": {}, "finished_at": None,
+                        "verified": None, "tls_warning": None, "unverified_runs": []}
+
+    def _build_http(self, con) -> httpx.Client:
+        cfg = tls_config(con)
+        try:
+            verify = tls_verify(cfg["mode"], cfg["ca_bundle"])
+            self.tls_error = None
+        except InvalidSetting as e:  # e.g. PTI_CA_BUNDLE points to a missing file: verify against the system store
+            verify = tls_verify("system")
+            self.tls_error = f"{e}; using the system trust store instead"
+        return self._http_factory(verify)
+
+    def reload_tls(self, con) -> None:
+        """Rebuild the shared HTTP client after the TLS setting changed; lookups in flight finish on the old one."""
+        self.http = self._build_http(con)
 
     @property
     def status(self) -> dict:
         with self._lock:
-            return {**self._status, "errors": dict(self._status["errors"])}
-
-    def _set(self, **changes) -> None:
-        with self._lock:
-            self._status.update(changes)
+            return {**self._status, "errors": dict(self._status["errors"]),
+                    "unverified_runs": list(self._status["unverified_runs"])}
 
     def _now(self) -> datetime:
         return self.clock().astimezone(timezone.utc).replace(tzinfo=None)
@@ -230,7 +316,7 @@ class Enricher:
             if skip is not None:
                 skip.add(src.name)  # don't hammer a source that said stop
         except (SourceError, httpx.HTTPError) as e:
-            error = str(e) or type(e).__name__
+            error = TLS_HINT if is_certificate_error(e) else (str(e) or type(e).__name__)
         except Exception as e:  # noqa: BLE001 - one bad answer must not stop the other lookups
             error = f"unexpected answer ({type(e).__name__})"
         if error and errors is not None:
@@ -309,7 +395,14 @@ class Enricher:
     def _run(self, con, tenant: str) -> None:
         iocs = self.tier_iocs(con, tenant)
         errors: dict = {}
-        self._set(tenant=tenant, done=0, total=len(iocs), errors=errors)
+        warning = tls_config(con)["warning"]
+        with self._lock:
+            self._status.update(tenant=tenant, done=0, total=len(iocs), errors=errors,
+                                verified=warning is None, tls_warning=warning)
+            if warning:  # keep a record of which runs went unverified
+                runs = self._status["unverified_runs"]
+                runs.append({"tenant": tenant, "started_at": self._now().isoformat()})
+                del runs[:-UNVERIFIED_HISTORY]
         skip: set[str] = set()
         for ioc in iocs:
             if self._stop.is_set():

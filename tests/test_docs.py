@@ -64,6 +64,13 @@ def test_every_enrichment_source_and_limit_is_documented(client):
     assert f"{enrich.TTL.days} days" in text
 
 
+def test_tls_verification_setting_is_documented(client):
+    text = page(client, "enrichment")
+    for name in ("PTI_TLS_VERIFY", "PTI_CA_BUNDLE", *(f"`{m}`" for m in enrich.TLS_MODES)):
+        assert name in text
+    assert "TLS verification" in page(client, "pages")
+
+
 def test_retention_window_is_documented(client):
     assert f"{retention.KEEP_DAYS} days" in all_docs(client)
 
