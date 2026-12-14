@@ -240,38 +240,48 @@ def _flow_links(flow):
     return {(names[l["source"]], names[l["target"]]): l["value"] for l in flow["links"]}
 
 
-def test_dns_case_flow_goes_from_host_through_rule_and_action_to_base_domains(client):
+def test_outbound_flow_goes_from_location_and_host_through_app_and_action_to_sites(client):
     events = proxy_domains(hosts=["a.tunnel-net.test", "b.tunnel-net.test", "vpn-one.test"])
-    events[2] = replace(events[2], action="alert", rule="Allow DNS")
+    events[2] = replace(events[2], action="alert", rule="Allow DNS", location="Branch-North:Region-A")
     upload(client, to_csv(events))
     [case] = cases_of(client)
     flow = detail(client, case["id"])["flow"]
-    assert flow["columns"] == ["Source", "Rule", "Action", "Destination"]
+    assert flow["columns"] == ["Location", "Source", "Application", "Action", "Destination"]
     assert flow["total"] == 3
     assert _flow_links(flow) == {
-        ("0:10.1.0.30", "1:intrazone-default"): 2, ("0:10.1.0.30", "1:Allow DNS"): 1,
-        ("1:intrazone-default", "2:sinkhole"): 2, ("1:Allow DNS", "2:alert"): 1,
-        ("2:sinkhole", "3:tunnel-net.test"): 2, ("2:alert", "3:vpn-one.test"): 1,
+        ("0:Test Region", "1:10.1.0.30"): 2, ("0:Branch-North:Region-A", "1:10.1.0.30"): 1,
+        ("1:10.1.0.30", "2:dns-base"): 3,
+        ("2:dns-base", "3:sinkhole"): 2, ("2:dns-base", "3:alert"): 1,
+        ("3:sinkhole", "4:tunnel-net.test"): 2, ("3:alert", "4:vpn-one.test"): 1,
     }
-    kinds = {n["name"]: n.get("kind") for n in flow["nodes"] if n["column"] == 2}
+    kinds = {n["name"]: n.get("kind") for n in flow["nodes"] if n["column"] == 3}
     assert kinds == {"sinkhole": "sinkhole", "alert": "allowed"}
+    # the matched rule is not on the path, but listed for the default-rule hint
+    assert flow["rules"] == [{"name": "intrazone-default", "logs": 2}, {"name": "Allow DNS", "logs": 1}]
 
 
-def test_inbound_case_flow_starts_at_the_attackers_and_ends_at_the_target_port(client):
-    upload(client, to_csv(inbound_blocked(n=4)))
+def test_inbound_flow_starts_at_attacker_countries_and_ends_at_the_target_and_its_site(client):
+    events = [replace(e, src_country=c, location=site) for e, c, site in zip(
+        inbound_blocked(n=4), ["Country X", "Country X", "Country Y", None],
+        ["Site-A:Region-A", "Site-A:Region-A", "Site-B:Region-A", "Site-A:Region-A"])]
+    upload(client, to_csv(events))
     [case] = cases_of(client)
     flow = detail(client, case["id"])["flow"]
     links = _flow_links(flow)
-    assert links[("2:drop", "3:192.0.2.10:80")] == 4
-    assert {k[0] for k in links if k[0].startswith("0:")} == {f"0:203.0.113.{i}" for i in range(1, 5)}
+    assert links[("3:drop", "4:192.0.2.10:80")] == 4
+    assert {k for k in links if k[0].startswith("0:")} == {
+        ("0:Country X", "1:203.0.113.1"), ("0:Country X", "1:203.0.113.2"),
+        ("0:Country Y", "1:203.0.113.3"), ("0:(unknown)", "1:203.0.113.4")}
+    [target] = [n for n in flow["nodes"] if n["column"] == 4]
+    assert target["locations"] == ["Site-A:Region-A", "Site-B:Region-A"]
 
 
 def test_flow_folds_the_long_tail_into_other(client):
     upload(client, to_csv(proxy_domains(hosts=[f"site{i:02d}.test" for i in range(14)])))
     [case] = cases_of(client)
     d = detail(client, case["id"])
-    dests = [n["name"] for n in d["flow"]["nodes"] if n["column"] == 3]
+    dests = [n["name"] for n in d["flow"]["nodes"] if n["column"] == 4]
     assert len(dests) == 11
     assert "4 other destinations" in dests
     # evidence rows carry their place in the flow so the table can be filtered by a node
-    assert {e["flow"][3] for e in d["evidence"]} == set(dests)
+    assert {e["flow"][4] for e in d["evidence"]} == set(dests)

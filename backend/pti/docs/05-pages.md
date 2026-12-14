@@ -31,11 +31,16 @@ Trends and customer-facing numbers are on Insights, not here.
 - **Case details** shows: tier, score and reason; status, notes and history; MITRE technique; a daily timeline;
   a **traffic flow** diagram; indicators with enrichment verdicts and lookup links (VirusTotal, AbuseIPDB...); a
   suggested playbook; related cases; decoded packet captures; and the newest 200 evidence logs.
-- **Traffic flow**: every log of the case drawn as Source → Rule → Action → Destination, band width = number of logs.
-  Red bands were let through (alert/allow), orange were sinkholed, green were blocked. Outbound cases start at the
-  user's source IPs; inbound cases start at the attacking IPs and end at the targeted server and port. Destinations
-  are domains for DNS and URLs (base domains in proxy/VPN and noise cases), otherwise IP:port. The six busiest sources and ten busiest destinations are
-  shown, the rest folded into one "other" node. Click a node to filter the evidence table.
+- **Traffic flow**: every log of the case in four columns, with a badge saying whether it is *outbound* (internal
+  network → internet) or *inbound* (internet → internal server). 1: location (for outbound, the Prisma Access site or
+  region the user connected through; for inbound, the attacker's country); 2: source IPs (the user's machines, or the
+  attacking IPs); 3: what Prisma Access decided (application and action); 4: where the traffic went (domains for DNS
+  and URLs, base domains in proxy/VPN and noise cases, otherwise IP:port; for inbound, the targeted server with its
+  Prisma Access location), with the threat-intel verdict once enriched. Red was let through (alert/allow), orange
+  was sinkholed, green was blocked; band and bar width = number of logs. The five busiest locations, six busiest
+  sources and ten busiest destinations are shown, the rest folded into "other". The matched security rule is listed
+  under the diagram, with a warning when only a built-in default rule (intrazone/interzone-default) covered the
+  traffic. Click a row to filter the evidence table.
 - **Packets**: the SLS "Packet" column is decoded (addresses, ports, TCP flags, TTL, payload as text or hex, HTTP
   request fields, and URLs/IPs/commands found in the payload). Download all of a case's packets as a `.pcap` for
   Wireshark.

@@ -99,7 +99,8 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
           </ResponsiveContainer>
         </VStack>
       )}
-      <TrafficFlow flow={c.flow} pick={pick} onPick={setPick} />
+      <TrafficFlow flow={c.flow} iocs={c.iocs} inbound={c.inbound} isDns={c.category.startsWith('dns')} entity={c.entity}
+        pick={pick} onPick={setPick} />
       <Iocs c={c} onEnriched={setC} />
       {c.related.length > 0 && <Related key={c.id + c.events.length} related={c.related} onOpen={setId}
         onDone={() => { reload(); onChanged?.(); }} />}
