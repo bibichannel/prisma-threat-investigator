@@ -69,6 +69,14 @@ export type Gap = {
   id: string; severity: 'High' | 'Medium' | 'Low'; title: string; evidence: string; recommendation: string;
   logs: number; users: number; share: number; rules: string[]; categories: string[]; case_ids: string[]; indicators?: string[];
   locations?: {threat: string; allowed_at: string[]; blocked_at: string[]; allowed_logs: number}[];
+  effort: 'Low' | 'Medium' | 'High'; reduction: Reduction;
+};
+export type Reduction = {events: number; allowed: number; high_allowed: number; cases: number};
+export type RisingRow = {logs: number; previous_logs: number; change: number; change_pct: number | null; new: boolean};
+export type Rising = {
+  month: string; previous: string | null;
+  techniques: (RisingRow & {technique: string; name: string; cases: number})[];
+  threats: (RisingRow & {threat: string; category: string})[];
 };
 export type LocationRow = {location: string; logs: number; users: number; high_allowed: number; high_blocked: number; allowed_pct: number; cases: {P1: number; P2: number}};
 export type Geo = {
@@ -101,6 +109,15 @@ export type Report = {
 export type AllowSignal = 'threat' | 'category' | 'user' | 'domain' | 'url' | 'ip' | 'hash';
 export type AllowRule = {id: number; conditions: Partial<Record<AllowSignal, string>>; note: string; created_at: string; created_by: string | null};
 export type AllowPreview = {conditions: Partial<Record<AllowSignal, string>>; closes: number; cases: {id: string; entity: string; threat: string; tier: Tier; status: Status}[]};
+export type Outcome = 'allowed' | 'sinkhole' | 'blocked';
+export type Topology = {
+  cases: {id: string; entity: string; tier: Tier; status: Status; inbound: boolean; threat: string; self: boolean}[];
+  threats: {threat: string; category: string; mitre: string; mitre_name: string}[];
+  indicators: (Ioc & {cases: number; allowed: number; stopped: number; allowed_by: string[]})[];
+  case_threat: {case: string; threat: string; outcome: Outcome; logs: number}[];
+  threat_indicator: {threat: string; indicator: string; logs: number}[];
+  let_through: {case: string; entity: string; indicator: string; logs: number; rules: string[]}[];
+};
 export type RelatedCase = {id: string; entity: string; threat: string; tier: Tier; status: Status; shared: string[]};
 export type SearchResult = {
   query: string; kind: 'ip' | 'domain' | 'hash' | 'case' | 'text'; total_logs: number;
@@ -151,6 +168,7 @@ export const api = {
     post<CaseDetail>(`cases/${encodeURIComponent(id)}/status`, {status, note}),
   bulkStatus: (ids: string[], status: Status, note: string | null) => post<{updated: number}>('cases/status', {ids, status, note}),
   caseDetail: (id: string) => get<CaseDetail>(`cases/${encodeURIComponent(id)}`),
+  caseTopology: (id: string) => get<Topology>(`cases/${encodeURIComponent(id)}/topology`),
   search: (p: {q: string; tenant?: string; tier?: string; action?: string; date_from?: string; date_to?: string}) =>
     get<SearchResult>('search', p),
   enrichCase: (id: string, force = false) => post<CaseDetail>(`cases/${encodeURIComponent(id)}/enrich?force=${force}`, {}),
@@ -160,10 +178,12 @@ export const api = {
   enrichRun: (tenant: string) => post<EnrichStatus>('enrich/run', {tenant}),
   enrichStatus: () => get<EnrichStatus>('enrich/status'),
   gaps: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Gap[]>('gaps', {tenant, date_from, date_to, location}),
+  gapReduction: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Reduction>('gaps/reduction', {tenant, date_from, date_to, location}),
   stats: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<PeriodStats>('stats', {tenant, date_from, date_to, location}),
   cases: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Case[]>('cases', {tenant, date_from, date_to, location}),
   locations: (tenant: string, date_from?: string, date_to?: string) => get<LocationRow[]>('locations', {tenant, date_from, date_to}),
   geo: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Geo>('geo', {tenant, date_from, date_to, location}),
+  rising: (tenant: string, month: string, location?: string) => get<Rising>('rising', {tenant, month, location}),
   trend: (tenant: string, location?: string) => get<TrendMonth[]>('trend', {tenant, location}),
   triage: (tenant: string) => get<Triage>('triage', {tenant}),
   reports: (tenant: string) => get<Report[]>('reports', {tenant}),

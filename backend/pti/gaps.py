@@ -43,7 +43,7 @@ def _evidence(con, period: Period, condition: str, params: list | None = None) -
         GROUP BY c.id, c.score ORDER BY c.score DESC, c.id LIMIT {SAMPLE_CASES}""", args).fetchall()]
     total = con.execute(f"SELECT count(*) FROM logs {period.where}", period.params).fetchone()[0]
     return {"logs": logs, "users": users, "rules": rules, "categories": categories, "case_ids": case_ids,
-            "share": round(100 * logs / total, 1) if total else 0.0}
+            "share": round(100 * logs / total, 1) if total else 0.0, "_where": (condition, params or [])}
 
 
 # How much work each change is for the customer's firewall team, and what it achieves (for the report).
@@ -57,6 +57,15 @@ EFFECT = {
     "G6": "Stops {logs:,} allowed events for indicators that are already blocked elsewhere.",
     "G7": "Stops {logs:,} allowed events at locations where the same threat is blocked elsewhere.",
 }
+
+
+# What applying the recommendation does to the gap's logs, for the expected reduction:
+#   block:  the traffic is blocked, so allowed events stop; the attempts are still logged (as blocked).
+#   remove: the traffic is blocked before it produces these logs, so the events disappear too.
+#   quiet:  the events leave alerting; nothing that was let through changes.
+#   None:   the fix adds visibility (more inspection) rather than removing events.
+KIND = {"G1": "block", "G3": "block", "G6": "block", "G7": "block", "G2": "remove", "G5": "quiet", "G4": None}
+NO_REDUCTION = {"events": 0, "allowed": 0, "high_allowed": 0, "cases": 0}
 
 
 def _gap(id_, severity, title, ev, evidence, recommendation, **extra) -> dict:
@@ -181,7 +190,69 @@ def g7_locations(con, period):
 RULES: list[Callable] = [g1_high_allowed, g6_inconsistent, g7_locations, g2_proxy, g3_inbound_alert, g4_undecrypted, g5_noise]
 
 
-def detect(con, tenant: str, date_from: str | None = None, date_to: str | None = None,
-           location: str | None = None) -> list[dict]:
-    period = Period(tenant, date_from, date_to, location)
+def _reductions(con, period: Period, found: list[dict]) -> tuple[list[dict], dict]:
+    """Expected reduction for each gap and for all of them together, as if each recommendation had been in place
+    for the period. A log covered by several gaps counts once in the total. `cases` are the cases whose every log
+    in the period is covered (by the gap, or by any of the gaps for the total)."""
+    active = [g for g in found if KIND[g["id"]]]
+    if not active:
+        return [dict(NO_REDUCTION) for _ in found], dict(NO_REDUCTION)
+    flags = ", ".join(f"coalesce(({g['_where'][0]}), false) AS m{i}" for i, g in enumerate(active))
+    params = [*period.params, *(p for g in active for p in g["_where"][1])]
+    allowed = f"action IN ({_in(ALLOWED)})"
+    high = f"severity IN ({_in(HIGH)})"
+
+    def counts(match: str, kinds: set[str]) -> str:
+        """events, allowed, high_allowed for logs matching `match`, under the effect kinds that apply."""
+        return ", ".join([f"count(*) FILTER (WHERE {match})" if kinds & {"remove", "quiet"} else "0",
+                          f"count(*) FILTER (WHERE {match} AND {allowed})" if kinds & {"block", "remove"} else "0",
+                          f"count(*) FILTER (WHERE {match} AND {allowed} AND {high})"
+                          if kinds & {"block", "remove"} else "0"])
+
+    def any_of(kinds: set[str]) -> str:
+        return " OR ".join([f"m{i}" for i, g in enumerate(active) if KIND[g["id"]] in kinds] or ["false"])
+
+    per_gap = [counts(f"m{i}", {KIND[g["id"]]}) for i, g in enumerate(active)]
+    union = ", ".join([f"count(*) FILTER (WHERE {any_of({'remove', 'quiet'})})",
+                       f"count(*) FILTER (WHERE ({any_of({'block', 'remove'})}) AND {allowed})",
+                       f"count(*) FILTER (WHERE ({any_of({'block', 'remove'})}) AND {allowed} AND {high})"])
+    marked = f"WITH g AS ({GROUPED_LOGS} {period.where}), m AS (SELECT *, {flags} FROM g)"
+    row = con.execute(f"{marked} SELECT {', '.join(per_gap)}, {union} FROM m", params).fetchone()
+    every = ", ".join(f"bool_and(m{i})" for i in range(len(active)))
+    covered = con.execute(f"""
+        {marked}, per_case AS (
+            SELECT {every}, bool_and({any_of({'block', 'remove', 'quiet'})}) FROM m JOIN cases c
+              ON c.tenant = m.tenant AND c.entity = m.entity AND c.category = m.category AND c.threat = m.threat
+            GROUP BY c.id)
+        SELECT {', '.join(f'count(*) FILTER (WHERE col{i})' for i in range(len(active) + 1))}
+        FROM per_case AS t({', '.join(f'col{i}' for i in range(len(active) + 1))})""", params).fetchone()
+    by_id = {g["id"]: {"events": row[3 * i], "allowed": row[3 * i + 1], "high_allowed": row[3 * i + 2],
+                       "cases": covered[i]} for i, g in enumerate(active)}
+    n = 3 * len(active)
+    total = {"events": row[n], "allowed": row[n + 1], "high_allowed": row[n + 2], "cases": covered[-1]}
+    return [by_id.get(g["id"], dict(NO_REDUCTION)) for g in found], total
+
+
+def _detect(con, period: Period) -> list[dict]:
     return [g for rule in RULES if (g := rule(con, period))]
+
+
+def detect(con, tenant: str, date_from: str | None = None, date_to: str | None = None,
+           location: str | None = None, reduction: bool = True) -> list[dict]:
+    """Gaps found in the period. With `reduction`, each carries the expected reduction of its fix."""
+    period = Period(tenant, date_from, date_to, location)
+    found = _detect(con, period)
+    if reduction:
+        for g, r in zip(found, _reductions(con, period, found)[0]):
+            g["reduction"] = r
+    for g in found:
+        del g["_where"]
+    return found
+
+
+def total_reduction(con, tenant: str, date_from: str | None = None, date_to: str | None = None,
+                    location: str | None = None, ids: list[str] | None = None) -> dict:
+    """Expected reduction of all the gaps found (or only those in `ids`) together, each log counted once."""
+    period = Period(tenant, date_from, date_to, location)
+    found = [g for g in _detect(con, period) if ids is None or g["id"] in ids]
+    return _reductions(con, period, found)[1]

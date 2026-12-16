@@ -32,6 +32,13 @@ Special IOCs, inbound targets, daily logs, top log sources and trends are on Ins
 - **Case details** shows: tier, score and reason; status, notes and history; MITRE technique; a daily timeline;
   a **traffic flow** diagram; indicators with enrichment verdicts and lookup links (VirusTotal, AbuseIPDB...); a
   suggested playbook; related cases; decoded packet captures; and the newest 200 evidence logs.
+- **Related cases** (cases that share an indicator or the threat signature) open as a **topology** in three
+  columns, read left to right like the traffic flow: 1 cases (this one outlined), 2 the threats they are about, 3 the
+  indicators they share, with the threat-intel verdict. Lines from a case are coloured by what the firewall did
+  (red let through, orange sinkholed, green blocked) and are as wide as their log count; grey lines join a threat to
+  the indicators in its logs. A red banner names every case that let a shared indicator through, with the rule, and a
+  table gives per indicator how many cases share it and how many logs were let through or stopped. Click a case to
+  open it. **List** shows the same cases as a list, where several can be ticked and changed at once.
 - **Traffic flow**: every log of the case in four columns, with a badge saying whether it is *outbound* (internal
   network → internet) or *inbound* (internet → internal server). 1: location (for outbound, the Prisma Access site or
   region the user connected through; for inbound, the attacker's country); 2: source IPs (the user's machines, or the
@@ -81,6 +88,9 @@ cover every log of the tenant; the month and location filters do not apply to th
   to its verdict), false-positive rate.
 - **Trend**: P1+P2 cases, false-positive rate, median time to verdict.
 - MITRE ATT&CK techniques (cases per technique).
+- **Rising since last month**: MITRE techniques and threat names (malware families) with logs this month and the
+  month before, the change, and a *New* badge for entries the month before did not have. Biggest rise first. Noise
+  categories are left out of both, and proxy/VPN avoidance out of the threat names (it shows as technique T1090).
 - *All months*: **Special IOCs**, indicators from P1/P2 cases and from packet payloads of any case (proxy/VPN and
   noise left out).
 
@@ -102,8 +112,8 @@ findings from the numbers. Choose the cases and policy changes, edit the title, 
 download:
 
 - **Word report** (English): cover; 1 executive summary (assessment, KPIs, key findings, top risks, priority
-  actions); 2 threat landscape (trend, categories, severity, MITRE); 3 notable incidents; 4 exposure (locations,
-  users, systems attacked from the internet, countries); 5 recommendations with effort and expected effect;
+  actions); 2 threat landscape (trend, categories, severity, MITRE, what is rising this month); 3 notable
+  incidents; 4 exposure (locations, users, systems attacked from the internet, countries); 5 recommendations with effort and expected effect;
   6 follow-up on last month's policy gaps; appendices (IOCs, methodology, glossary).
 - **Excel**: Cases, IOCs, Policy changes, Statistics, Trend, Locations, Countries.
 - **Anonymised Word / Excel**: the same with users, internal addresses, host names, rule and site names replaced by

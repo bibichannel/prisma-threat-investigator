@@ -395,6 +395,21 @@ RELATED_LIMIT = 20
 SAME_THREAT = "same threat"
 
 
+def ioc_match(kind: str, value: str) -> tuple[str, list] | None:
+    """SQL condition (on GROUPED_LOGS rows) for the logs that carry an IOC, or None for a type that cannot be matched."""
+    if kind == "ip":
+        return "(source_address = ? OR destination_address = ?)", [value, value]
+    if kind == "domain":
+        hosts = ("lower(file_name)", "lower(split_part(url_domain, '/', 1))")  # the domain and its subdomains
+        cond = "(" + " OR ".join(f"{h} = ? OR ends_with({h}, ?)" for h in hosts) + ")"
+        return cond, [value.lower(), f".{value.lower()}"] * 2
+    if kind == "hash":
+        return "file_hash = ?", [value]
+    if kind == "url":
+        return "url_domain = ?", [value]
+    return None
+
+
 def related_cases(con, case_id: str, tenant: str, iocs: list[dict], threat: str | None = None) -> list[dict]:
     """Other cases of the tenant that share signals with this one: its IOCs and its threat signature.
 
@@ -404,21 +419,12 @@ def related_cases(con, case_id: str, tenant: str, iocs: list[dict], threat: str 
         parts.append("SELECT entity, category, threat, ? AS ioc FROM g WHERE threat_name_firewall = ?")
         params += [SAME_THREAT, threat]
     for ioc in iocs[:RELATED_IOCS]:
-        kind, value = ioc["type"], ioc["value"]
-        if kind == "ip":
-            cond, args = "(source_address = ? OR destination_address = ?)", [value, value]
-        elif kind == "domain":
-            hosts = ("lower(file_name)", "lower(split_part(url_domain, '/', 1))")  # the domain and its subdomains
-            cond = "(" + " OR ".join(f"{h} = ? OR ends_with({h}, ?)" for h in hosts) + ")"
-            args = [value.lower(), f".{value.lower()}"] * 2
-        elif kind == "hash":
-            cond, args = "file_hash = ?", [value]
-        elif kind == "url":
-            cond, args = "url_domain = ?", [value]
-        else:
+        match = ioc_match(ioc["type"], ioc["value"])
+        if not match:
             continue
+        cond, args = match
         parts.append(f"SELECT entity, category, threat, ? AS ioc FROM g WHERE {cond}")
-        params += [value, *args]
+        params += [ioc["value"], *args]
     if not parts:
         return []
     rows = con.execute(f"""

@@ -126,10 +126,49 @@ def test_excel_sheets(client):
     iocs = list(wb["IOCs"].values)
     assert "Verdict" in iocs[0] and any("evil-cdn.test" in row for row in iocs[1:])
     gaps = list(wb["Policy changes"].values)
-    assert {row[0] for row in gaps[1:]} == {"G1", "G2"}
+    assert {row[0] for row in gaps[1:-1]} == {"G1", "G2"}   # the last row is the total
     assert "Recommendation" in gaps[0]
 
 
 def test_unknown_report_and_bad_month(client):
     assert client.get("/api/reports/999").status_code == 404
     assert client.post("/api/reports", json={"tenant": "tenant-a", "month": "Nov"}).status_code == 422
+
+
+def test_word_report_lists_what_is_rising(client):
+    upload(client, to_csv(in_month(malware_dns(n=1), "2026-10") + malware_dns(n=3) + high_allowed()))
+    text = text_of(word(client, draft(client)["id"]))
+    assert "Rising this month" in text
+    assert "T1059" in text and "New this month" in text
+    assert "Inline Cloud Analyzed CMD Injection Traffic Detection" in text
+
+
+def test_word_report_without_a_previous_month_says_so(client):
+    setup(client)
+    assert "compared with the month before once" in text_of(word(client, draft(client)["id"]))
+
+
+def test_recommendations_show_the_expected_reduction(client):
+    setup(client)
+    d = draft(client)
+    text = text_of(word(client, d["id"]))
+    assert "Expected reduction" in text
+    assert "2 fewer allowed events (2 High/Critical)" in text                       # G1
+    assert "If the selected changes had been in place this month" in text
+    assert "60 fewer threat events, 2 fewer allowed events (2 High/Critical), 2 cases fully covered" in text
+    client.put(f"/api/reports/{d['id']}", json={"gap_ids": ["G1"]})
+    text = text_of(word(client, d["id"]))
+    assert "2 fewer allowed events (2 High/Critical), 1 case fully covered" in text   # total of G1 alone
+
+
+def test_excel_policy_changes_have_the_expected_reduction(client):
+    setup(client)
+    r = client.get(f"/api/reports/{draft(client)['id']}/xlsx")
+    rows = list(load_workbook(io.BytesIO(r.content))["Policy changes"].values)
+    header = list(rows[0])
+    for col in ("Fewer threat events", "Fewer allowed events", "Fewer High/Critical allowed", "Cases fully covered"):
+        assert col in header, col
+    g2 = next(row for row in rows[1:] if row[0] == "G2")
+    assert g2[header.index("Fewer threat events")] == 60
+    assert rows[-1][0] == "All selected (each log once)"
+    assert rows[-1][header.index("Fewer allowed events")] == 2

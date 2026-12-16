@@ -10,6 +10,25 @@ Every gap comes with:
   most (up to 5), the threat categories, and up to 10 sample cases.
 - **Recommendation**: the concrete change in Prisma Access.
 - **Effort** (Low/Medium/High for the customer's firewall team) and **expected effect**, used in the report.
+- **Expected reduction**: what would have changed in the period if the recommendation had been in place (see
+  below), so the customer can rank the fixes by effort against effect.
+
+## Expected reduction
+
+Each fix acts on the gap's logs in one of three ways:
+
+| Effect | Gaps | Fewer threat events | Fewer allowed events |
+| --- | --- | --- | --- |
+| Block: the traffic is blocked but still logged, as blocked | G1, G3, G6, G7 | no | yes |
+| Remove: the traffic is blocked before it produces these logs | G2 | yes | yes |
+| Quiet: the events leave alerting, nothing else changes | G5 | yes | no |
+
+G4 adds inspection rather than removing events, so it shows no reduction. **Fewer allowed events** also says how
+many of them were High/Critical. **Cases fully covered** counts the cases whose every log in the period falls under
+the fix: they disappear (remove, quiet) or no longer let anything through (block).
+
+The total on Insights and in the report is computed over all the gaps together (in the report: the selected ones),
+so a log that two gaps cover, for example G1 and G7, is counted once.
 
 The code is in `backend/pti/gaps.py`; each rule is one function, so adding a rule is adding a function.
 

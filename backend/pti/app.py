@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
@@ -24,7 +24,7 @@ STATIC = Path(__file__).parent / "static"
 from .columns import SLS_COLUMNS, db_name
 from .period import InvalidPeriod, Period
 from . import anonymize as anonymizer
-from . import allowlist, cases, db, docs, enrich, gaps, ingest, insights, packets, reports, retention, search, stats, tenants, verdicts
+from . import allowlist, cases, db, docs, enrich, gaps, ingest, insights, packets, reports, retention, search, stats, tenants, topology, verdicts
 
 
 class StatusChange(BaseModel):
@@ -167,6 +167,14 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
         enricher.attach(c, case["iocs"])
         return case
 
+    @app.get("/api/cases/{case_id}/topology")
+    def get_case_topology(case_id: str):
+        c = con.cursor()
+        case = cases.get_case(c, case_id)
+        if not case:
+            raise HTTPException(status_code=404, detail="Case not found")
+        return topology.build(c, case)
+
     @app.post("/api/cases/{case_id}/enrich")
     def enrich_case(case_id: str, force: bool = False):
         """Look up this case's IOCs now (blocking); cached answers younger than 7 days are reused."""
@@ -269,6 +277,11 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     def get_gaps(tenant: str, date_from: str | None = None, date_to: str | None = None, location: str | None = None):
         return gaps.detect(con.cursor(), tenant, date_from, date_to, location)
 
+    @app.get("/api/gaps/reduction")
+    def get_gaps_reduction(tenant: str, date_from: str | None = None, date_to: str | None = None,
+                           location: str | None = None, ids: list[str] | None = Query(None)):
+        return gaps.total_reduction(con.cursor(), tenant, date_from, date_to, location, ids)
+
     @app.get("/api/stats")
     def get_stats(tenant: str, date_from: str | None = None, date_to: str | None = None, location: str | None = None):
         return stats.period_stats(con.cursor(), tenant, date_from, date_to, location)
@@ -284,6 +297,10 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     @app.get("/api/trend")
     def get_trend(tenant: str, location: str | None = None):
         return insights.trend(con.cursor(), tenant, location)
+
+    @app.get("/api/rising")
+    def get_rising(tenant: str, month: str, location: str | None = None):
+        return insights.rising(con.cursor(), tenant, month, location)
 
     @app.get("/api/triage")
     def get_triage(tenant: str):
