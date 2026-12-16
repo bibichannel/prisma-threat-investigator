@@ -82,8 +82,8 @@ export type TrendMonth = {
 };
 export type Triage = {
   open: Record<Tier, {new: number; investigating: number}>;
-  oldest_open: {id: string; entity: string; threat: string; tier: Tier; status: Status; logs: number; opened_at: string | null; age_days: number | null}[];
-  new_last_import: number; decided_pct: number; p1_p2_total: number;
+  oldest_open: {id: string; entity: string; threat: string; tier: Tier; status: Status; logs: number; score: number; opened_at: string | null; age_days: number | null}[];
+  open_p1_p2: number; new_last_import: number; decided_pct: number; p1_p2_total: number;
 };
 export type PeriodStats = {
   tenant: string; date_from: string | null; date_to: string | null;

@@ -90,6 +90,8 @@ def test_triage_lists_open_work_oldest_first(client, clock):
     assert t["open"]["P1"] == {"new": 2, "investigating": 0}
     assert [c["entity"] for c in t["oldest_open"]] == ["corp\\dave", "corp\\bob"]
     assert t["oldest_open"][0]["age_days"] == 4
+    assert t["open_p1_p2"] == 2                      # how many open P1/P2 cases exist beyond the short list
+    assert all(isinstance(c["score"], (int, float)) for c in t["oldest_open"])  # the tie-breaker is shown
     assert t["new_last_import"] == 1
     assert t["decided_pct"] == 0.0
     ids = [c["id"] for c in t["oldest_open"]]

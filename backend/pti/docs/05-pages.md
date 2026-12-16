@@ -8,17 +8,17 @@ that opens the matching section here.
 *For the analyst: what needs doing now, in the selected tenant.*
 
 - **Triage numbers**: open P1/P2 cases split into new and investigating, cases new in the last import, and the
-  share of P1/P2 cases that have a verdict. The oldest open P1/P2 cases are listed with their age, so nothing
-  waits forever.
+  share of P1/P2 cases that have a verdict.
 - **Impact**:
   - *Likely compromised hosts*: users/hosts with a P1 case, not counting inbound attacks that were blocked.
   - *High/Critical allowed vs. blocked*: how much serious traffic got through.
-  - *Special IOCs*: indicators from P1/P2 cases and from packet payloads of any case (proxy/VPN and noise left out).
   - *Assets attacked from the internet*: internal targets of inbound traffic and how many sources hit them.
-  - Severity × action and MITRE ATT&CK techniques.
-- Daily logs per tier and the top log sources.
+- **Oldest open P1/P2 cases**: the 10 that have waited longest, so nothing waits forever. The heading says how many
+  open P1/P2 cases there are in all and how many cases the tenant has per tier. Order: P1 before P2, then the oldest
+  first, then the highest risk score. Cases first seen in the same import have the same age, so after one import
+  the list is in score order, not case-number order. **See all cases in the queue** opens the full list.
 
-Trends and customer-facing numbers are on Insights, not here.
+Special IOCs, inbound targets, daily logs, top log sources and trends are on Insights, not here.
 
 ## Case queue
 
@@ -79,6 +79,10 @@ the 3-month retention window; cases are searchable for good.
 - **Threat map**: source countries of inbound attacks, or destination countries of allowed threat traffic, from the
   SLS location columns.
 - Categories, weekday × hour pattern, severity × action, MITRE techniques, top users.
+- **Indicators and log volume** (all logs of the tenant; the month and location filters do not apply):
+  - *Special IOCs*: indicators from P1/P2 cases and from packet payloads of any case (proxy/VPN and noise left out).
+  - *Inbound attacks by target*: internal systems hit from the internet.
+  - Daily logs per tier and the top log sources.
 
 ## Reports
 

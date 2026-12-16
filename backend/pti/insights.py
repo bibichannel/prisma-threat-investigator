@@ -131,7 +131,8 @@ def trend(con, tenant: str, location: str | None = None, months: int = TREND_MON
 # ---- analyst's open work ------------------------------------------------------------------------
 
 def triage(con, tenant: str, now: datetime) -> dict:
-    """Open cases by priority and status, the oldest open P1/P2 cases, what the last import added, and how much
+    """Open cases by priority and status, the oldest open P1/P2 cases (P1 first, then oldest, then highest score;
+    cases from the same import share an age, so the score decides their order), what the last import added, and how much
     of the P1/P2 work has a verdict."""
     open_counts = {t: {s: 0 for s in verdicts.OPEN} for t in ("P1", "P2", "P3")}
     for tier, status, n in con.execute(f"""
@@ -139,7 +140,7 @@ def triage(con, tenant: str, now: datetime) -> dict:
             GROUP BY ALL""", [tenant]).fetchall():
         open_counts[tier][status] = n
     oldest = con.execute(f"""
-        SELECT id, entity, threat, tier, status, opened_at, log_count FROM cases
+        SELECT id, entity, threat, tier, status, opened_at, log_count, score FROM cases
         WHERE tenant = ? AND tier IN ('P1', 'P2') AND status IN ({_in(verdicts.OPEN)})
         ORDER BY tier, opened_at NULLS LAST, score DESC, id LIMIT {OLDEST_OPEN}""", [tenant]).fetchall()
     new_last = con.execute("""
@@ -150,9 +151,11 @@ def triage(con, tenant: str, now: datetime) -> dict:
         FROM cases WHERE tenant = ? AND base_tier IN ('P1', 'P2')""", [tenant]).fetchone()
     return {
         "open": open_counts,
-        "oldest_open": [{"id": i, "entity": e, "threat": t, "tier": tier, "status": s, "logs": n,
+        "oldest_open": [{"id": i, "entity": e, "threat": t, "tier": tier, "status": s, "logs": n, "score": sc,
                          "opened_at": o and o.isoformat(), "age_days": (now - o).days if o else None}
-                        for i, e, t, tier, s, o, n in oldest],
+                        for i, e, t, tier, s, o, n, sc in oldest],
+        # The list above is capped; this says how many open P1/P2 cases there are in all.
+        "open_p1_p2": sum(sum(open_counts[t].values()) for t in ("P1", "P2")),
         "new_last_import": new_last,
         "decided_pct": round(100 * decided / total, 1) if total else 0.0,
         "p1_p2_total": total,

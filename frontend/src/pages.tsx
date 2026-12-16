@@ -18,13 +18,10 @@ import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import {ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip} from 'recharts';
 import {api, day, fmt, type Group, type Status, type ImportResult, type ImportRow, type Overview as OV, type Tier, type Triage as TriageData} from './api';
 import {CasePanel} from './CasePanel';
 import {Impact} from './Impact';
-import {FollowUpBadges, LegendItem, PageHeader, STATUS_OPTIONS, ScorePill, Stat, StatusBadge, TIER, TierBadge} from './ui';
-
-const axis = {fontSize: 12, fill: 'var(--color-text-secondary)'};
+import {FollowUpBadges, PageHeader, STATUS_OPTIONS, ScorePill, Stat, StatusBadge, TIER, TierBadge} from './ui';
 
 function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | null>(null);
@@ -42,36 +39,49 @@ function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
 /* ================= OVERVIEW (analyst: what needs doing now) ================= */
 const OPEN_TIERS: Tier[] = ['P1', 'P2'];
 
-function Triage({t, onOpen}: {t: TriageData; onOpen: (id: string) => void}) {
+function OpenStats({t}: {t: TriageData}) {
   const open = (tier: Tier) => t.open[tier].new + t.open[tier].investigating;
   return (
-    <VStack gap={4}>
-      <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={4}>
-        {OPEN_TIERS.map(tier => (
-          <Stat key={tier} label={`Open ${TIER[tier].label}`} value={fmt(open(tier))}
-            hint={`${fmt(t.open[tier].new)} new, ${fmt(t.open[tier].investigating)} investigating`} />
-        ))}
-        <Stat label="New in the last import" value={fmt(t.new_last_import)} hint="Cases seen for the first time" />
-        <Stat label="P1/P2 with a verdict" value={`${t.decided_pct}%`} hint={`of ${fmt(t.p1_p2_total)} P1/P2 cases`} />
-      </Grid>
-      <Card>
-        <VStack gap={3}>
+    <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={4}>
+      {OPEN_TIERS.map(tier => (
+        <Stat key={tier} label={`Open ${TIER[tier].label}`} value={fmt(open(tier))}
+          hint={`${fmt(t.open[tier].new)} new, ${fmt(t.open[tier].investigating)} investigating`} />
+      ))}
+      <Stat label="New in the last import" value={fmt(t.new_last_import)} hint="Cases seen for the first time" />
+      <Stat label="P1/P2 with a verdict" value={`${t.decided_pct}%`} hint={`of ${fmt(t.p1_p2_total)} P1/P2 cases`} />
+    </Grid>
+  );
+}
+
+function OldestOpen({t, cases, onOpen, go}: {t: TriageData; cases: Record<Tier, number>; onOpen: (id: string) => void; go: (p: string) => void}) {
+  const total = cases.P1 + cases.P2 + cases.P3;
+  return (
+    <Card>
+      <VStack gap={3}>
+        <HStack hAlign="between" vAlign="start" gap={3} wrap="wrap">
           <VStack gap={1}>
             <Heading level={4} accessibilityLevel={2}>Oldest open P1/P2 cases</Heading>
-            <Text type="supporting" color="secondary">Age counts from the import that first showed the case.</Text>
+            <Text type="supporting" color="secondary">
+              {`Showing ${fmt(t.oldest_open.length)} of ${fmt(t.open_p1_p2)} open P1/P2 cases. Sorted by tier (P1 first), then age, then risk score: cases from the same import have the same age, so the highest score comes first. Age counts from the import that first showed the case.`}
+            </Text>
+            <Text type="supporting" color="secondary">
+              {`${fmt(total)} cases in this tenant: ${fmt(cases.P1)} P1, ${fmt(cases.P2)} P2, ${fmt(cases.P3)} P3. The investigation queue lists every case.`}
+            </Text>
           </VStack>
-          <Table density="compact" idKey="id" data={t.oldest_open as any} textOverflow="truncate"
-            emptyState={<EmptyState title="Nothing open" description="Every P1/P2 case has a verdict." isCompact />} columns={[
-              {key: 'tier', header: 'Tier', width: pixel(70), renderCell: (r: any) => <TierBadge tier={r.tier} />},
-              {key: 'id', header: 'Case', width: pixel(160), renderCell: (r: any) => <Button size="sm" variant="ghost" label={r.id} onClick={() => onOpen(r.id)} />},
-              {key: 'entity', header: 'User / host', width: proportional(1)},
-              {key: 'threat', header: 'Threat', width: proportional(1)},
-              {key: 'status', header: 'Status', width: pixel(130), renderCell: (r: any) => <StatusBadge status={r.status} />},
-              {key: 'age_days', header: 'Open for', align: 'end', width: pixel(100), renderCell: (r: any) => r.age_days == null ? '—' : r.age_days === 0 ? 'today' : `${r.age_days} d`},
-            ] as any} />
-        </VStack>
-      </Card>
-    </VStack>
+          <Button label="See all cases in the queue" onClick={() => go('queue')} />
+        </HStack>
+        <Table density="compact" idKey="id" data={t.oldest_open as any} textOverflow="truncate"
+          emptyState={<EmptyState title="Nothing open" description="Every P1/P2 case has a verdict." isCompact />} columns={[
+            {key: 'tier', header: 'Tier', width: pixel(70), renderCell: (r: any) => <TierBadge tier={r.tier} />},
+            {key: 'id', header: 'Case', width: pixel(160), renderCell: (r: any) => <Button size="sm" variant="ghost" label={r.id} onClick={() => onOpen(r.id)} />},
+            {key: 'entity', header: 'User / host', width: proportional(1)},
+            {key: 'threat', header: 'Threat', width: proportional(1)},
+            {key: 'status', header: 'Status', width: pixel(130), renderCell: (r: any) => <StatusBadge status={r.status} />},
+            {key: 'score', header: 'Score', width: pixel(80), renderCell: (r: any) => <ScorePill score={r.score} />},
+            {key: 'age_days', header: 'Open for', align: 'end', width: pixel(100), renderCell: (r: any) => r.age_days == null ? '—' : r.age_days === 0 ? 'today' : `${r.age_days} d`},
+          ] as any} />
+      </VStack>
+    </Card>
   );
 }
 
@@ -85,48 +95,19 @@ export function Overview({tenant, go}: {tenant: string; go: (p: string) => void}
   const topShare = top && ov.logs ? (100 * top.logs) / ov.logs : 0;
   return (
     <VStack gap={6}>
-      <PageHeader title="Overview" help="pages/overview" sub={`What needs attention in ${tenant} · logs ${day(ov.period[0])} → ${day(ov.period[1])}. Trends and customer numbers are on Insights.`}
+      <PageHeader title="Overview" help="pages/overview" sub={`What needs attention in ${tenant} · logs ${day(ov.period[0])} → ${day(ov.period[1])}. Indicators, inbound targets, daily logs and trends are on Insights.`}
         end={<Button variant="primary" label="Open P1 queue" onClick={() => go('queue')} />} />
       {topShare >= 20 && (
         <Banner status="warning" collapsible={false}
           title={`${top.entity} produced ${topShare.toFixed(1)}% of this tenant's logs`}
           description="A single source producing most logs is usually noise (Proxy/VPN, misconfiguration). Check its cases in the queue." />
       )}
-      {triage ? <Triage t={triage} onOpen={setOpen} /> : <Spinner />}
-      <Heading level={3} accessibilityLevel={2}>Impact</Heading>
-      <Impact data={ov.impact} />
+      {triage ? <OpenStats t={triage} /> : <Spinner />}
       <VStack gap={3}>
-        <Heading level={4} accessibilityLevel={2}>Daily logs by priority</Heading>
-        <Grid columns={{minWidth: 300, max: 3, repeat: 'fit'}} gap={4}>
-          {(['P1', 'P2', 'P3'] as Tier[]).map(t => (
-            <Card key={t}>
-              <VStack gap={2}>
-                <HStack hAlign="between"><LegendItem color={TIER[t].color} label={TIER[t].label} /><Text type="supporting" color="secondary">{fmt(ov.tier_logs[t])} logs</Text></HStack>
-                <ResponsiveContainer width="100%" height={140}>
-                  <BarChart data={ov.daily} margin={{top: 5, right: 4, left: 0, bottom: 0}}>
-                    <CartesianGrid vertical={false} stroke="var(--color-border)" />
-                    <XAxis dataKey="day" tick={axis} axisLine={false} tickLine={false} tickFormatter={d => d.slice(5)} minTickGap={24} />
-                    <YAxis tick={axis} axisLine={false} tickLine={false} width={48} tickFormatter={fmt} />
-                    <Tooltip formatter={(v: number) => [fmt(v), t]} cursor={{fill: 'var(--color-background-muted)'}} />
-                    <Bar dataKey={t} fill={TIER[t].color} radius={[3, 3, 0, 0]} isAnimationActive={false} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </VStack>
-            </Card>
-          ))}
-        </Grid>
-        <Text type="supporting" color="secondary">Each chart has its own scale.</Text>
+        <Heading level={3} accessibilityLevel={2}>Impact</Heading>
+        <Impact data={ov.impact} />
       </VStack>
-      <Card>
-        <VStack gap={3}>
-          <Heading level={4} accessibilityLevel={2}>Top log sources</Heading>
-          <Table density="compact" idKey="entity" data={ov.top_entities as any} columns={[
-            {key: 'entity', header: 'User / host'},
-            {key: 'logs', header: 'Logs', align: 'end', width: pixel(120), renderCell: (r: any) => fmt(r.logs)},
-            {key: 's', header: '% tenant', align: 'end', width: pixel(100), renderCell: (r: any) => `${((100 * r.logs) / ov.logs).toFixed(1)}%`},
-          ] as any} />
-        </VStack>
-      </Card>
+      {triage && <OldestOpen t={triage} cases={ov.cases} onOpen={setOpen} go={go} />}
       <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={900} padding={6}>
         {open && <CasePanel id={open} />}
       </Drawer>
@@ -171,7 +152,7 @@ export function Queue({tenant}: {tenant: string}) {
       <HStack gap={3} vAlign="end" wrap="wrap">
         <SegmentedControl label="Priority" value={tier} onChange={setTier}>
           {(['P1', 'P2', 'P3'] as Tier[]).map(t => <SegmentedControlItem key={t} value={t} label={ov ? `${t} (${fmt(ov.cases[t])})` : t} />)}
-          <SegmentedControlItem value="all" label="All" />
+          <SegmentedControlItem value="all" label={ov ? `All (${fmt(ov.cases.P1 + ov.cases.P2 + ov.cases.P3)})` : 'All'} />
         </SegmentedControl>
         <SegmentedControl label="Group by" value={groupBy} onChange={v => setGroupBy(v as 'entity' | 'threat')}>
           <SegmentedControlItem value="entity" label="User / host" />
