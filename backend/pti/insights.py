@@ -117,12 +117,14 @@ def trend(con, tenant: str, location: str | None = None, months: int = TREND_MON
         decided = per_month.get(month, [])
         hours = [(at - opened).total_seconds() / 3600 for _, opened, at in decided if opened and at and at >= opened]
         fps = sum(1 for status, *_ in decided if status == "false_positive")
+        benign = sum(1 for status, *_ in decided if status == "benign")
         y, m = map(int, month.split("-"))
         last_day = (datetime(y + m // 12, m % 12 + 1, 1) - datetime(y, m, 1)).days
         found = gaps.detect(con, tenant, f"{month}-01", f"{month}-{last_day:02d}", location)
         out.append({"month": month, "logs": logs, "high_allowed": high_allowed,
                     "cases": {"P1": p1, "P2": p2, "P3": p3}, "decided": len(decided),
                     "false_positive_rate": round(100 * fps / len(decided), 1) if decided else None,
+                    "benign_rate": round(100 * benign / len(decided), 1) if decided else None,
                     "mttr_hours": round(statistics.median(hours), 1) if hours else None,
                     "gaps": [g["id"] for g in found]})
     return out

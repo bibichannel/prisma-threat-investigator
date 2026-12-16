@@ -57,7 +57,8 @@ trips a signature, a known file.
   enough. A threat or category alone is refused: it would hide the same signature everywhere.
 - **Preview** shows which open cases the rule would close. A case closes only when **all** of its logs are
   explained by the allowlist.
-- Closing marks the cases *False positive* with a note naming the rule and your reason.
+- Closing marks the cases *Benign* with a note naming the rule and your reason. Cases closed by a rule before
+  this change keep their *False positive* status.
 - Rules apply again on every import, so new matching cases close automatically. They are listed in Settings.
   Removing a rule does **not** reopen cases.
 
@@ -95,7 +96,7 @@ cover every log of the tenant; the month and location filters do not apply to th
 ## Reports
 
 Pick a month, and optionally a Prisma Access location for a site report, to create a **draft**. The draft
-preselects P1 and P2 cases that are not false positives or accepted risks, and every policy gap, and writes key
+preselects P1 and P2 cases that are not benign, false positives or accepted risks, and every policy gap, and writes key
 findings from the numbers. Choose the cases and policy changes, edit the title, key findings and assessment, then
 download:
 

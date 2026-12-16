@@ -1,16 +1,18 @@
 """Case status, notes and verdicts, and how a verdict changes a case's tier.
 
 A verdict is remembered against the case's log count at that moment, so logs that
-arrive in later imports are visible: a false positive stays P3 but shows how many
-new logs came in; a resolved true positive that gets new logs is "recurring".
+arrive in later imports are visible: a false positive or benign case stays P3 but shows
+how many new logs came in; a resolved true positive that gets new logs is "recurring".
 """
 from __future__ import annotations
 
 import getpass
 from datetime import datetime, timezone
 
-STATUSES = ("new", "investigating", "tp_resolved", "false_positive", "risk_accepted")
-VERDICTS = ("tp_resolved", "false_positive", "risk_accepted")  # final decisions
+STATUSES = ("new", "investigating", "tp_resolved", "benign", "false_positive", "risk_accepted")
+VERDICTS = ("tp_resolved", "benign", "false_positive", "risk_accepted")  # final decisions
+# Verdicts that say "not a threat": the case drops to P3 and stays out of reports.
+NOT_A_THREAT = {"false_positive": "marked false positive", "benign": "marked benign"}
 OPEN = ("new", "investigating")
 FP_MAX_SCORE = 39
 
@@ -22,10 +24,10 @@ class InvalidStatus(ValueError):
 def effective(*, base_tier: str, base_score: int, base_reason: str, status: str | None,
               log_count: int, verdict_log_count: int | None) -> tuple[str, int, str]:
     """Tier, score and reason shown for a case once its verdict is applied."""
-    if status != "false_positive":
+    if status not in NOT_A_THREAT:
         return base_tier, base_score, base_reason
     new_logs = max(0, log_count - (verdict_log_count or log_count))
-    note = "marked false positive" + (f"; {new_logs} new logs since" if new_logs else "")
+    note = NOT_A_THREAT[status] + (f"; {new_logs} new logs since" if new_logs else "")
     return "P3", min(base_score, FP_MAX_SCORE), f"{note}; was {base_tier}: {base_reason}"
 
 

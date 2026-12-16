@@ -24,8 +24,8 @@ def test_allowlisting_a_domain_closes_every_case_it_explains(client):
     result = allow(client, EVIL)
     assert result["closed"] == 2
     by_threat = {(c["entity"], c["threat"]): c for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()}
-    assert by_threat[("corp\\bob", "generic:evil-cdn.test")]["status"] == "false_positive"
-    assert by_threat[("corp\\amy", "generic:evil-cdn.test")]["status"] == "false_positive"
+    assert by_threat[("corp\\bob", "generic:evil-cdn.test")]["status"] == "benign"
+    assert by_threat[("corp\\amy", "generic:evil-cdn.test")]["status"] == "benign"
     assert by_threat[("corp\\amy", "generic:other-bad.test")]["status"] == "new"
     bob_case = by_threat[("corp\\bob", "generic:evil-cdn.test")]["id"]
     events = client.get(f"/api/cases/{bob_case}").json()["events"]
@@ -51,7 +51,7 @@ def test_a_domain_covers_its_subdomains(client):
 def test_destination_ip_closes_outbound_cases(client):
     upload(client, to_csv(high_allowed()))
     assert allow(client, {"user": "corp\\dave", "ip": "198.51.100.7"})["closed"] == 1
-    assert cases_by_entity(client)["corp\\dave"]["status"] == "false_positive"
+    assert cases_by_entity(client)["corp\\dave"]["status"] == "benign"
 
 
 def test_later_imports_close_matching_cases_automatically(client):
@@ -59,7 +59,7 @@ def test_later_imports_close_matching_cases_automatically(client):
     allow(client, EVIL)
     upload(client, to_csv(malware_dns(user="corp\\zoe", n=2)), filename="second.csv")
     zoe = cases_by_entity(client)["corp\\zoe"]
-    assert zoe["status"] == "false_positive" and zoe["tier"] == "P3"
+    assert zoe["status"] == "benign" and zoe["tier"] == "P3"
 
 
 def test_entries_are_listed_and_removed_without_reopening_cases(client):
@@ -69,7 +69,7 @@ def test_entries_are_listed_and_removed_without_reopening_cases(client):
     assert [(e["conditions"], e["note"]) for e in listed] == [(EVIL, "Checked with the customer: business site")]
     assert client.delete(f"/api/allowlist/{entry['id']}").status_code == 204
     assert client.get("/api/allowlist", params={"tenant": "tenant-a"}).json() == []
-    assert cases_by_entity(client)["corp\\bob"]["status"] == "false_positive"
+    assert cases_by_entity(client)["corp\\bob"]["status"] == "benign"
     upload(client, to_csv(malware_dns(user="corp\\zoe")), filename="later.csv")
     assert cases_by_entity(client)["corp\\zoe"]["status"] == "new"
 

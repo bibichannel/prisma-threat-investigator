@@ -54,6 +54,13 @@ def test_false_positives_are_not_preselected(client):
     assert draft(client)["case_ids"] == [ids["corp\\bob"], ids["corp\\carol"]]
 
 
+def test_benign_cases_are_not_preselected(client):
+    ids = setup(client)
+    dave = ids["corp\\dave"]
+    client.post(f"/api/cases/{dave}/status", json={"status": "benign"})
+    assert draft(client)["case_ids"] == [ids["corp\\bob"], ids["corp\\carol"]]
+
+
 def test_draft_edits_are_kept(client):
     ids = setup(client)
     d = draft(client)

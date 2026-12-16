@@ -7,7 +7,7 @@ export type Case = {
   actions: string[]; first_ts: string; last_ts: string; mitre: string; mitre_name: string;
   status: Status; new_since_verdict: number; recurring: boolean;
 };
-export type Status = 'new' | 'investigating' | 'tp_resolved' | 'false_positive' | 'risk_accepted';
+export type Status = 'new' | 'investigating' | 'tp_resolved' | 'benign' | 'false_positive' | 'risk_accepted';
 export type CaseEvent = {at: string; status: Status | null; note: string | null; by: string | null};
 export type FlowNode = {name: string; column: number; kind?: 'allowed' | 'sinkhole' | 'blocked'; locations?: string[];
   ioc?: {type: string; value: string}};
@@ -78,7 +78,7 @@ export type Geo = {
 };
 export type TrendMonth = {
   month: string; logs: number; high_allowed: number; cases: Record<Tier, number>; decided: number;
-  false_positive_rate: number | null; mttr_hours: number | null; gaps: string[];
+  false_positive_rate: number | null; benign_rate: number | null; mttr_hours: number | null; gaps: string[];
 };
 export type Triage = {
   open: Record<Tier, {new: number; investigating: number}>;

@@ -81,3 +81,14 @@ def test_links_between_pages_point_at_existing_pages(client):
     for p in pages(client):
         for target in re.findall(r"\]\(#docs/([a-z0-9-]+)", page(client, p["slug"])):
             assert target in slugs, f"{p['slug']} links to missing page {target}"
+
+
+def test_every_verdict_is_documented_with_a_closing_guide(client):
+    labels = {"tp_resolved": "TP resolved", "benign": "Benign", "false_positive": "False positive",
+              "risk_accepted": "Risk accepted"}
+    assert set(labels) == set(verdicts.VERDICTS)
+    text = page(client, "triage-rules")
+    for status, label in labels.items():
+        assert f"| {label} |" in text, f"verdict {status} missing from the status table"
+    assert "## How to close a case" in text
+    assert "Benign" in page(client, "glossary")

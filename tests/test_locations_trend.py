@@ -79,6 +79,16 @@ def test_monthly_trend_with_time_to_resolve_and_false_positive_rate(client, cloc
     assert "G1" in trend["2026-11"]["gaps"] and "G1" in trend["2026-10"]["gaps"]
 
 
+def test_benign_counts_as_decided_but_not_as_false_positive(client, clock):
+    upload(client, to_csv(high_allowed() + malware_dns()))
+    ids = {c["entity"]: c["id"] for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()}
+    client.post(f"/api/cases/{ids[DAVE]}/status", json={"status": "benign"})
+    client.post(f"/api/cases/{ids[BOB]}/status", json={"status": "false_positive"})
+    nov = {m["month"]: m for m in get(client, "/api/trend")}["2026-11"]
+    assert nov["decided"] == 2 and nov["false_positive_rate"] == 50.0
+    assert nov["benign_rate"] == 50.0
+
+
 # ---- analyst triage (overview) ----------------------------------------------------------------
 
 def test_triage_lists_open_work_oldest_first(client, clock):

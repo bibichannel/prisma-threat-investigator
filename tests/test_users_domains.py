@@ -58,7 +58,7 @@ def test_allowlist_user_signal_accepts_any_spelling(client):
                                             "conditions": {"user": "bob@corp.example.test",
                                                            "threat": "generic:evil-cdn.test"}})
     assert r.status_code == 201, r.text
-    assert detail(client, case["id"])["status"] == "false_positive"
+    assert detail(client, case["id"])["status"] == "benign"
 
 
 def _app(path, web, clock):

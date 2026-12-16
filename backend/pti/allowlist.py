@@ -2,7 +2,7 @@
 this business site, this scanner the customer runs, this known file).
 
 A rule combines signals (threat, category, user, domain, URL, IP, hash) and a log is explained only when it matches
-all of them. Adding a rule closes, as false positive, every open case of the tenant whose logs are all explained by the
+all of them. Adding a rule closes, as benign, every open case of the tenant whose logs are all explained by the
 allowlist and that the new entry touches. After each import the allowlist is applied again, so new cases for the
 same indicator are closed automatically. Removing an entry does not reopen cases.
 """
@@ -166,7 +166,7 @@ def add(con, tenant: str, conditions: dict, note: str | None, by: str, now: date
                              VALUES (?, ?, ?, ?, ?) RETURNING id""", [tenant, stored, note, now, by]).fetchone()[0]
     entry = {"id": eid, "conditions": rule, "note": note}
     ids = [i for i, _ in _covered(con, tenant, [e["conditions"] for e in entries(con, tenant)], rule)]
-    closed = verdicts.set_status(con, ids, "false_positive", _note(entry, False), now) if ids else 0
+    closed = verdicts.set_status(con, ids, "benign", _note(entry, False), now) if ids else 0
     return {**entry, "closed": closed}
 
 
@@ -184,5 +184,5 @@ def apply_all(con, tenant: str, now: datetime) -> int:
     for entry in current:
         ids = [i for i, _ in _covered(con, tenant, rules, entry["conditions"])]
         if ids:
-            closed += verdicts.set_status(con, ids, "false_positive", _note(entry, True), now)
+            closed += verdicts.set_status(con, ids, "benign", _note(entry, True), now)
     return closed
