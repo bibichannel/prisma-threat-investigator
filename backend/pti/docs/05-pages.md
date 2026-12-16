@@ -70,8 +70,8 @@ the 3-month retention window; cases are searchable for good.
 ## Insights
 
 *For the customer: is it getting better?* Pick a month and optionally a Prisma Access location. The page has two
-parts: **Cases** first, then **Logs**. Cards marked *All months* cover every log of the tenant; the month and
-location filters do not apply to them.
+tabs, **Cases** (opens first) and **Logs**; each tab shows its count for the month. Cards marked *All months*
+cover every log of the tenant; the month and location filters do not apply to them.
 
 **Cases**
 

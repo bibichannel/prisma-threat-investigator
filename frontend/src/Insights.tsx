@@ -14,6 +14,7 @@ import {Spinner} from '@astryxdesign/core/Spinner';
 import {Token} from '@astryxdesign/core/Token';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
+import {TabList, Tab} from '@astryxdesign/core/TabList';
 import {ResponsiveContainer, LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip} from 'recharts';
 import {api, day, fmt, type Gap, type Geo, type LocationRow, type Overview as OV, type PeriodStats, type Tier, type TrendMonth} from './api';
 import {ThreatMap} from './ThreatMap';
@@ -53,6 +54,7 @@ export function Insights({tenant}: {tenant: string}) {
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [ov, setOv] = useState<OV | null>(null);
+  const [view, setView] = useState<string>('cases');
   const loc = location === ALL ? undefined : location;
   useEffect(() => {
     api.overview(tenant).then(o => {
@@ -94,14 +96,18 @@ export function Insights({tenant}: {tenant: string}) {
   const siteOptions = [{value: ALL, label: 'All locations'}, ...(sites ?? []).map(s => ({value: s.location, label: s.location}))];
   return (
     <VStack gap={6}>
-      <PageHeader title="Insights" help="pages/insights" sub={`How ${tenant} is doing: cases first, then what the logs show. Material for the customer report.`}
+      <PageHeader title="Insights" help="pages/insights" sub={`How ${tenant} is doing. Cases and Logs are separate tabs. Material for the customer report.`}
         end={<HStack gap={2} wrap="wrap">
           <Selector label="Prisma Access location" isLabelHidden value={location} onChange={v => setLocation(v ?? ALL)} options={siteOptions} width={220} />
           <Selector label="Month" isLabelHidden value={month} onChange={setMonth} options={months} width={140} />
         </HStack>} />
-      {!gaps || !stats || !geo ? <Spinner /> : (
+      <TabList value={view} onChange={setView} hasDivider>
+        <Tab value="cases" label="Cases" endContent={stats ? <Text type="supporting" color="secondary">{fmt(stats.kpis.cases.P1 + stats.kpis.cases.P2 + stats.kpis.cases.P3)}</Text> : undefined} />
+        <Tab value="logs" label="Logs" endContent={stats ? <Text type="supporting" color="secondary">{fmt(stats.kpis.logs)}</Text> : undefined} />
+      </TabList>
+      {!gaps || !stats || !geo ? <Spinner /> : view === 'cases' ? (
         <>
-          <Section title="Cases" sub="Cases opened from this month's logs, how fast they got a verdict, and what they involve." />
+          <Section sub="Cases opened from this month's logs: how many, how fast they got a verdict, and what they involve." />
           <Grid columns={{minWidth: 180, max: 4, repeat: 'fit'}} gap={4}>
             <Stat label="P1 cases" value={fmt(stats.kpis.cases.P1)} hint={change(cur?.cases.P1, prev?.cases.P1)} />
             <Stat label="P2 cases" value={fmt(stats.kpis.cases.P2)} hint={change(cur?.cases.P2, prev?.cases.P2)} />
@@ -116,15 +122,17 @@ export function Insights({tenant}: {tenant: string}) {
             <AllLogsNote ov={ov} />
             <SpecialIocs iocs={ov.impact.special_iocs} />
           </>}
-
-          <Section title="Logs" sub="What the threat logs of this month show: volume, policy gaps, where threats hit and when." />
+        </>
+      ) : (
+        <>
+          <Section sub="What this month's threat logs show: volume, policy gaps, where threats hit and when." />
           <Grid columns={{minWidth: 180, max: 4, repeat: 'fit'}} gap={4}>
             <Stat label="Threat logs" value={fmt(stats.kpis.logs)} hint={change(cur?.logs, prev?.logs)} />
             <Stat label="High/Critical allowed" value={fmt(stats.kpis.high_allowed)} hint={change(cur?.high_allowed, prev?.high_allowed)} />
             <Stat label="High/Critical blocked" value={fmt(stats.kpis.high_blocked)} hint="Stopped by the firewall" />
             <Stat label="Policy gaps" value={fmt(gaps.length)} hint={fixed.length ? `${fixed.join(', ')} no longer seen` : undefined} />
           </Grid>
-          <Trend months={upTo} charts={LOG_TRENDS} quiet />
+          <Trend months={upTo} charts={LOG_TRENDS} />
           <VStack gap={3}>
             <Heading level={4} accessibilityLevel={3}>Policy gaps</Heading>
             {gaps.length === 0 && <Text color="secondary">No policy gap found for this month.</Text>}
@@ -161,13 +169,8 @@ export function Insights({tenant}: {tenant: string}) {
   );
 }
 
-function Section({title, sub}: {title: string; sub: string}) {
-  return (
-    <VStack gap={1}>
-      <Heading level={3} accessibilityLevel={2}>{title}</Heading>
-      <Text type="supporting" color="secondary">{sub}</Text>
-    </VStack>
-  );
+function Section({sub}: {sub: string}) {
+  return <Text type="supporting" color="secondary">{sub}</Text>;
 }
 
 /** Marks where the cards that cover every log of the tenant start: the month and location filters don't apply to them. */
