@@ -21,6 +21,7 @@ import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {api, day, fmt, type Group, type Status, type ImportResult, type ImportRow, type Overview as OV, type Tier, type Triage as TriageData} from './api';
 import {CasePanel} from './CasePanel';
 import {Impact} from './Impact';
+import {OverviewHeadA, OverviewHeadB} from './OverviewHead';
 import {FollowUpBadges, PageHeader, STATUS_OPTIONS, ScorePill, Stat, StatusBadge, TIER, TierBadge} from './ui';
 
 function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
@@ -102,11 +103,11 @@ export function Overview({tenant, go}: {tenant: string; go: (p: string) => void}
           title={`${top.entity} produced ${topShare.toFixed(1)}% of this tenant's logs`}
           description="A single source producing most logs is usually noise (Proxy/VPN, misconfiguration). Check its cases in the queue." />
       )}
-      {triage ? <OpenStats t={triage} /> : <Spinner />}
-      <VStack gap={3}>
-        <Heading level={3} accessibilityLevel={2}>Impact</Heading>
-        <Impact data={ov.impact} />
-      </VStack>
+      {(() => { const v = localStorage.getItem('pti.mock');
+        if (!triage) return <Spinner />;
+        if (v === 'A') return <OverviewHeadA t={triage} impact={ov.impact} go={go} />;
+        if (v === 'B') return <OverviewHeadB t={triage} impact={ov.impact} go={go} />;
+        return <><OpenStats t={triage} /><VStack gap={3}><Heading level={3} accessibilityLevel={2}>Impact</Heading><Impact data={ov.impact} /></VStack></>; })()}
       {triage && <OldestOpen t={triage} cases={ov.cases} onOpen={setOpen} go={go} />}
       <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={900} padding={6}>
         {open && <CasePanel id={open} />}
