@@ -14,12 +14,12 @@ import {Spinner} from '@astryxdesign/core/Spinner';
 import {Token} from '@astryxdesign/core/Token';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import {ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip} from 'recharts';
-import {api, fmt, type Gap, type Geo, type LocationRow, type PeriodStats, type TrendMonth} from './api';
+import {ResponsiveContainer, LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip} from 'recharts';
+import {api, day, fmt, type Gap, type Geo, type LocationRow, type Overview as OV, type PeriodStats, type Tier, type TrendMonth} from './api';
 import {ThreatMap} from './ThreatMap';
 import {CasePanel} from './CasePanel';
-import {Mitre, SeverityAction} from './Impact';
-import {PageHeader, Stat} from './ui';
+import {InboundTargets, Mitre, SeverityAction, SpecialIocs} from './Impact';
+import {LegendItem, PageHeader, Stat, TIER} from './ui';
 
 const GAP_BADGE: Record<Gap['severity'], 'error' | 'warning' | 'neutral'> = {High: 'error', Medium: 'warning', Low: 'neutral'};
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -52,9 +52,11 @@ export function Insights({tenant}: {tenant: string}) {
   const [trend, setTrend] = useState<TrendMonth[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [ov, setOv] = useState<OV | null>(null);
   const loc = location === ALL ? undefined : location;
   useEffect(() => {
     api.overview(tenant).then(o => {
+      setOv(o);
       const ms = o.months.map(m => m.month).reverse();
       setMonths(ms); setMonth(ms[0] ?? null); setLocation(ALL);
     }).catch(e => setErr(String(e.message ?? e)));
@@ -133,9 +135,57 @@ export function Insights({tenant}: {tenant: string}) {
           </Card>
         </>
       )}
+      {ov && <WholePeriod ov={ov} />}
       <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={760} padding={6}>
         {open && <CasePanel id={open} />}
       </Drawer>
+    </VStack>
+  );
+}
+
+/** Sections that cover every log of the tenant, not only the month and location picked above. */
+function WholePeriod({ov}: {ov: OV}) {
+  const barAxis = {fontSize: 12, fill: 'var(--color-text-secondary)'};
+  return (
+    <VStack gap={4}>
+      <VStack gap={1}>
+        <Heading level={3} accessibilityLevel={2}>Indicators and log volume</Heading>
+        <Text type="supporting" color="secondary">{`All logs of the tenant, ${day(ov.period[0])} → ${day(ov.period[1])}. The month and location filters above do not apply here.`}</Text>
+      </VStack>
+      <SpecialIocs iocs={ov.impact.special_iocs} />
+      <InboundTargets rows={ov.impact.inbound_targets} />
+      <VStack gap={3}>
+        <Heading level={4} accessibilityLevel={2}>Daily logs by priority</Heading>
+        <Grid columns={{minWidth: 300, max: 3, repeat: 'fit'}} gap={4}>
+          {(['P1', 'P2', 'P3'] as Tier[]).map(t => (
+            <Card key={t}>
+              <VStack gap={2}>
+                <HStack hAlign="between"><LegendItem color={TIER[t].color} label={TIER[t].label} /><Text type="supporting" color="secondary">{fmt(ov.tier_logs[t])} logs</Text></HStack>
+                <ResponsiveContainer width="100%" height={140}>
+                  <BarChart data={ov.daily} margin={{top: 5, right: 4, left: 0, bottom: 0}}>
+                    <CartesianGrid vertical={false} stroke="var(--color-border)" />
+                    <XAxis dataKey="day" tick={barAxis} axisLine={false} tickLine={false} tickFormatter={d => d.slice(5)} minTickGap={24} />
+                    <YAxis tick={barAxis} axisLine={false} tickLine={false} width={48} tickFormatter={fmt} />
+                    <Tooltip formatter={(v: number) => [fmt(v), t]} cursor={{fill: 'var(--color-background-muted)'}} />
+                    <Bar dataKey={t} fill={TIER[t].color} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </VStack>
+            </Card>
+          ))}
+        </Grid>
+        <Text type="supporting" color="secondary">Each chart has its own scale.</Text>
+      </VStack>
+      <Card>
+        <VStack gap={3}>
+          <Heading level={4} accessibilityLevel={2}>Top log sources</Heading>
+          <Table density="compact" idKey="entity" data={ov.top_entities as any} columns={[
+            {key: 'entity', header: 'User / host'},
+            {key: 'logs', header: 'Logs', align: 'end', width: pixel(120), renderCell: (r: any) => fmt(r.logs)},
+            {key: 's', header: '% tenant', align: 'end', width: pixel(100), renderCell: (r: any) => `${((100 * r.logs) / ov.logs).toFixed(1)}%`},
+          ] as any} />
+        </VStack>
+      </Card>
     </VStack>
   );
 }

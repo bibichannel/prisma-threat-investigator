@@ -21,23 +21,19 @@ const IOC_TABS: [IocType, string][] = [['domain', 'Domains'], ['ip', 'External I
 const SOURCE: Record<string, string> = {dns: 'DNS query', url: 'URL', file: 'File', traffic: 'Traffic', packet: 'Packet payload'};
 const axis = {fontSize: 12, fill: 'var(--color-text-secondary)'};
 
-/** Impact of threats on the environment: KPIs, special indicators and inbound targets (analyst view). */
+/** Impact of threats on the environment: the headline numbers an analyst checks first (Overview). */
 export function Impact({data}: {data: ImpactData}) {
   return (
-    <VStack gap={5}>
-      <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={4}>
-        <Stat label="Likely compromised hosts" value={fmt(data.compromised_hosts)} hint="Users/hosts with a P1 case, incl. assets hit by allowed inbound attacks" />
-        <Stat label="High/Critical allowed" value={fmt(data.high_allowed)} hint="Logs that reached the target (action alert/allow)" />
-        <Stat label="High/Critical blocked" value={fmt(data.high_blocked)} hint="Logs stopped by the firewall" />
-        <Stat label="Assets attacked from the internet" value={fmt(data.inbound_target_count)} hint={`by ${fmt(data.inbound_source_count)} distinct source IPs`} />
-      </Grid>
-      <SpecialIocs iocs={data.special_iocs} />
-      <InboundTargets rows={data.inbound_targets} />
-    </VStack>
+    <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={4}>
+      <Stat label="Likely compromised hosts" value={fmt(data.compromised_hosts)} hint="Users/hosts with a P1 case, incl. assets hit by allowed inbound attacks" />
+      <Stat label="High/Critical allowed" value={fmt(data.high_allowed)} hint="Logs that reached the target (action alert/allow)" />
+      <Stat label="High/Critical blocked" value={fmt(data.high_blocked)} hint="Logs stopped by the firewall" />
+      <Stat label="Assets attacked from the internet" value={fmt(data.inbound_target_count)} hint={`by ${fmt(data.inbound_source_count)} distinct source IPs`} />
+    </Grid>
   );
 }
 
-function SpecialIocs({iocs}: {iocs: SpecialIoc[]}) {
+export function SpecialIocs({iocs}: {iocs: SpecialIoc[]}) {
   const [type, setType] = useState<string>('domain');
   const counts = useMemo(() => Object.fromEntries(IOC_TABS.map(([t]) => [t, iocs.filter(i => i.type === t).length])), [iocs]);
   const rows = iocs.filter(i => i.type === type).map(i => ({id: `${i.type}:${i.value}`, ...i}));
@@ -67,7 +63,7 @@ function SpecialIocs({iocs}: {iocs: SpecialIoc[]}) {
   );
 }
 
-function InboundTargets({rows}: {rows: ImpactData['inbound_targets']}) {
+export function InboundTargets({rows}: {rows: ImpactData['inbound_targets']}) {
   return (
     <Card>
       <VStack gap={3}>
