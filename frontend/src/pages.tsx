@@ -1,7 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {VStack} from '@astryxdesign/core/VStack';
 import {HStack} from '@astryxdesign/core/HStack';
-import {Grid} from '@astryxdesign/core/Grid';
 import {Text} from '@astryxdesign/core/Text';
 import {Heading} from '@astryxdesign/core/Heading';
 import {Card} from '@astryxdesign/core/Card';
@@ -20,8 +19,8 @@ import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/Segment
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {api, day, fmt, type Group, type Status, type ImportResult, type ImportRow, type Overview as OV, type Tier, type Triage as TriageData} from './api';
 import {CasePanel} from './CasePanel';
-import {Impact} from './Impact';
-import {FollowUpBadges, PageHeader, STATUS_OPTIONS, ScorePill, Stat, StatusBadge, TIER, TierBadge} from './ui';
+import {OverviewHead} from './OverviewHead';
+import {FollowUpBadges, PageHeader, STATUS_OPTIONS, ScorePill, StatusBadge, TierBadge} from './ui';
 
 function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | null>(null);
@@ -37,22 +36,6 @@ function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
 }
 
 /* ================= OVERVIEW (analyst: what needs doing now) ================= */
-const OPEN_TIERS: Tier[] = ['P1', 'P2'];
-
-function OpenStats({t}: {t: TriageData}) {
-  const open = (tier: Tier) => t.open[tier].new + t.open[tier].investigating;
-  return (
-    <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={4}>
-      {OPEN_TIERS.map(tier => (
-        <Stat key={tier} label={`Open ${TIER[tier].label}`} value={fmt(open(tier))}
-          hint={`${fmt(t.open[tier].new)} new, ${fmt(t.open[tier].investigating)} investigating`} />
-      ))}
-      <Stat label="New in the last import" value={fmt(t.new_last_import)} hint="Cases seen for the first time" />
-      <Stat label="P1/P2 with a verdict" value={`${t.decided_pct}%`} hint={`of ${fmt(t.p1_p2_total)} P1/P2 cases`} />
-    </Grid>
-  );
-}
-
 function OldestOpen({t, cases, onOpen, go}: {t: TriageData; cases: Record<Tier, number>; onOpen: (id: string) => void; go: (p: string) => void}) {
   const total = cases.P1 + cases.P2 + cases.P3;
   return (
@@ -102,11 +85,7 @@ export function Overview({tenant, go}: {tenant: string; go: (p: string) => void}
           title={`${top.entity} produced ${topShare.toFixed(1)}% of this tenant's logs`}
           description="A single source producing most logs is usually noise (Proxy/VPN, misconfiguration). Check its cases in the queue." />
       )}
-      {triage ? <OpenStats t={triage} /> : <Spinner />}
-      <VStack gap={3}>
-        <Heading level={3} accessibilityLevel={2}>Impact</Heading>
-        <Impact data={ov.impact} />
-      </VStack>
+      {triage ? <OverviewHead t={triage} impact={ov.impact} /> : <Spinner />}
       {triage && <OldestOpen t={triage} cases={ov.cases} onOpen={setOpen} go={go} />}
       <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={900} padding={6}>
         {open && <CasePanel id={open} />}
