@@ -2,7 +2,7 @@
 this business site, this scanner the customer runs, this known file).
 
 A rule combines signals (threat, category, user, domain, URL, IP, hash) and a log is explained only when it matches
-all of them. Adding a rule closes, as false positive, every open case of the tenant whose logs are all explained by the
+all of them. Adding a rule closes, as benign, every open case of the tenant whose logs are all explained by the
 allowlist and that the new entry touches. After each import the allowlist is applied again, so new cases for the
 same indicator are closed automatically. Removing an entry does not reopen cases.
 """
