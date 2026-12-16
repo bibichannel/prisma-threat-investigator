@@ -69,20 +69,28 @@ the 3-month retention window; cases are searchable for good.
 
 ## Insights
 
-*For the customer: is it getting better?* Pick a month and optionally a Prisma Access location.
+*For the customer: is it getting better?* Pick a month and optionally a Prisma Access location. The page has two
+parts: **Cases** first, then **Logs**. Cards marked *All months* cover every log of the tenant; the month and
+location filters do not apply to them.
 
-- **KPIs** compared with the month before: threat logs, High/Critical allowed and blocked, P1 cases, median time
-  to verdict (hours from a case's first import to its verdict).
-- **6-month trend**: High/Critical allowed, P1+P2 cases, false-positive rate, median time to verdict.
+**Cases**
+
+- **KPIs** compared with the month before: P1 and P2 cases, median time to verdict (hours from a case's first import
+  to its verdict), false-positive rate.
+- **Trend**: P1+P2 cases, false-positive rate, median time to verdict.
+- MITRE ATT&CK techniques (cases per technique).
+- *All months*: **Special IOCs**, indicators from P1/P2 cases and from packet payloads of any case (proxy/VPN and
+  noise left out).
+
+**Logs**
+
+- **KPIs**: threat logs, High/Critical allowed and blocked, number of policy gaps.
+- **Trend**: threat logs, High/Critical allowed.
 - **Policy gaps** G1-G7 with evidence and recommendations (see [Policy gaps](#docs/policy-gaps)).
-- **Prisma Access locations** table.
-- **Threat map**: source countries of inbound attacks, or destination countries of allowed threat traffic, from the
-  SLS location columns.
-- Categories, weekday × hour pattern, severity × action, MITRE techniques, top users.
-- **Indicators and log volume** (all logs of the tenant; the month and location filters do not apply):
-  - *Special IOCs*: indicators from P1/P2 cases and from packet payloads of any case (proxy/VPN and noise left out).
-  - *Inbound attacks by target*: internal systems hit from the internet.
-  - Daily logs per tier and the top log sources.
+- **Where threats hit**: Prisma Access locations table, and a threat map of source countries of inbound attacks or
+  destination countries of allowed threat traffic, from the SLS location columns.
+- **Statistics**: categories, weekday × hour pattern, severity × action, top users.
+- *All months*: inbound attacks by target, daily logs per tier, top log sources.
 
 ## Reports
 
