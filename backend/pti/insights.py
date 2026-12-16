@@ -1,20 +1,22 @@
 """Customer-facing insights beyond one month's statistics: Prisma Access locations, countries (threat map),
-the monthly trend with time to resolve, and the analyst's open-work view.
+the monthly trend with time to resolve, what is rising month over month, and the analyst's open-work view.
 """
 from __future__ import annotations
 
+import calendar
 import re
 import statistics
 from datetime import datetime
 
 from . import gaps, verdicts
-from .cases import GROUPED_LOGS
-from .period import Period
+from .cases import GROUPED_LOGS, NOISE_CATEGORIES
+from .period import InvalidPeriod, Period
 
 ALLOWED = ("alert", "allow")
 HIGH = ("High", "Critical")
 TREND_MONTHS = 6
 OLDEST_OPEN = 10
+RISING_THREATS = 20  # threat names listed by `rising`; techniques are few, so all are listed
 # Codes the firewall uses for places that are not countries; real ISO codes go on the map.
 SPECIAL_LOCATIONS = {"A1": "Anonymous proxy", "A2": "Satellite provider", "O1": "Other country",
                      "EU": "Europe (unspecified)", "AP": "Asia/Pacific (unspecified)"}
@@ -128,6 +130,69 @@ def trend(con, tenant: str, location: str | None = None, months: int = TREND_MON
                     "mttr_hours": round(statistics.median(hours), 1) if hours else None,
                     "gaps": [g["id"] for g in found]})
     return out
+
+
+# ---- rising month over month -------------------------------------------------------------------
+
+def _month_period(tenant: str, month: str, location: str | None) -> Period:
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month or ""):
+        raise InvalidPeriod("month must look like 2026-11")
+    y, m = map(int, month.split("-"))
+    return Period(tenant, f"{month}-01", f"{month}-{calendar.monthrange(y, m)[1]:02d}", location)
+
+
+def _previous_month(month: str) -> str:
+    y, m = map(int, month.split("-"))
+    return f"{y - (m == 1)}-{(m - 2) % 12 + 1:02d}"
+
+
+def _compare(now: dict, before: dict) -> list[dict]:
+    """Rows of this month vs the month before, biggest rise first (new entries win a tie)."""
+    out = []
+    for key in now.keys() | before.keys():
+        here, was = now.get(key), before.get(key)
+        row = dict(here or was)
+        if not here and "cases" in row:
+            row["cases"] = 0
+        logs, prev = (here or {}).get("logs", 0), (was or {}).get("logs", 0)
+        row.update(logs=logs, previous_logs=prev, change=logs - prev,
+                   change_pct=round(100 * (logs - prev) / prev, 1) if prev else None, new=bool(logs) and not prev)
+        out.append(row)
+    out.sort(key=lambda r: (-r["change"], not r["new"], -r["logs"], str(r.get("technique") or r.get("threat"))))
+    return out
+
+
+def _month_counts(con, p: Period) -> tuple[dict, dict]:
+    """Logs and cases per MITRE technique, and logs per threat name, for one period (noise left out)."""
+    noise = ", ".join("?" * len(NOISE_CATEGORIES))
+    noise_params = sorted(NOISE_CATEGORIES)
+    techniques = con.execute(f"""
+        WITH g AS ({GROUPED_LOGS} {p.where} AND coalesce(threat_category, '') NOT IN ({noise}))
+        SELECT c.mitre, any_value(c.mitre_name), count(*), count(DISTINCT c.id) FROM g JOIN cases c
+          ON c.tenant = g.tenant AND c.entity = g.entity AND c.category = g.category AND c.threat = g.threat
+        WHERE coalesce(c.mitre, '') <> '' GROUP BY c.mitre""", [*p.params, *noise_params]).fetchall()
+    threats = con.execute(f"""
+        SELECT threat_name_firewall, mode(threat_category), count(*) FROM logs
+        {p.where} AND coalesce(threat_category, '') NOT IN ({noise}, 'dns-proxy')
+          AND coalesce(threat_name_firewall, '') <> ''
+        GROUP BY 1""", [*p.params, *noise_params]).fetchall()
+    return ({t: {"technique": t, "name": n, "logs": logs, "cases": k} for t, n, logs, k in techniques},
+            {t: {"threat": t, "category": c, "logs": logs} for t, c, logs in threats})
+
+
+def rising(con, tenant: str, month: str, location: str | None = None) -> dict:
+    """MITRE techniques and threat names (malware families) in `month` ("2026-11") against the month before:
+    logs in each, the change, and whether the entry is new. Noise categories are left out of both lists, and
+    proxy/VPN avoidance out of the threat names (it is one technique, not a family)."""
+    p_now = _month_period(tenant, month, location)
+    prev = _previous_month(month)
+    p_prev = _month_period(tenant, prev, location)
+    has_prev = con.execute(f"SELECT count(*) > 0 FROM logs {p_prev.where}", p_prev.params).fetchone()[0]
+    tech_now, threat_now = _month_counts(con, p_now)
+    tech_prev, threat_prev = _month_counts(con, p_prev) if has_prev else ({}, {})
+    return {"month": month, "previous": prev if has_prev else None,
+            "techniques": _compare(tech_now, tech_prev),
+            "threats": _compare(threat_now, threat_prev)[:RISING_THREATS]}
 
 
 # ---- analyst's open work ------------------------------------------------------------------------

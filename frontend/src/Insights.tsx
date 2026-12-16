@@ -16,7 +16,7 @@ import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {TabList, Tab} from '@astryxdesign/core/TabList';
 import {ResponsiveContainer, LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip} from 'recharts';
-import {api, day, fmt, type Gap, type Geo, type LocationRow, type Overview as OV, type PeriodStats, type Tier, type TrendMonth} from './api';
+import {api, day, fmt, type Gap, type Geo, type LocationRow, type Overview as OV, type PeriodStats, type Rising, type RisingRow, type Tier, type TrendMonth} from './api';
 import {ThreatMap} from './ThreatMap';
 import {CasePanel} from './CasePanel';
 import {InboundTargets, Mitre, SeverityAction, SpecialIocs} from './Impact';
@@ -51,6 +51,7 @@ export function Insights({tenant}: {tenant: string}) {
   const [stats, setStats] = useState<PeriodStats | null>(null);
   const [geo, setGeo] = useState<Geo | null>(null);
   const [trend, setTrend] = useState<TrendMonth[] | null>(null);
+  const [rising, setRising] = useState<Rising | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [ov, setOv] = useState<OV | null>(null);
@@ -73,10 +74,10 @@ export function Insights({tenant}: {tenant: string}) {
   useEffect(() => {
     if (!month) return;
     const [from, to] = monthRange(month);
-    setGaps(null); setStats(null); setGeo(null);
+    setGaps(null); setStats(null); setGeo(null); setRising(null);
     let alive = true;  // a slower answer for an earlier choice must not overwrite the current one
-    Promise.all([api.gaps(tenant, from, to, loc), api.stats(tenant, from, to, loc), api.geo(tenant, from, to, loc)])
-      .then(([g, s, m]) => { if (alive) { setGaps(g); setStats(s); setGeo(m); } }).catch(e => setErr(String(e.message ?? e)));
+    Promise.all([api.gaps(tenant, from, to, loc), api.stats(tenant, from, to, loc), api.geo(tenant, from, to, loc), api.rising(tenant, month, loc)])
+      .then(([g, s, m, r]) => { if (alive) { setGaps(g); setStats(s); setGeo(m); setRising(r); } }).catch(e => setErr(String(e.message ?? e)));
     return () => { alive = false; };
   }, [tenant, month, loc]);
   useEffect(() => {
@@ -118,6 +119,7 @@ export function Insights({tenant}: {tenant: string}) {
           </Grid>
           <Trend months={upTo} charts={CASE_TRENDS} />
           <Mitre rows={stats.mitre} />
+          {rising && <RisingTables rising={rising} />}
           {ov && <>
             <AllLogsNote ov={ov} />
             <SpecialIocs iocs={ov.impact.special_iocs} />
@@ -324,6 +326,46 @@ function GapCard({gap, onOpen}: {gap: Gap; onOpen: (id: string) => void}) {
             <Text type="supporting" color="secondary">Example cases:</Text>
             {gap.case_ids.map(id => <Button key={id} size="sm" variant="ghost" label={id} onClick={() => onOpen(id)} />)}
           </HStack>
+        )}
+      </VStack>
+    </Card>
+  );
+}
+
+function changeCell(r: RisingRow) {
+  if (r.new) return <Badge variant="warning" label="New" />;
+  if (!r.change) return <Text color="secondary">0</Text>;
+  const pct = r.change_pct == null ? '' : ` (${r.change_pct > 0 ? '+' : ''}${Math.round(r.change_pct)}%)`;
+  return <Text color={r.change > 0 ? undefined : 'secondary'} weight={r.change > 0 ? 'semibold' : undefined}>{`${r.change > 0 ? '+' : ''}${fmt(r.change)}${pct}`}</Text>;
+}
+
+/** MITRE techniques and threat names (malware families) of this month against the month before. */
+function RisingTables({rising}: {rising: Rising}) {
+  const counts = [
+    {key: 'logs', header: monthShort(rising.month), align: 'end', width: pixel(90), renderCell: (r: RisingRow) => fmt(r.logs)},
+    {key: 'previous_logs', header: rising.previous ? monthShort(rising.previous) : 'Month before', align: 'end', width: pixel(110), renderCell: (r: RisingRow) => rising.previous ? fmt(r.previous_logs) : '—'},
+    {key: 'change', header: 'Change', align: 'end', width: pixel(130), renderCell: changeCell},
+  ];
+  return (
+    <Card>
+      <VStack gap={3}>
+        <VStack gap={1}>
+          <Heading level={4} accessibilityLevel={2}>Rising since last month</Heading>
+          <Text type="supporting" color="secondary">{rising.previous
+            ? 'Logs per attacker technique and per threat name (malware family), this month against the month before. Biggest rise first; noise categories are left out.'
+            : 'There are no logs for the month before, so everything shows as new. The comparison starts with the second month of logs.'}</Text>
+        </VStack>
+        {rising.techniques.length === 0 && rising.threats.length === 0 ? <Text color="secondary">No technique or threat this month.</Text> : (
+          <Grid columns={{minWidth: 420, max: 2, repeat: 'fit'}} gap={4}>
+            <Table density="compact" idKey="technique" data={rising.techniques as any} textOverflow="truncate" columns={[
+              {key: 'technique', header: 'MITRE technique', width: proportional(1), renderCell: (r: Rising['techniques'][number]) => <span title={r.name}>{`${r.technique} ${r.name}`}</span>},
+              ...counts,
+            ] as any} />
+            <Table density="compact" idKey="threat" data={rising.threats as any} textOverflow="truncate" columns={[
+              {key: 'threat', header: 'Threat name', width: proportional(1), renderCell: (r: Rising['threats'][number]) => <span title={`${r.threat} · ${r.category}`}>{r.threat}</span>},
+              ...counts,
+            ] as any} />
+          </Grid>
         )}
       </VStack>
     </Card>

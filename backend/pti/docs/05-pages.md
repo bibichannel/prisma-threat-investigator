@@ -81,6 +81,9 @@ cover every log of the tenant; the month and location filters do not apply to th
   to its verdict), false-positive rate.
 - **Trend**: P1+P2 cases, false-positive rate, median time to verdict.
 - MITRE ATT&CK techniques (cases per technique).
+- **Rising since last month**: MITRE techniques and threat names (malware families) with logs this month and the
+  month before, the change, and a *New* badge for entries the month before did not have. Biggest rise first. Noise
+  categories are left out of both, and proxy/VPN avoidance out of the threat names (it shows as technique T1090).
 - *All months*: **Special IOCs**, indicators from P1/P2 cases and from packet payloads of any case (proxy/VPN and
   noise left out).
 
@@ -102,8 +105,8 @@ findings from the numbers. Choose the cases and policy changes, edit the title, 
 download:
 
 - **Word report** (English): cover; 1 executive summary (assessment, KPIs, key findings, top risks, priority
-  actions); 2 threat landscape (trend, categories, severity, MITRE); 3 notable incidents; 4 exposure (locations,
-  users, systems attacked from the internet, countries); 5 recommendations with effort and expected effect;
+  actions); 2 threat landscape (trend, categories, severity, MITRE, what is rising this month); 3 notable
+  incidents; 4 exposure (locations, users, systems attacked from the internet, countries); 5 recommendations with effort and expected effect;
   6 follow-up on last month's policy gaps; appendices (IOCs, methodology, glossary).
 - **Excel**: Cases, IOCs, Policy changes, Statistics, Trend, Locations, Countries.
 - **Anonymised Word / Excel**: the same with users, internal addresses, host names, rule and site names replaced by

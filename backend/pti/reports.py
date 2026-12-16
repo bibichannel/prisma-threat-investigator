@@ -138,6 +138,7 @@ def content(con, report: dict) -> dict:
             "stats": stats.period_stats(con, tenant, dfrom, dto, loc), "month": _month_name(dfrom),
             "trend": [m for m in insights.trend(con, tenant, loc) if m["month"] <= dfrom[:7]],
             "locations": [s for s in sites if not loc or s["location"] == loc],
+            "rising": insights.rising(con, tenant, dfrom[:7], loc),
             "geo": insights.geo(con, tenant, dfrom, dto, loc)}
 
 
@@ -493,6 +494,7 @@ def to_docx(c: dict) -> bytes:
         doc.add_heading("Attacker techniques (MITRE ATT&CK)", level=2)
         table(["Technique", "Name", "Cases", "Logs"],
               [[m["technique"], m["name"], m["cases"], f"{m['logs']:,}"] for m in st["mitre"]])
+    _rising_section(doc, c["rising"], para, table)
     busiest = _busiest_hours(st["hour_of_week"], top=5)
     if busiest:
         para(", ".join(f"{d} {h:02d}:00 ({n:,})" for d, h, n in busiest) + ".",
@@ -598,6 +600,29 @@ def to_docx(c: dict) -> bytes:
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()
+
+
+RISING_ROWS = 5
+
+
+def _rising_section(doc, rising: dict, para, table) -> None:
+    """Techniques and threat names that grew compared with the month before (Insights shows the full lists)."""
+    doc.add_heading("Rising this month", level=2)
+    if rising["previous"] is None:
+        para("Techniques and threats are compared with the month before once two months of logs have been imported.",
+             italic=True)
+        return
+
+    def change(x):
+        return "New this month" if x["new"] else f"+{x['change']:,} ({x['change_pct']:+.0f}%)"
+    up = [[f"{t['technique']} {t['name']}", f"{t['logs']:,}", f"{t['previous_logs']:,}", change(t)]
+          for t in rising["techniques"] if t["change"] > 0][:RISING_ROWS]
+    up += [[t["threat"], f"{t['logs']:,}", f"{t['previous_logs']:,}", change(t)]
+           for t in rising["threats"] if t["change"] > 0][:RISING_ROWS]
+    if not up:
+        para("No attacker technique or threat grew compared with the month before.")
+        return
+    table(["Technique / threat", "Logs this month", "Month before", "Change"], up, widths=[9, 2.5, 2.5, 2.5])
 
 
 def _month_before(trend: list[dict], month: str) -> dict | None:

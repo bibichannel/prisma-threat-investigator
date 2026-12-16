@@ -70,6 +70,12 @@ export type Gap = {
   logs: number; users: number; share: number; rules: string[]; categories: string[]; case_ids: string[]; indicators?: string[];
   locations?: {threat: string; allowed_at: string[]; blocked_at: string[]; allowed_logs: number}[];
 };
+export type RisingRow = {logs: number; previous_logs: number; change: number; change_pct: number | null; new: boolean};
+export type Rising = {
+  month: string; previous: string | null;
+  techniques: (RisingRow & {technique: string; name: string; cases: number})[];
+  threats: (RisingRow & {threat: string; category: string})[];
+};
 export type LocationRow = {location: string; logs: number; users: number; high_allowed: number; high_blocked: number; allowed_pct: number; cases: {P1: number; P2: number}};
 export type Geo = {
   inbound: {country: string; logs: number; sources: number; allowed: number}[];
@@ -164,6 +170,7 @@ export const api = {
   cases: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Case[]>('cases', {tenant, date_from, date_to, location}),
   locations: (tenant: string, date_from?: string, date_to?: string) => get<LocationRow[]>('locations', {tenant, date_from, date_to}),
   geo: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Geo>('geo', {tenant, date_from, date_to, location}),
+  rising: (tenant: string, month: string, location?: string) => get<Rising>('rising', {tenant, month, location}),
   trend: (tenant: string, location?: string) => get<TrendMonth[]>('trend', {tenant, location}),
   triage: (tenant: string) => get<Triage>('triage', {tenant}),
   reports: (tenant: string) => get<Report[]>('reports', {tenant}),

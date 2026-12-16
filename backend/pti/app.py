@@ -285,6 +285,10 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     def get_trend(tenant: str, location: str | None = None):
         return insights.trend(con.cursor(), tenant, location)
 
+    @app.get("/api/rising")
+    def get_rising(tenant: str, month: str, location: str | None = None):
+        return insights.rising(con.cursor(), tenant, month, location)
+
     @app.get("/api/triage")
     def get_triage(tenant: str):
         return insights.triage(con.cursor(), tenant, now())

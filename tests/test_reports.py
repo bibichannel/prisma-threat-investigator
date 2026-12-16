@@ -133,3 +133,16 @@ def test_excel_sheets(client):
 def test_unknown_report_and_bad_month(client):
     assert client.get("/api/reports/999").status_code == 404
     assert client.post("/api/reports", json={"tenant": "tenant-a", "month": "Nov"}).status_code == 422
+
+
+def test_word_report_lists_what_is_rising(client):
+    upload(client, to_csv(in_month(malware_dns(n=1), "2026-10") + malware_dns(n=3) + high_allowed()))
+    text = text_of(word(client, draft(client)["id"]))
+    assert "Rising this month" in text
+    assert "T1059" in text and "New this month" in text
+    assert "Inline Cloud Analyzed CMD Injection Traffic Detection" in text
+
+
+def test_word_report_without_a_previous_month_says_so(client):
+    setup(client)
+    assert "compared with the month before once" in text_of(word(client, draft(client)["id"]))
