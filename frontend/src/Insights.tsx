@@ -16,7 +16,7 @@ import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {TabList, Tab} from '@astryxdesign/core/TabList';
 import {ResponsiveContainer, LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip} from 'recharts';
-import {api, day, fmt, type Gap, type Geo, type LocationRow, type Overview as OV, type PeriodStats, type Rising, type RisingRow, type Tier, type TrendMonth} from './api';
+import {api, day, fmt, type Gap, type Geo, type LocationRow, type Overview as OV, type PeriodStats, type Reduction, type Rising, type RisingRow, type Tier, type TrendMonth} from './api';
 import {ThreatMap} from './ThreatMap';
 import {CasePanel} from './CasePanel';
 import {InboundTargets, Mitre, SeverityAction, SpecialIocs} from './Impact';
@@ -52,6 +52,7 @@ export function Insights({tenant}: {tenant: string}) {
   const [geo, setGeo] = useState<Geo | null>(null);
   const [trend, setTrend] = useState<TrendMonth[] | null>(null);
   const [rising, setRising] = useState<Rising | null>(null);
+  const [cut, setCut] = useState<Reduction | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [ov, setOv] = useState<OV | null>(null);
@@ -74,10 +75,10 @@ export function Insights({tenant}: {tenant: string}) {
   useEffect(() => {
     if (!month) return;
     const [from, to] = monthRange(month);
-    setGaps(null); setStats(null); setGeo(null); setRising(null);
+    setGaps(null); setStats(null); setGeo(null); setRising(null); setCut(null);
     let alive = true;  // a slower answer for an earlier choice must not overwrite the current one
-    Promise.all([api.gaps(tenant, from, to, loc), api.stats(tenant, from, to, loc), api.geo(tenant, from, to, loc), api.rising(tenant, month, loc)])
-      .then(([g, s, m, r]) => { if (alive) { setGaps(g); setStats(s); setGeo(m); setRising(r); } }).catch(e => setErr(String(e.message ?? e)));
+    Promise.all([api.gaps(tenant, from, to, loc), api.stats(tenant, from, to, loc), api.geo(tenant, from, to, loc), api.rising(tenant, month, loc), api.gapReduction(tenant, from, to, loc)])
+      .then(([g, s, m, r, c]) => { if (alive) { setGaps(g); setStats(s); setGeo(m); setRising(r); setCut(c); } }).catch(e => setErr(String(e.message ?? e)));
     return () => { alive = false; };
   }, [tenant, month, loc]);
   useEffect(() => {
@@ -138,6 +139,7 @@ export function Insights({tenant}: {tenant: string}) {
           <VStack gap={3}>
             <Heading level={4} accessibilityLevel={3}>Policy gaps</Heading>
             {gaps.length === 0 && <Text color="secondary">No policy gap found for this month.</Text>}
+            {gaps.length > 0 && cut && <ReductionSummary total={cut} logs={stats.kpis.logs} highAllowed={stats.kpis.high_allowed} />}
             {gaps.map(g => <GapCard key={g.id} gap={g} onOpen={setOpen} />)}
           </VStack>
           <Heading level={4} accessibilityLevel={3}>Where threats hit</Heading>
@@ -297,6 +299,34 @@ function Locations({rows, onPick}: {rows: LocationRow[]; onPick: (loc: string) =
   );
 }
 
+function ReductionSummary({total, logs, highAllowed}: {total: Reduction; logs: number; highAllowed: number}) {
+  const pct = (n: number, of: number, what: string) => of ? `${Math.round((100 * n) / of)}% of ${what}` : undefined;
+  return (
+    <Card>
+      <VStack gap={3}>
+        <VStack gap={1}>
+          <Heading level={4} accessibilityLevel={2}>If every fix had been in place this month</Heading>
+          <Text type="supporting" color="secondary">Expected reduction of all the gaps below together; a log that two gaps cover is counted once.</Text>
+        </VStack>
+        <Grid columns={{minWidth: 160, max: 4, repeat: 'fit'}} gap={4}>
+          <Stat label="Fewer threat events" value={fmt(total.events)} hint={pct(total.events, logs, "the month's logs")} />
+          <Stat label="Fewer allowed events" value={fmt(total.allowed)} />
+          <Stat label="Fewer High/Critical allowed" value={fmt(total.high_allowed)} hint={pct(total.high_allowed, highAllowed, 'those let through')} />
+          <Stat label="Cases fully covered" value={fmt(total.cases)} />
+        </Grid>
+      </VStack>
+    </Card>
+  );
+}
+
+function reductionParts(r: Reduction): string[] {
+  const parts: string[] = [];
+  if (r.events) parts.push(`${fmt(r.events)} fewer threat events`);
+  if (r.allowed) parts.push(`${fmt(r.allowed)} fewer allowed (${fmt(r.high_allowed)} High/Critical)`);
+  if (r.cases) parts.push(`${fmt(r.cases)} ${r.cases === 1 ? 'case' : 'cases'} fully covered`);
+  return parts;
+}
+
 function GapCard({gap, onOpen}: {gap: Gap; onOpen: (id: string) => void}) {
   return (
     <Card>
@@ -308,6 +338,10 @@ function GapCard({gap, onOpen}: {gap: Gap; onOpen: (id: string) => void}) {
         </HStack>
         <Text>{gap.evidence}</Text>
         <Text><b>Recommendation:</b> {gap.recommendation}</Text>
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <Badge variant="neutral" label={`Effort ${gap.effort}`} />
+          <Text type="supporting"><b>Expected reduction:</b> {reductionParts(gap.reduction).join(' · ') || 'none: this fix adds inspection rather than removing events'}</Text>
+        </HStack>
         {gap.rules.length > 0 && (
           <HStack gap={1} vAlign="center" wrap="wrap"><Text type="supporting" color="secondary">Rules:</Text>{gap.rules.map(r => <Token key={r} size="sm" label={r} />)}</HStack>
         )}
@@ -356,7 +390,7 @@ function RisingTables({rising}: {rising: Rising}) {
             : 'There are no logs for the month before, so everything shows as new. The comparison starts with the second month of logs.'}</Text>
         </VStack>
         {rising.techniques.length === 0 && rising.threats.length === 0 ? <Text color="secondary">No technique or threat this month.</Text> : (
-          <Grid columns={{minWidth: 420, max: 2, repeat: 'fit'}} gap={4}>
+          <Grid columns={{minWidth: 560, max: 2, repeat: 'fit'}} gap={4}>
             <Table density="compact" idKey="technique" data={rising.techniques as any} textOverflow="truncate" columns={[
               {key: 'technique', header: 'MITRE technique', width: proportional(1), renderCell: (r: Rising['techniques'][number]) => <span title={r.name}>{`${r.technique} ${r.name}`}</span>},
               ...counts,

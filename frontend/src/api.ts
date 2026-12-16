@@ -69,7 +69,9 @@ export type Gap = {
   id: string; severity: 'High' | 'Medium' | 'Low'; title: string; evidence: string; recommendation: string;
   logs: number; users: number; share: number; rules: string[]; categories: string[]; case_ids: string[]; indicators?: string[];
   locations?: {threat: string; allowed_at: string[]; blocked_at: string[]; allowed_logs: number}[];
+  effort: 'Low' | 'Medium' | 'High'; reduction: Reduction;
 };
+export type Reduction = {events: number; allowed: number; high_allowed: number; cases: number};
 export type RisingRow = {logs: number; previous_logs: number; change: number; change_pct: number | null; new: boolean};
 export type Rising = {
   month: string; previous: string | null;
@@ -166,6 +168,7 @@ export const api = {
   enrichRun: (tenant: string) => post<EnrichStatus>('enrich/run', {tenant}),
   enrichStatus: () => get<EnrichStatus>('enrich/status'),
   gaps: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Gap[]>('gaps', {tenant, date_from, date_to, location}),
+  gapReduction: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Reduction>('gaps/reduction', {tenant, date_from, date_to, location}),
   stats: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<PeriodStats>('stats', {tenant, date_from, date_to, location}),
   cases: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Case[]>('cases', {tenant, date_from, date_to, location}),
   locations: (tenant: string, date_from?: string, date_to?: string) => get<LocationRow[]>('locations', {tenant, date_from, date_to}),

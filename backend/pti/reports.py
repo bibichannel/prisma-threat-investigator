@@ -49,7 +49,7 @@ def create(con, tenant: str, month: str, location: str | None = None) -> dict:
         candidates = [c for c in candidates if c["id"] in here]
     candidates.sort(key=lambda c: (PRESELECT_TIERS.index(c["tier"]), -c["score"]))
     picked = [c["id"] for c in candidates[:PRESELECT_LIMIT]]
-    found = gaps.detect(con, tenant, date_from, date_to, location)
+    found = gaps.detect(con, tenant, date_from, date_to, location, reduction=False)
     st = stats.period_stats(con, tenant, date_from, date_to, location)
     where = f"{tenant}, {location}" if location else tenant
     rid = con.execute("""INSERT INTO reports (tenant, date_from, date_to, location, title, key_points, narrative,
@@ -132,8 +132,9 @@ def content(con, report: dict) -> dict:
     detail.sort(key=lambda c: (order.get(c["tier"], 3), -c["score"]))
     found = gaps.detect(con, tenant, dfrom, dto, loc)
     selected_gaps = [g for g in found if g["id"] in report["gap_ids"]]
+    reduction = gaps.total_reduction(con, tenant, dfrom, dto, loc, [g["id"] for g in selected_gaps])
     sites = insights.locations(con, tenant, dfrom, dto)
-    return {"report": report, "cases": detail, "gaps": selected_gaps, "all_gaps": found,
+    return {"report": report, "cases": detail, "gaps": selected_gaps, "all_gaps": found, "reduction": reduction,
             "previous_gaps": _previous_gaps(con, tenant, dfrom, loc),
             "stats": stats.period_stats(con, tenant, dfrom, dto, loc), "month": _month_name(dfrom),
             "trend": [m for m in insights.trend(con, tenant, loc) if m["month"] <= dfrom[:7]],
@@ -149,7 +150,7 @@ def _previous_gaps(con, tenant: str, date_from: str, location: str | None) -> li
     pfrom, pto = month_range(prev)
     p = Period(tenant, pfrom, pto, location)
     has_logs = con.execute(f"SELECT count(*) FROM logs {p.where}", p.params).fetchone()[0]
-    return gaps.detect(con, tenant, pfrom, pto, location) if has_logs else None
+    return gaps.detect(con, tenant, pfrom, pto, location, reduction=False) if has_logs else None
 
 
 STATUS_LABEL = {"new": "Open", "investigating": "Investigating", "tp_resolved": "Resolved (true positive)",
@@ -209,10 +210,13 @@ def to_xlsx(c: dict) -> bytes:
           [13, 9, 46, 13, 30, 80])
     sheet(wb.create_sheet("Policy changes"), ["Gap", "Severity", "Finding", "Evidence", "Recommendation", "Effort",
                                               "Expected effect", "Rules involved", "Logs", "Users / hosts",
-                                              "Example cases"],
+                                              "Example cases", *REDUCTION_COLUMNS],
           [[g["id"], g["severity"], g["title"], g["evidence"], g["recommendation"], g["effort"], g["effect"],
-            ", ".join(g["rules"]), g["logs"], g["users"], ", ".join(g["case_ids"])] for g in c["gaps"]],
-          [7, 10, 40, 50, 70, 10, 45, 30, 10, 12, 30])
+            ", ".join(g["rules"]), g["logs"], g["users"], ", ".join(g["case_ids"]),
+            *(g["reduction"][k] for k in REDUCTION_KEYS)] for g in c["gaps"]]
+          + ([["All selected (each log once)", *[None] * 10, *(c["reduction"][k] for k in REDUCTION_KEYS)]]
+             if c["gaps"] else []),
+          [7, 10, 40, 50, 70, 10, 45, 30, 10, 12, 30, 14, 14, 16, 14])
     st = c["stats"]
     ws = wb.create_sheet("Statistics")
     k = st["kpis"]
@@ -551,9 +555,12 @@ def to_docx(c: dict) -> bytes:
     if not c["gaps"]:
         para("No policy change is recommended for this period.")
     else:
-        table(["Priority", "Finding", "Recommendation", "Effort", "Expected effect", "Owner"],
+        table(["Priority", "Finding", "Recommendation", "Effort", "Expected effect", "Expected reduction", "Owner"],
               [[g["severity"], f"{g['id']}: {g['title']}", g["recommendation"], g["effort"], g["effect"],
-                "Firewall team"] for g in c["gaps"]], widths=[1.6, 3.2, 5.6, 1.5, 3.2, 1.9])
+                reduction_text(g["reduction"]), "Firewall team"] for g in c["gaps"]],
+              widths=[1.5, 2.8, 4.6, 1.3, 2.8, 2.6, 1.4])
+        para(reduction_text(c["reduction"]) + ". A log covered by several changes is counted once.",
+             bold_lead="If the selected changes had been in place this month: ")
         for g in c["gaps"]:
             doc.add_heading(f"{g['id']}: {g['title']}", level=3)
             para(g["evidence"], bold_lead="Evidence: ")
@@ -603,6 +610,21 @@ def to_docx(c: dict) -> bytes:
 
 
 RISING_ROWS = 5
+REDUCTION_KEYS = ("events", "allowed", "high_allowed", "cases")
+REDUCTION_COLUMNS = ["Fewer threat events", "Fewer allowed events", "Fewer High/Critical allowed",
+                     "Cases fully covered"]
+
+
+def reduction_text(r: dict) -> str:
+    """One line for an expected reduction (see gaps.KIND)."""
+    parts = []
+    if r["events"]:
+        parts.append(f"{r['events']:,} fewer threat events")
+    if r["allowed"]:
+        parts.append(f"{r['allowed']:,} fewer allowed events ({r['high_allowed']:,} High/Critical)")
+    if r["cases"]:
+        parts.append(f"{r['cases']:,} case{'s' if r['cases'] != 1 else ''} fully covered")
+    return ", ".join(parts) or "No fewer events: the change adds inspection rather than removing events"
 
 
 def _rising_section(doc, rising: dict, para, table) -> None:

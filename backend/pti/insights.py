@@ -122,7 +122,7 @@ def trend(con, tenant: str, location: str | None = None, months: int = TREND_MON
         benign = sum(1 for status, *_ in decided if status == "benign")
         y, m = map(int, month.split("-"))
         last_day = (datetime(y + m // 12, m % 12 + 1, 1) - datetime(y, m, 1)).days
-        found = gaps.detect(con, tenant, f"{month}-01", f"{month}-{last_day:02d}", location)
+        found = gaps.detect(con, tenant, f"{month}-01", f"{month}-{last_day:02d}", location, reduction=False)
         out.append({"month": month, "logs": logs, "high_allowed": high_allowed,
                     "cases": {"P1": p1, "P2": p2, "P3": p3}, "decided": len(decided),
                     "false_positive_rate": round(100 * fps / len(decided), 1) if decided else None,

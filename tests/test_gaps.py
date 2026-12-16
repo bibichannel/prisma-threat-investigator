@@ -77,3 +77,45 @@ def test_bad_dates_are_rejected(client):
     upload(client, to_csv(malware_dns()))
     assert client.get("/api/gaps", params={"tenant": "tenant-a", "date_from": "November"}).status_code == 422
     assert client.get("/api/stats", params={"tenant": "tenant-a", "date_to": "2026-13-01"}).status_code == 422
+
+
+def reduction(client, **params):
+    r = client.get("/api/gaps/reduction", params={"tenant": "tenant-a", **params})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_each_gap_estimates_what_its_fix_would_have_reduced(client):
+    upload(client, to_csv(high_allowed() + proxy_noise(n=60) + malware_dns()))
+    g = gaps(client)
+    # Blocking the High/Critical threats stops the events getting through; they are still logged, as blocked.
+    assert g["G1"]["reduction"] == {"events": 0, "allowed": 2, "high_allowed": 2, "cases": 1}
+    # Blocking the proxy/VPN category removes the DNS events and the proxy case.
+    assert g["G2"]["reduction"] == {"events": 60, "allowed": 0, "high_allowed": 0, "cases": 1}
+
+
+def test_noise_and_decryption_gaps_reduce_alerts_not_allowed_traffic(client):
+    events = [Event(time="2026-11-06 09:00:00 UTC", severity="Informational", subtype="vulnerability",
+                    threat="Non-RFC Compliant SSL Traffic on Port 443", category="protocol-anomaly", dst="198.51.100.20",
+                    to_zone="untrust", port="443", app="ssl", action="alert") for _ in range(4)]
+    upload(client, to_csv(events + parked_noise(n=8) + malware_dns(n=2)))
+    g = gaps(client)
+    assert g["G4"]["reduction"] == {"events": 0, "allowed": 0, "high_allowed": 0, "cases": 0}  # adds visibility
+    assert g["G5"]["reduction"] == {"events": 12, "allowed": 0, "high_allowed": 0, "cases": 2}
+
+
+def test_total_reduction_counts_a_log_once(client):
+    from dataclasses import replace
+    blocked_elsewhere = [replace(e, action="reset-both", location="Other Region", user="corp\\zoe")
+                         for e in high_allowed()]
+    upload(client, to_csv(high_allowed() + blocked_elsewhere + proxy_noise(n=60)))
+    g = gaps(client)
+    assert g["G1"]["reduction"]["allowed"] == 2 and g["G7"]["reduction"]["allowed"] == 2   # the same 2 logs
+    assert reduction(client) == {"events": 60, "allowed": 2, "high_allowed": 2, "cases": 2}
+    assert reduction(client, ids=["G1", "G7"]) == {"events": 0, "allowed": 2, "high_allowed": 2, "cases": 1}
+
+
+def test_total_reduction_follows_the_period(client):
+    upload(client, to_csv(high_allowed() + malware_dns(day=20)))
+    assert reduction(client, date_from="2026-11-10", date_to="2026-11-30")["allowed"] == 0
+    assert reduction(client, date_from="2026-11-01", date_to="2026-11-09")["allowed"] == 2

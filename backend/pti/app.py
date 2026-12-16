@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
@@ -268,6 +268,11 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     @app.get("/api/gaps")
     def get_gaps(tenant: str, date_from: str | None = None, date_to: str | None = None, location: str | None = None):
         return gaps.detect(con.cursor(), tenant, date_from, date_to, location)
+
+    @app.get("/api/gaps/reduction")
+    def get_gaps_reduction(tenant: str, date_from: str | None = None, date_to: str | None = None,
+                           location: str | None = None, ids: list[str] | None = Query(None)):
+        return gaps.total_reduction(con.cursor(), tenant, date_from, date_to, location, ids)
 
     @app.get("/api/stats")
     def get_stats(tenant: str, date_from: str | None = None, date_to: str | None = None, location: str | None = None):
