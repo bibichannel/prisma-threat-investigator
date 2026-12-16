@@ -14,6 +14,7 @@ import {Spinner} from '@astryxdesign/core/Spinner';
 import {Token} from '@astryxdesign/core/Token';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
+import {TabList, Tab} from '@astryxdesign/core/TabList';
 import {ResponsiveContainer, LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip} from 'recharts';
 import {api, day, fmt, type Gap, type Geo, type LocationRow, type Overview as OV, type PeriodStats, type Tier, type TrendMonth} from './api';
 import {ThreatMap} from './ThreatMap';
@@ -53,6 +54,7 @@ export function Insights({tenant}: {tenant: string}) {
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [ov, setOv] = useState<OV | null>(null);
+  const [view, setView] = useState<string>('cases');
   const loc = location === ALL ? undefined : location;
   useEffect(() => {
     api.overview(tenant).then(o => {
@@ -94,38 +96,58 @@ export function Insights({tenant}: {tenant: string}) {
   const siteOptions = [{value: ALL, label: 'All locations'}, ...(sites ?? []).map(s => ({value: s.location, label: s.location}))];
   return (
     <VStack gap={6}>
-      <PageHeader title="Insights" help="pages/insights" sub={`How ${tenant} is doing: trend, where threats hit, and what to change. Material for the customer report.`}
+      <PageHeader title="Insights" help="pages/insights" sub={`How ${tenant} is doing. Cases and Logs are separate tabs. Material for the customer report.`}
         end={<HStack gap={2} wrap="wrap">
           <Selector label="Prisma Access location" isLabelHidden value={location} onChange={v => setLocation(v ?? ALL)} options={siteOptions} width={220} />
           <Selector label="Month" isLabelHidden value={month} onChange={setMonth} options={months} width={140} />
         </HStack>} />
-      {!gaps || !stats || !geo ? <Spinner /> : (
+      <TabList value={view} onChange={setView} hasDivider>
+        <Tab value="cases" label="Cases" endContent={stats ? <Text type="supporting" color="secondary">{fmt(stats.kpis.cases.P1 + stats.kpis.cases.P2 + stats.kpis.cases.P3)}</Text> : undefined} />
+        <Tab value="logs" label="Logs" endContent={stats ? <Text type="supporting" color="secondary">{fmt(stats.kpis.logs)}</Text> : undefined} />
+      </TabList>
+      {!gaps || !stats || !geo ? <Spinner /> : view === 'cases' ? (
         <>
-          <Grid columns={{minWidth: 180, max: 5, repeat: 'fit'}} gap={4}>
+          <Section sub="Cases opened from this month's logs: how many, how fast they got a verdict, and what they involve." />
+          <Grid columns={{minWidth: 180, max: 4, repeat: 'fit'}} gap={4}>
+            <Stat label="P1 cases" value={fmt(stats.kpis.cases.P1)} hint={change(cur?.cases.P1, prev?.cases.P1)} />
+            <Stat label="P2 cases" value={fmt(stats.kpis.cases.P2)} hint={change(cur?.cases.P2, prev?.cases.P2)} />
+            <Stat label="Median time to verdict" value={cur?.mttr_hours == null ? '—' : `${cur.mttr_hours} h`}
+              hint={cur ? `${fmt(cur.decided)} cases decided` : undefined} />
+            <Stat label="False positive rate" value={cur?.false_positive_rate == null ? '—' : `${cur.false_positive_rate}%`}
+              hint="Share of decided cases closed as false positive" />
+          </Grid>
+          <Trend months={upTo} charts={CASE_TRENDS} />
+          <Mitre rows={stats.mitre} />
+          {ov && <>
+            <AllLogsNote ov={ov} />
+            <SpecialIocs iocs={ov.impact.special_iocs} />
+          </>}
+        </>
+      ) : (
+        <>
+          <Section sub="What this month's threat logs show: volume, policy gaps, where threats hit and when." />
+          <Grid columns={{minWidth: 180, max: 4, repeat: 'fit'}} gap={4}>
             <Stat label="Threat logs" value={fmt(stats.kpis.logs)} hint={change(cur?.logs, prev?.logs)} />
             <Stat label="High/Critical allowed" value={fmt(stats.kpis.high_allowed)} hint={change(cur?.high_allowed, prev?.high_allowed)} />
-            <Stat label="P1 cases" value={fmt(stats.kpis.cases.P1)} hint={change(cur?.cases.P1, prev?.cases.P1)} />
-            <Stat label="Median time to verdict" value={cur?.mttr_hours == null ? '—' : `${cur.mttr_hours} h`}
-              hint={cur ? `${fmt(cur.decided)} cases decided${cur.false_positive_rate == null ? '' : `, ${cur.false_positive_rate}% false positive`}` : undefined} />
+            <Stat label="High/Critical blocked" value={fmt(stats.kpis.high_blocked)} hint="Stopped by the firewall" />
             <Stat label="Policy gaps" value={fmt(gaps.length)} hint={fixed.length ? `${fixed.join(', ')} no longer seen` : undefined} />
           </Grid>
-          <Trend months={upTo} />
+          <Trend months={upTo} charts={LOG_TRENDS} />
           <VStack gap={3}>
-            <Heading level={3} accessibilityLevel={2}>Policy gaps</Heading>
+            <Heading level={4} accessibilityLevel={3}>Policy gaps</Heading>
             {gaps.length === 0 && <Text color="secondary">No policy gap found for this month.</Text>}
             {gaps.map(g => <GapCard key={g.id} gap={g} onOpen={setOpen} />)}
           </VStack>
-          <Heading level={3} accessibilityLevel={2}>Where threats hit</Heading>
+          <Heading level={4} accessibilityLevel={3}>Where threats hit</Heading>
           {!loc && sites && sites.length > 1 && <Locations rows={sites} onPick={setLocation} />}
           <ThreatMap geo={geo} />
-          <Heading level={3} accessibilityLevel={2}>Statistics</Heading>
+          <Heading level={4} accessibilityLevel={3}>Statistics</Heading>
           <Categories rows={stats.categories} />
           <HourOfWeek week={stats.hour_of_week} />
           <SeverityAction cells={stats.severity_action} />
-          <Mitre rows={stats.mitre} />
           <Card>
             <VStack gap={2}>
-              <Heading level={4} accessibilityLevel={2}>Top users / hosts</Heading>
+              <Heading level={4} accessibilityLevel={3}>Top users / hosts</Heading>
               <Table density="compact" idKey="entity" data={stats.top_users as any} columns={[
                 {key: 'entity', header: 'User / host', width: proportional(1)},
                 {key: 'logs', header: 'Logs', align: 'end', width: pixel(120), renderCell: (r: any) => fmt(r.logs)},
@@ -133,9 +155,13 @@ export function Insights({tenant}: {tenant: string}) {
               ] as any} />
             </VStack>
           </Card>
+          {ov && <>
+            <AllLogsNote ov={ov} />
+            <InboundTargets rows={ov.impact.inbound_targets} />
+            <LogVolume ov={ov} />
+          </>}
         </>
       )}
-      {ov && <WholePeriod ov={ov} />}
       <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={760} padding={6}>
         {open && <CasePanel id={open} />}
       </Drawer>
@@ -143,19 +169,27 @@ export function Insights({tenant}: {tenant: string}) {
   );
 }
 
-/** Sections that cover every log of the tenant, not only the month and location picked above. */
-function WholePeriod({ov}: {ov: OV}) {
+function Section({sub}: {sub: string}) {
+  return <Text type="supporting" color="secondary">{sub}</Text>;
+}
+
+/** Marks where the cards that cover every log of the tenant start: the month and location filters don't apply to them. */
+function AllLogsNote({ov}: {ov: OV}) {
+  return (
+    <HStack gap={2} vAlign="center" wrap="wrap">
+      <Badge variant="neutral" label="All months" />
+      <Text type="supporting" color="secondary">{`The cards below cover all logs of the tenant, ${day(ov.period[0])} → ${day(ov.period[1])}. The month and location filters do not apply.`}</Text>
+    </HStack>
+  );
+}
+
+/** Daily logs per tier and the busiest log sources, over every log of the tenant. */
+function LogVolume({ov}: {ov: OV}) {
   const barAxis = {fontSize: 12, fill: 'var(--color-text-secondary)'};
   return (
     <VStack gap={4}>
-      <VStack gap={1}>
-        <Heading level={3} accessibilityLevel={2}>Indicators and log volume</Heading>
-        <Text type="supporting" color="secondary">{`All logs of the tenant, ${day(ov.period[0])} → ${day(ov.period[1])}. The month and location filters above do not apply here.`}</Text>
-      </VStack>
-      <SpecialIocs iocs={ov.impact.special_iocs} />
-      <InboundTargets rows={ov.impact.inbound_targets} />
       <VStack gap={3}>
-        <Heading level={4} accessibilityLevel={2}>Daily logs by priority</Heading>
+        <Heading level={4} accessibilityLevel={3}>Daily logs by priority</Heading>
         <Grid columns={{minWidth: 300, max: 3, repeat: 'fit'}} gap={4}>
           {(['P1', 'P2', 'P3'] as Tier[]).map(t => (
             <Card key={t}>
@@ -178,7 +212,7 @@ function WholePeriod({ov}: {ov: OV}) {
       </VStack>
       <Card>
         <VStack gap={3}>
-          <Heading level={4} accessibilityLevel={2}>Top log sources</Heading>
+          <Heading level={4} accessibilityLevel={3}>Top log sources</Heading>
           <Table density="compact" idKey="entity" data={ov.top_entities as any} columns={[
             {key: 'entity', header: 'User / host'},
             {key: 'logs', header: 'Logs', align: 'end', width: pixel(120), renderCell: (r: any) => fmt(r.logs)},
@@ -190,22 +224,27 @@ function WholePeriod({ov}: {ov: OV}) {
   );
 }
 
-const TREND_CHARTS: {key: string; title: string; value: (m: TrendMonth) => number | null; unit?: string}[] = [
-  {key: 'high_allowed', title: 'High/Critical allowed', value: m => m.high_allowed},
+type TrendChart = {key: string; title: string; value: (m: TrendMonth) => number | null; unit?: string};
+const CASE_TRENDS: TrendChart[] = [
   {key: 'p1p2', title: 'P1 + P2 cases', value: m => m.cases.P1 + m.cases.P2},
   {key: 'fp', title: 'False positive rate', value: m => m.false_positive_rate, unit: '%'},
   {key: 'mttr', title: 'Median hours to verdict', value: m => m.mttr_hours, unit: ' h'},
 ];
+const LOG_TRENDS: TrendChart[] = [
+  {key: 'logs', title: 'Threat logs', value: m => m.logs},
+  {key: 'high_allowed', title: 'High/Critical allowed', value: m => m.high_allowed},
+];
 
-function Trend({months}: {months: TrendMonth[]}) {
+function Trend({months, charts, quiet}: {months: TrendMonth[]; charts: TrendChart[]; quiet?: boolean}) {
   if (months.length < 2) {
+    if (quiet) return null;  // the Cases section already said why there is no trend
     return <Text type="supporting" color="secondary">The trend appears once there are two months of logs; raw logs are kept for 3 months.</Text>;
   }
   return (
     <VStack gap={2}>
-      <Heading level={3} accessibilityLevel={2}>Trend</Heading>
+      <Heading level={4} accessibilityLevel={3}>Trend</Heading>
       <Grid columns={{minWidth: 220, max: 4, repeat: 'fit'}} gap={4}>
-        {TREND_CHARTS.map(c => {
+        {charts.map(c => {
           const data = months.map(m => ({month: m.month, v: c.value(m)}));
           const empty = data.every(d => d.v == null);
           return (
