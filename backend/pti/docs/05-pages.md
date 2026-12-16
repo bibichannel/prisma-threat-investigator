@@ -7,12 +7,13 @@ that opens the matching section here.
 
 *For the analyst: what needs doing now, in the selected tenant.*
 
-- **Triage numbers**: open P1/P2 cases split into new and investigating, cases new in the last import, and the
-  share of P1/P2 cases that have a verdict.
-- **Impact**:
+- **Triage** panel: open P1 and P2 cases (split into new and investigating), a bar with the share of P1/P2 cases
+  that have a verdict, and how many cases were new in the last import. **Open the queue** goes to the case queue.
+- **Exposure** panel:
   - *Likely compromised hosts*: users/hosts with a P1 case, not counting inbound attacks that were blocked.
-  - *High/Critical allowed vs. blocked*: how much serious traffic got through.
   - *Assets attacked from the internet*: internal targets of inbound traffic and how many sources hit them.
+  - *High/Critical logs*: a bar split into allowed (red, reached the target) and blocked, so you see at a glance how
+    much serious traffic got through. **Details on Insights** opens the Insights page.
 - **Oldest open P1/P2 cases**: the 10 that have waited longest, so nothing waits forever. The heading says how many
   open P1/P2 cases there are in all and how many cases the tenant has per tier. Order: P1 before P2, then the oldest
   first, then the highest risk score. Cases first seen in the same import have the same age, so after one import

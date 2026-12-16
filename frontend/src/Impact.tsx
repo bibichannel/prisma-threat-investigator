@@ -13,25 +13,13 @@ import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip} from 'recharts';
 import {fmt, type Impact as ImpactData, type IocType, type SpecialIoc} from './api';
 import {LOOKUP} from './lookup';
-import {Stat, TierBadge} from './ui';
+import {TierBadge} from './ui';
 
 const SEVERITIES = ['Critical', 'High', 'Medium', 'Low', 'Informational'];
 const ALLOWED = new Set(['alert', 'allow']);
 const IOC_TABS: [IocType, string][] = [['domain', 'Domains'], ['ip', 'External IPs'], ['url', 'URLs'], ['hash', 'File hashes'], ['command', 'Commands']];
 const SOURCE: Record<string, string> = {dns: 'DNS query', url: 'URL', file: 'File', traffic: 'Traffic', packet: 'Packet payload'};
 const axis = {fontSize: 12, fill: 'var(--color-text-secondary)'};
-
-/** Impact of threats on the environment: the headline numbers an analyst checks first (Overview). */
-export function Impact({data}: {data: ImpactData}) {
-  return (
-    <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={4}>
-      <Stat label="Likely compromised hosts" value={fmt(data.compromised_hosts)} hint="Users/hosts with a P1 case, incl. assets hit by allowed inbound attacks" />
-      <Stat label="High/Critical allowed" value={fmt(data.high_allowed)} hint="Logs that reached the target (action alert/allow)" />
-      <Stat label="High/Critical blocked" value={fmt(data.high_blocked)} hint="Logs stopped by the firewall" />
-      <Stat label="Assets attacked from the internet" value={fmt(data.inbound_target_count)} hint={`by ${fmt(data.inbound_source_count)} distinct source IPs`} />
-    </Grid>
-  );
-}
 
 export function SpecialIocs({iocs}: {iocs: SpecialIoc[]}) {
   const [type, setType] = useState<string>('domain');

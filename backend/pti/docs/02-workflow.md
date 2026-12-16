@@ -23,10 +23,10 @@ Source Address, Action, From Zone. Missing optional columns are reported but do 
 
 ## 2. See what needs doing
 
-Open [Overview](#overview). It answers "what needs doing now": open P1/P2 cases (new vs. investigating), the oldest
-open cases with their age, cases new in the last import, and the share of P1/P2 work that has a verdict. The impact
-numbers show likely compromised hosts, High/Critical traffic allowed vs. blocked and internal systems attacked from
-the internet. Special indicators and the attacked systems in detail are on [Insights](#insights).
+Open [Overview](#overview). It answers "what needs doing now". The Triage panel shows open P1/P2 cases (new vs.
+investigating), the share of P1/P2 work that has a verdict and cases new in the last import; the oldest open cases
+with their age are listed below it. The Exposure panel shows likely compromised hosts, internal systems attacked from
+the internet and High/Critical traffic allowed vs. blocked. Special indicators and the attacked systems in detail are on [Insights](#insights).
 
 ## 3. Triage the queue
 
