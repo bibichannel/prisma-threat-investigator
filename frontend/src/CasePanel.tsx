@@ -74,7 +74,7 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
       </HStack>
       {notice && <Banner status="success" title={notice} />}
       <AllowlistDialog c={c} isOpen={allowing} onClose={() => setAllowing(false)}
-        onDone={n => { setAllowing(false); setNotice(`Allowlisted; ${n} case${n === 1 ? '' : 's'} closed as false positive.`); reload(); onChanged?.(); }} />
+        onDone={n => { setAllowing(false); setNotice(`Allowlisted; ${n} case${n === 1 ? '' : 's'} closed as benign.`); reload(); onChanged?.(); }} />
       <MetadataList columns="single">
         <MetadataListItem label="Category">{c.category}</MetadataListItem>
         <MetadataListItem label="Highest severity">{c.top_severity}</MetadataListItem>

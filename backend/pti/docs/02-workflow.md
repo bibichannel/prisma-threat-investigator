@@ -58,7 +58,7 @@ MITRE technique.
 ## 6. Report
 
 On [Reports](#reports) pick the month (and optionally one Prisma Access location). The draft preselects P1/P2 cases
-that are not false positives or accepted risks, and every policy gap. Choose what to include, edit the title, key
+that are not benign, false positives or accepted risks, and every policy gap. Choose what to include, edit the title, key
 findings and assessment, then download the Word report and the Excel appendix. Use the anonymised versions when the
 file leaves the team.
 

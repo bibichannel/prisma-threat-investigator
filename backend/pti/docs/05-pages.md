@@ -57,7 +57,8 @@ trips a signature, a known file.
   enough. A threat or category alone is refused: it would hide the same signature everywhere.
 - **Preview** shows which open cases the rule would close. A case closes only when **all** of its logs are
   explained by the allowlist.
-- Closing marks the cases *False positive* with a note naming the rule and your reason.
+- Closing marks the cases *Benign* with a note naming the rule and your reason. Cases closed by a rule before
+  this change keep their *False positive* status.
 - Rules apply again on every import, so new matching cases close automatically. They are listed in Settings.
   Removing a rule does **not** reopen cases.
 

@@ -94,7 +94,7 @@ export function AllowlistDialog({c, isOpen, onClose, onDone}: {c: CaseDetail; is
         {err && <Banner status="error" collapsible={false} title="Not possible" description={err} />}
         {preview && (
           <VStack gap={2}>
-            <Text weight="semibold">{preview.closes ? `Closes ${fmt(preview.closes)} open case${preview.closes > 1 ? 's' : ''} as false positive` : 'No open case matches every signal'}</Text>
+            <Text weight="semibold">{preview.closes ? `Closes ${fmt(preview.closes)} open case${preview.closes > 1 ? 's' : ''} as benign` : 'No open case matches every signal'}</Text>
             {!preview.closes && <Text type="supporting" color="secondary">A case closes only when all of its logs match the rule. Cases that also have logs with other indicators stay open.</Text>}
             {preview.cases.slice(0, 8).map(x => (
               <HStack key={x.id} gap={2} vAlign="center"><TierBadge tier={x.tier} /><Text type="supporting">{x.id} · {x.entity} · {x.threat}</Text></HStack>
@@ -125,7 +125,7 @@ export function AllowlistSettings({tenant}: {tenant: string}) {
       <VStack gap={3}>
         <VStack gap={1}>
           <Heading level={3} accessibilityLevel={2}>Allowlist ({tenant})</Heading>
-          <Text type="supporting" color="secondary">Rules added from a case with "Allowlist". Matching cases are closed as false positive, also in later imports. Removing a rule does not reopen cases.</Text>
+          <Text type="supporting" color="secondary">Rules added from a case with "Allowlist". Matching cases are closed as benign, also in later imports. Removing a rule does not reopen cases.</Text>
         </VStack>
         {err && <Banner status="error" title="Could not load the allowlist" description={err} />}
         <Table density="compact" idKey="id" data={(rules ?? []) as any} textOverflow="truncate"

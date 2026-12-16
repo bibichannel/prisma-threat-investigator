@@ -52,7 +52,7 @@ export function Reports({tenant}: {tenant: string}) {
           <Selector label="Prisma Access location" value={site} onChange={v => setSite(v ?? '')} width={220}
             options={[{value: '', label: 'All locations'}, ...sites.map(s => ({value: s, label: s}))]} />
           <Button variant="primary" label="New report draft" isDisabled={!month} onClick={create} />
-          <Text type="supporting" color="secondary">The draft preselects P1 and P2 cases (not false positives or accepted risks) and every policy gap of the month; you choose what goes in. Pick a location for a site report.</Text>
+          <Text type="supporting" color="secondary">The draft preselects P1 and P2 cases (not benign, false positives or accepted risks) and every policy gap of the month; you choose what goes in. Pick a location for a site report.</Text>
         </HStack>
       </Card>
       {!list ? <Spinner /> : list.length === 0 ? <EmptyState title="No report yet" isCompact /> : (

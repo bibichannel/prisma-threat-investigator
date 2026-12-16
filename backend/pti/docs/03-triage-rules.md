@@ -131,7 +131,7 @@ benign or false positive only because it was blocked: a blocked malware download
 | --- | --- | --- |
 | Is the detection correct? | Yes | No |
 | Did the activity happen? | Yes, and it is allowed | It happened, but it is not what the signature says |
-| What to do next | Nothing, or an allowlist rule if it repeats every month | Report the signature to the vendor or adjust the profile |
+| What to do next | Nothing, or an allowlist rule if it repeats every month (rules close cases as Benign) | Report the signature to the vendor or adjust the profile |
 | Typical note | Who owns it and where it was approved | Why the signature is wrong, with the evidence |
 
 ### Examples
