@@ -169,3 +169,44 @@ def test_bulk_with_unknown_status_changes_nothing(client):
     ids = [c["id"] for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()]
     assert client.post("/api/cases/status", json={"ids": ids, "status": "nope"}).status_code == 422
     assert {detail(client, i)["status"] for i in ids} == {"new"}
+
+
+def test_benign_drops_to_p3_and_stays_there_on_next_import(client):
+    upload(client, to_csv(malware_dns(n=3, day=4)))
+    cid = first_case(client)["id"]
+    res = set_status(client, cid, "benign", "authorised pentest by IT, ticket in note")
+    assert res.status_code == 200, res.text
+    assert res.json()["tier"] == "P3"
+    upload(client, to_csv(malware_dns(n=4, day=20)))
+    case = detail(client, cid)
+    assert (case["tier"], case["status"]) == ("P3", "benign")
+    assert case["score"] <= 39
+    assert case["new_since_verdict"] == 4 and case["recurring"] is False
+    assert "benign" in case["reason"].lower() and "was P1" in case["reason"]
+
+
+def test_benign_is_a_verdict_not_open_work(client):
+    upload(client, to_csv(malware_dns(user="corp\\bob") + high_allowed(user="corp\\dave")))
+    bob = next(c for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json() if c["entity"] == "corp\\bob")
+    set_status(client, bob["id"], "benign")
+    open_cases = client.get("/api/cases", params={"tenant": "tenant-a", "status": "open"}).json()
+    assert [c["entity"] for c in open_cases] == ["corp\\dave"]
+    assert [c["entity"] for c in client.get("/api/cases", params={"tenant": "tenant-a", "status": "benign"}).json()] \
+        == ["corp\\bob"]
+
+
+def test_reopening_a_benign_case_restores_its_tier(client):
+    upload(client, to_csv(malware_dns()))
+    cid = first_case(client)["id"]
+    set_status(client, cid, "benign")
+    assert set_status(client, cid, "investigating").json()["tier"] == "P1"
+
+
+def test_relabelling_a_false_positive_as_benign_keeps_the_history(client):
+    upload(client, to_csv(malware_dns()))
+    cid = first_case(client)["id"]
+    set_status(client, cid, "false_positive", "closed last month")
+    set_status(client, cid, "benign", "really an approved tool, not a signature error")
+    case = detail(client, cid)
+    assert case["status"] == "benign" and case["tier"] == "P3"
+    assert [e["status"] for e in case["events"]] == ["false_positive", "benign"]

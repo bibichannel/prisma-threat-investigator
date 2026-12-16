@@ -7,8 +7,19 @@ import {Button} from '@astryxdesign/core/Button';
 import {Banner} from '@astryxdesign/core/Banner';
 import {Selector} from '@astryxdesign/core/Selector';
 import {TextArea} from '@astryxdesign/core/TextArea';
+import {Link} from '@astryxdesign/core/Link';
 import {api, day, type CaseDetail, type Status} from './api';
 import {STATUS_OPTIONS, StatusBadge} from './ui';
+
+/** What choosing a verdict means, shown under the selector before saving. */
+const VERDICT_HINT: Partial<Record<Status, string>> = {
+  tp_resolved: 'A real threat that was handled. If new logs arrive later, the case is flagged Recurring.',
+  benign: 'The detection was right, but the activity is expected and authorised (scanner, pentest, sanctioned tool). '
+    + 'The case drops to P3 and stays there in later imports; new logs are still counted.',
+  false_positive: 'The detection was wrong: the traffic is not what the signature says. '
+    + 'The case drops to P3 and stays there in later imports; new logs are still counted.',
+  risk_accepted: 'A real finding the customer chose to live with. Name who accepted it in the note.',
+};
 
 /** Status, verdict note and history of one case. */
 export function StatusEditor({c, onSaved}: {c: CaseDetail; onSaved: (c: CaseDetail) => void}) {
@@ -33,8 +44,10 @@ export function StatusEditor({c, onSaved}: {c: CaseDetail; onSaved: (c: CaseDeta
         <Button variant="primary" label="Save" isLoading={busy} isDisabled={!changed} onClick={save} />
       </HStack>
       <TextArea label="Note" value={note} onChange={setNote} placeholder="What you checked, why this verdict…" />
-      {status === 'false_positive' && status !== c.status && (
-        <Text type="supporting" color="secondary">The case drops to P3 and stays there in later imports; new logs are still counted.</Text>
+      {VERDICT_HINT[status] && status !== c.status && (
+        <Text type="supporting" color="secondary">
+          {VERDICT_HINT[status]} <Link href="#docs/triage-rules/how-to-close-a-case">How to choose a verdict</Link>
+        </Text>
       )}
       {err && <Banner status="error" title="Could not save" description={err} />}
       {c.events.length > 0 && (

@@ -95,7 +95,7 @@ cover every log of the tenant; the month and location filters do not apply to th
 ## Reports
 
 Pick a month, and optionally a Prisma Access location for a site report, to create a **draft**. The draft
-preselects P1 and P2 cases that are not false positives or accepted risks, and every policy gap, and writes key
+preselects P1 and P2 cases that are not benign, false positives or accepted risks, and every policy gap, and writes key
 findings from the numbers. Choose the cases and policy changes, edit the title, key findings and assessment, then
 download:
 

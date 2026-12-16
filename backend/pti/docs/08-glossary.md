@@ -14,8 +14,9 @@
 | **Score** | 1-99, orders cases within a tier. P1 is 70-99, P2 40-69, P3 1-39. |
 | **Reason** | The sentence that explains a case's tier. |
 | **Linked escalation** | Raising a case because the same indicator was blocked in another case but allowed here (or the other way round). |
-| **Verdict** | The final status of a case: TP resolved, False positive or Risk accepted. |
-| **TP / FP** | True positive (a real threat) / false positive (not a threat). |
+| **Verdict** | The final status of a case: TP resolved, Benign, False positive or Risk accepted. See [How to close a case](#docs/triage-rules/how-to-close-a-case). |
+| **TP / FP** | True positive (a real threat) / false positive (the detection was wrong). |
+| **Benign** | The detection was right and the activity happened, but it is expected and authorised (a scanner, a pentest, a sanctioned tool). Also called a benign true positive. |
 | **Recurring** | A TP resolved case that received new logs after its verdict. |
 | **IOC / indicator** | Indicator of compromise: an IP, domain, URL or file hash linked to a threat. |
 | **Enrichment** | Looking an indicator up in threat-intel sources. See [Enrichment](#docs/enrichment). |

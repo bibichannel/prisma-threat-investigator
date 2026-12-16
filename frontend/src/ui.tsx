@@ -54,10 +54,11 @@ export function PageHeader({title, sub, end, help}: {title: string; sub?: string
   );
 }
 
-export const STATUS: Record<Status, {label: string; badge: 'neutral' | 'info' | 'success' | 'warning' | 'purple'}> = {
+export const STATUS: Record<Status, {label: string; badge: 'neutral' | 'info' | 'success' | 'teal' | 'warning' | 'purple'}> = {
   new: {label: 'New', badge: 'neutral'},
   investigating: {label: 'Investigating', badge: 'info'},
   tp_resolved: {label: 'TP resolved', badge: 'success'},
+  benign: {label: 'Benign', badge: 'teal'},
   false_positive: {label: 'False positive', badge: 'warning'},
   risk_accepted: {label: 'Risk accepted', badge: 'purple'},
 };

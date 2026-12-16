@@ -37,8 +37,8 @@ signature across many users. For each case:
 2. Check the indicators and their enrichment results; use the lookup links for a deeper look.
 3. Follow the suggested playbook (EDR scan, isolate, reset password, confirm with the app owner...).
 4. Look at **related cases** (same indicator or same threat): often one finding explains several cases.
-5. Set a status and write a note: *Investigating*, then a verdict (*TP resolved*, *False positive*,
-   *Risk accepted*).
+5. Set a status and write a note: *Investigating*, then a verdict (*TP resolved*, *Benign*, *False positive*,
+   *Risk accepted*). See [How to close a case](#docs/triage-rules/how-to-close-a-case) for which one to pick.
 
 Bulk actions save time: tick several cases (or a whole group) and set their status at once, or tick related cases
 from inside a case. If a case is harmless and will keep coming back (an internal scanner, a known business site),

@@ -228,6 +228,7 @@ type TrendChart = {key: string; title: string; value: (m: TrendMonth) => number 
 const CASE_TRENDS: TrendChart[] = [
   {key: 'p1p2', title: 'P1 + P2 cases', value: m => m.cases.P1 + m.cases.P2},
   {key: 'fp', title: 'False positive rate', value: m => m.false_positive_rate, unit: '%'},
+  {key: 'benign', title: 'Benign rate', value: m => m.benign_rate, unit: '%'},
   {key: 'mttr', title: 'Median hours to verdict', value: m => m.mttr_hours, unit: ' h'},
 ];
 const LOG_TRENDS: TrendChart[] = [

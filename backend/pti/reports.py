@@ -16,7 +16,7 @@ from .period import Period
 
 PRESELECT_TIERS = ("P1", "P2")
 PRESELECT_LIMIT = 25
-EXCLUDED_STATUSES = ("false_positive", "risk_accepted")
+EXCLUDED_STATUSES = ("false_positive", "benign", "risk_accepted")
 FIELDS = ("title", "key_points", "narrative", "case_ids", "gap_ids")
 
 
@@ -152,6 +152,7 @@ def _previous_gaps(con, tenant: str, date_from: str, location: str | None) -> li
 
 
 STATUS_LABEL = {"new": "Open", "investigating": "Investigating", "tp_resolved": "Resolved (true positive)",
+                "benign": "Benign (expected activity)",
                 "false_positive": "False positive", "risk_accepted": "Risk accepted"}
 
 METHODOLOGY = [
