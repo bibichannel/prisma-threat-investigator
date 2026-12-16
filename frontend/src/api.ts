@@ -109,6 +109,15 @@ export type Report = {
 export type AllowSignal = 'threat' | 'category' | 'user' | 'domain' | 'url' | 'ip' | 'hash';
 export type AllowRule = {id: number; conditions: Partial<Record<AllowSignal, string>>; note: string; created_at: string; created_by: string | null};
 export type AllowPreview = {conditions: Partial<Record<AllowSignal, string>>; closes: number; cases: {id: string; entity: string; threat: string; tier: Tier; status: Status}[]};
+export type Outcome = 'allowed' | 'sinkhole' | 'blocked';
+export type Topology = {
+  cases: {id: string; entity: string; tier: Tier; status: Status; inbound: boolean; threat: string; self: boolean}[];
+  threats: {threat: string; category: string; mitre: string; mitre_name: string}[];
+  indicators: (Ioc & {cases: number; allowed: number; stopped: number; allowed_by: string[]})[];
+  case_threat: {case: string; threat: string; outcome: Outcome; logs: number}[];
+  threat_indicator: {threat: string; indicator: string; logs: number}[];
+  let_through: {case: string; entity: string; indicator: string; logs: number; rules: string[]}[];
+};
 export type RelatedCase = {id: string; entity: string; threat: string; tier: Tier; status: Status; shared: string[]};
 export type SearchResult = {
   query: string; kind: 'ip' | 'domain' | 'hash' | 'case' | 'text'; total_logs: number;
@@ -159,6 +168,7 @@ export const api = {
     post<CaseDetail>(`cases/${encodeURIComponent(id)}/status`, {status, note}),
   bulkStatus: (ids: string[], status: Status, note: string | null) => post<{updated: number}>('cases/status', {ids, status, note}),
   caseDetail: (id: string) => get<CaseDetail>(`cases/${encodeURIComponent(id)}`),
+  caseTopology: (id: string) => get<Topology>(`cases/${encodeURIComponent(id)}/topology`),
   search: (p: {q: string; tenant?: string; tier?: string; action?: string; date_from?: string; date_to?: string}) =>
     get<SearchResult>('search', p),
   enrichCase: (id: string, force = false) => post<CaseDetail>(`cases/${encodeURIComponent(id)}/enrich?force=${force}`, {}),

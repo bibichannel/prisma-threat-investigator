@@ -14,6 +14,8 @@ import {ResponsiveContainer, BarChart, Bar, Tooltip, XAxis} from 'recharts';
 import {Button} from '@astryxdesign/core/Button';
 import {Selector} from '@astryxdesign/core/Selector';
 import {TextInput} from '@astryxdesign/core/TextInput';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Topology} from './Topology';
 import {api, day, fmt, type CaseDetail, type RelatedCase, type Status} from './api';
 import {AllowlistDialog} from './Allowlist';
 import {FollowUpBadges, ScorePill, STATUS_OPTIONS, StatusBadge, TierBadge, TIER} from './ui';
@@ -102,7 +104,7 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
       <TrafficFlow flow={c.flow} iocs={c.iocs} inbound={c.inbound} isDns={c.category.startsWith('dns')} entity={c.entity}
         pick={pick} onPick={setPick} />
       <Iocs c={c} onEnriched={setC} />
-      {c.related.length > 0 && <Related key={c.id + c.events.length} related={c.related} onOpen={setId}
+      {c.related.length > 0 && <Related key={c.id + c.events.length} caseId={c.id} related={c.related} onOpen={setId}
         onDone={() => { reload(); onChanged?.(); }} />}
       {c.packets.length > 0 && <Packets caseId={c.id} packets={c.packets} />}
       <VStack gap={2}>
@@ -122,7 +124,8 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
 }
 
 /** Cases that share signals with this one; tick some (or all open ones sharing two or more signals) to change them together. */
-function Related({related, onOpen, onDone}: {related: RelatedCase[]; onOpen: (id: string) => void; onDone: () => void}) {
+function Related({caseId, related, onOpen, onDone}: {caseId: string; related: RelatedCase[]; onOpen: (id: string) => void; onDone: () => void}) {
+  const [view, setView] = useState('topology');
   const strong = useMemo(() => related.filter(r => r.shared.length >= 2 && ['new', 'investigating'].includes(r.status)).map(r => r.id), [related]);
   const [picked, setPicked] = useState<string[]>([]);
   const [status, setStatus] = useState<Status>('false_positive');
@@ -137,23 +140,34 @@ function Related({related, onOpen, onDone}: {related: RelatedCase[]; onOpen: (id
   };
   return (
     <VStack gap={2}>
-      <Heading level={4} accessibilityLevel={3}>Related cases ({related.length})</Heading>
-      <Text type="supporting" color="secondary">Cases sharing an indicator or the threat signature; more shared signals first. Those sharing two or more are ticked.</Text>
-      <List hasDividers density="compact">
-        {related.map(r => (
-          <ListItem key={r.id} label={`${r.entity} · ${r.threat}`} description={`${r.id} · shares ${r.shared.join(', ')}`}
-            startContent={<span onClick={e => e.stopPropagation()}><CheckboxInput label={`Select ${r.id}`} isLabelHidden value={picked.includes(r.id)}
-              onChange={v => setPicked(p => v ? [...p, r.id] : p.filter(x => x !== r.id))} /></span>}
-            onClick={() => onOpen(r.id)} endContent={<HStack gap={1}><StatusBadge status={r.status} /><TierBadge tier={r.tier} /></HStack>} />
-        ))}
-      </List>
-      <HStack gap={2} vAlign="end" wrap="wrap">
-        <Selector label="Set status of the ticked cases" value={status} options={STATUS_OPTIONS} onChange={v => v && setStatus(v as Status)} width={220} />
-        <TextInput label="Note" value={note} onChange={setNote} placeholder="Optional" width={240} />
-        {strong.length > 0 && <Button variant="ghost" label={`Tick ${strong.length} open sharing 2+ signals`} onClick={() => setPicked(strong)} />}
-        <Button label={`Apply to ${picked.length}`} isDisabled={!picked.length} isLoading={busy} onClick={apply} />
+      <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
+        <Heading level={4} accessibilityLevel={3}>Related cases ({related.length})</Heading>
+        <SegmentedControl label="Related cases view" size="sm" value={view} onChange={setView}>
+          <SegmentedControlItem value="topology" label="Topology" />
+          <SegmentedControlItem value="list" label="List" />
+        </SegmentedControl>
       </HStack>
-      {err && <Banner status="error" title="Could not update the cases" description={err} />}
+      {view === 'topology' ? <>
+        <Text type="supporting" color="secondary">How this case connects to others through shared indicators and the threat signature, over every log of each case.</Text>
+        <Topology caseId={caseId} onOpen={onOpen} />
+      </> : <>
+        <Text type="supporting" color="secondary">Cases sharing an indicator or the threat signature; more shared signals first. Those sharing two or more are ticked.</Text>
+        <List hasDividers density="compact">
+          {related.map(r => (
+            <ListItem key={r.id} label={`${r.entity} · ${r.threat}`} description={`${r.id} · shares ${r.shared.join(', ')}`}
+              startContent={<span onClick={e => e.stopPropagation()}><CheckboxInput label={`Select ${r.id}`} isLabelHidden value={picked.includes(r.id)}
+                onChange={v => setPicked(p => v ? [...p, r.id] : p.filter(x => x !== r.id))} /></span>}
+              onClick={() => onOpen(r.id)} endContent={<HStack gap={1}><StatusBadge status={r.status} /><TierBadge tier={r.tier} /></HStack>} />
+          ))}
+        </List>
+        <HStack gap={2} vAlign="end" wrap="wrap">
+          <Selector label="Set status of the ticked cases" value={status} options={STATUS_OPTIONS} onChange={v => v && setStatus(v as Status)} width={220} />
+          <TextInput label="Note" value={note} onChange={setNote} placeholder="Optional" width={240} />
+          {strong.length > 0 && <Button variant="ghost" label={`Tick ${strong.length} open sharing 2+ signals`} onClick={() => setPicked(strong)} />}
+          <Button label={`Apply to ${picked.length}`} isDisabled={!picked.length} isLoading={busy} onClick={apply} />
+        </HStack>
+        {err && <Banner status="error" title="Could not update the cases" description={err} />}
+      </>}
     </VStack>
   );
 }

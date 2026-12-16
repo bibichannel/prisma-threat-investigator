@@ -24,7 +24,7 @@ STATIC = Path(__file__).parent / "static"
 from .columns import SLS_COLUMNS, db_name
 from .period import InvalidPeriod, Period
 from . import anonymize as anonymizer
-from . import allowlist, cases, db, docs, enrich, gaps, ingest, insights, packets, reports, retention, search, stats, tenants, verdicts
+from . import allowlist, cases, db, docs, enrich, gaps, ingest, insights, packets, reports, retention, search, stats, tenants, topology, verdicts
 
 
 class StatusChange(BaseModel):
@@ -166,6 +166,14 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
             raise HTTPException(status_code=404, detail="Case not found")
         enricher.attach(c, case["iocs"])
         return case
+
+    @app.get("/api/cases/{case_id}/topology")
+    def get_case_topology(case_id: str):
+        c = con.cursor()
+        case = cases.get_case(c, case_id)
+        if not case:
+            raise HTTPException(status_code=404, detail="Case not found")
+        return topology.build(c, case)
 
     @app.post("/api/cases/{case_id}/enrich")
     def enrich_case(case_id: str, force: bool = False):
