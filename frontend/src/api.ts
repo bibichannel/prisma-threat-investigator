@@ -118,7 +118,7 @@ export type Topology = {
   threat_indicator: {threat: string; indicator: string; logs: number}[];
   let_through: {case: string; entity: string; indicator: string; logs: number; rules: string[]}[];
 };
-export type RelatedCase = {id: string; entity: string; threat: string; tier: Tier; status: Status; shared: string[]};
+export type RelatedCase = {id: string; entity: string; threat: string; tier: Tier; status: Status; actions: string[]; shared: string[]};
 export type SearchResult = {
   query: string; kind: 'ip' | 'domain' | 'hash' | 'case' | 'text'; total_logs: number;
   logs: (Record<string, string | null> & {case_id: string})[]; cases: Case[];

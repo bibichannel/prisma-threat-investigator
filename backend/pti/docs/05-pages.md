@@ -38,7 +38,9 @@ Special IOCs, inbound targets, daily logs, top log sources and trends are on Ins
   (red let through, orange sinkholed, green blocked) and are as wide as their log count; grey lines join a threat to
   the indicators in its logs. A red banner names every case that let a shared indicator through, with the rule, and a
   table gives per indicator how many cases share it and how many logs were let through or stopped. Click a case to
-  open it. **List** shows the same cases as a list, where several can be ticked and changed at once.
+  open it. **List** shows the same cases as a list, where several can be ticked and changed at once. Pick shared
+  signals to tick the open cases sharing all of them (with none picked, those sharing two or more), and pick firewall
+  actions to tick only cases whose logs all had one of those actions (say, only the blocked ones).
 - **Traffic flow**: every log of the case in four columns, with a badge saying whether it is *outbound* (internal
   network → internet) or *inbound* (internet → internal server). 1: location (for outbound, the Prisma Access site or
   region the user connected through; for inbound, the attacker's country); 2: source IPs (the user's machines, or the

@@ -157,4 +157,6 @@ the history keeps both entries. The "new logs since verdict" count then starts a
 ## Related cases
 
 A case lists up to 20 other cases of the tenant that share a signal with it: one of its indicators (IP, domain, URL,
-hash) or the same threat signature. Cases sharing more signals come first. Tick them to close them together.
+hash) or the same threat signature. Cases sharing more signals come first. Tick them to close them together: by hand,
+or all open cases sharing every signal you pick. The firewall action is not a signal (nearly every case shares one), so it
+only narrows that tick to cases whose logs all had one of the picked actions.
