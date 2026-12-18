@@ -27,7 +27,7 @@ def test_new_case_sharing_signals_with_a_false_positive_is_suggested(client):
     upload(client, to_csv(malware_dns(user="corp\\amy", day=20)))          # next month's import
     amy = case_ids(client)["corp\\amy"]
     assert lookalikes(client) == [{"case_id": amy, "like": {
-        "id": bob, "status": "false_positive", "note": "Known-good CDN, ticket SEC-1",
+        "id": bob, "status": "false_positive", "kind": "not_a_threat", "note": "Known-good CDN, ticket SEC-1",
         "shared": ["evil-cdn.test", "same threat"]}}]
     assert client.get(f"/api/cases/{amy}").json()["lookalike"]["id"] == bob
 
@@ -41,11 +41,11 @@ def test_one_shared_signal_is_not_enough(client):
     assert client.get(f"/api/cases/{ids['corp\\amy']}").json()["lookalike"] is None
 
 
-def test_only_open_cases_like_not_a_threat_verdicts(client):
+def test_only_open_cases_are_suggested_and_risk_accepted_is_not_a_template(client):
     upload(client, to_csv(malware_dns(user="corp\\bob") + malware_dns(user="corp\\amy", n=1)
                           + malware_dns(user="corp\\cy", n=1)))
     ids = case_ids(client)
-    close(client, ids["corp\\bob"], status="tp_resolved", note="Reimaged")   # a real threat: never a template
+    close(client, ids["corp\\bob"], status="risk_accepted", note="Owner accepted for this host only")
     assert lookalikes(client) == []
     close(client, ids["corp\\bob"], status="benign", note="Security team test")
     close(client, ids["corp\\cy"])                                           # closed cases are not suggested
@@ -56,6 +56,28 @@ def test_queue_can_show_only_lookalikes(client):
     upload(client, to_csv(malware_dns(user="corp\\bob") + malware_dns(user="corp\\amy", n=1)))
     ids = case_ids(client)
     close(client, ids["corp\\bob"])
-    groups = client.get("/api/queue", params={"tenant": "tenant-a", "status": "open", "lookalike": "true"}).json()
+    groups = client.get("/api/queue", params={"tenant": "tenant-a", "status": "open", "lookalike": "not_a_threat"}).json()
     assert [c["id"] for g in groups for c in g["cases"]] == [ids["corp\\amy"]]
     assert groups[0]["cases"][0]["lookalike"]["id"] == ids["corp\\bob"]
+
+
+def test_case_like_a_confirmed_threat_is_flagged_and_raised_to_p1(client):
+    from fakelog import parked_noise
+
+    def parked(user, n, when="2026-11-07"):                       # P3 cases sharing the threat and the domain
+        return [replace(e, file_name="parked-site.test", time=e.time.replace("2026-11-07", when))
+                for e in parked_noise(user=user, n=n)]
+    upload(client, to_csv(parked("corp\\bob", 5) + parked("corp\\amy", 1)))
+    ids = case_ids(client)
+    bob, amy = ids["corp\\bob"], ids["corp\\amy"]
+    assert client.get(f"/api/cases/{amy}").json()["tier"] == "P3"
+    close(client, bob, status="tp_resolved", note="Adware removed")
+    like = client.get(f"/api/cases/{amy}").json()
+    assert like["lookalike"]["kind"] == "threat" and like["lookalike"]["id"] == bob
+    assert like["tier"] == "P1" and like["reason"].startswith(f"looks like {bob}, a confirmed threat")
+    upload(client, to_csv(parked("corp\\amy", 1, when="2026-11-09")))             # stays flagged after an import
+    assert client.get(f"/api/cases/{amy}").json()["tier"] == "P1"
+    close(client, bob, status="investigating")                                       # verdict withdrawn
+    assert client.get(f"/api/cases/{amy}").json()["tier"] == "P3"
+    groups = client.get("/api/queue", params={"tenant": "tenant-a", "lookalike": "threat"}).json()
+    assert groups == []

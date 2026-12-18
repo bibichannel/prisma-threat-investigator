@@ -137,7 +137,7 @@ export function Queue({tenant}: {tenant: string}) {
   const [category, setCategory] = useState('');
   const [action, setAction] = useState('');
   const [groupBy, setGroupBy] = useState<'entity' | 'threat'>('entity');
-  const [onlyLike, setOnlyLike] = useState(false);
+  const [onlyLike, setOnlyLike] = useState<Lookalike['kind'] | null>(null);
   const [rev, setRev] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -145,9 +145,15 @@ export function Queue({tenant}: {tenant: string}) {
   const {data: groups, err} = useLoad<Group[]>(
     () => api.queue(tenant, tier === 'all' ? undefined : tier, debounced || undefined, status === 'all' ? undefined : status,
       {category: category.trim() || undefined, action: action.trim() || undefined, group_by: groupBy,
-        lookalike: onlyLike ? 'true' : undefined}),
+        lookalike: onlyLike ?? undefined}),
     [tenant, tier, debounced, status, category, action, groupBy, onlyLike, rev]);
   const {data: likes} = useLoad(() => api.lookalikes(tenant), [tenant, rev]);
+  const threatLikes = likes?.filter(l => l.like.kind === 'threat') ?? [];
+  const closeLikes = likes?.filter(l => l.like.kind === 'not_a_threat') ?? [];
+  const showLikes = (kind: Lookalike['kind']) => (on: boolean) => {
+    setOnlyLike(on ? kind : null);
+    if (on) { setTier('all'); setStatus('open'); }
+  };
   const {data: ov} = useLoad<OV>(() => api.overview(tenant), [tenant, rev]);
   // Keep only selections that are still visible after a reload or filter change.
   useEffect(() => {
@@ -181,9 +187,18 @@ export function Queue({tenant}: {tenant: string}) {
         <TextInput label="Category" isLabelHidden placeholder="Category, e.g. dns-c2" value={category} onChange={setCategory} width={190} hasClear />
         <TextInput label="Action" isLabelHidden placeholder="Action, e.g. alert" value={action} onChange={setAction} width={160} hasClear />
       </HStack>
-      {!!likes?.length && (
-        <LookalikesBanner likes={likes} only={onlyLike} visible={new Set(groups?.flatMap(g => g.cases.map(c => c.id)) ?? [])}
-          onShow={on => { setOnlyLike(on); if (on) { setTier('all'); setStatus('open'); } }} onDone={reload} />
+      {threatLikes.length > 0 && (
+        <Banner status="error" collapsible={false}
+          title={threatLikes.length > 1 ? `${fmt(threatLikes.length)} open cases look like confirmed threats`
+            : '1 open case looks like a confirmed threat'}
+          description="Each shares two or more signals with a case resolved as a true positive, so it may be the same
+            threat on another user or host. They are raised to P1: check them first."
+          endContent={<Button variant="ghost" size="sm" label={onlyLike === 'threat' ? 'Show all cases' : 'Show only these'}
+            onClick={() => showLikes('threat')(onlyLike !== 'threat')} />} />
+      )}
+      {closeLikes.length > 0 && (
+        <LookalikesBanner likes={closeLikes} only={onlyLike === 'not_a_threat'} onShow={showLikes('not_a_threat')} onDone={reload}
+          visible={new Set(groups?.flatMap(g => g.cases.map(c => c.id)) ?? [])} />
       )}
       {picked.size > 0 && (
         <Card padding={3}>
@@ -232,7 +247,9 @@ export function Queue({tenant}: {tenant: string}) {
                             <ScorePill score={c.score} />
                           </HStack>}
                           onClick={() => setOpen(c.id)}
-                          endContent={<HStack gap={1}>{c.lookalike && <Badge variant="teal" label={`Like ${c.lookalike.id} · ${STATUS[c.lookalike.status].label}`} />}<FollowUpBadges recurring={c.recurring} newSince={c.new_since_verdict} /><StatusBadge status={c.status} /><TierBadge tier={c.tier} /></HStack>} />
+                          endContent={<HStack gap={1}>{c.lookalike && (c.lookalike.kind === 'threat'
+                            ? <Badge variant="error" label={`Like confirmed threat ${c.lookalike.id}`} />
+                            : <Badge variant="teal" label={`Like ${c.lookalike.id} · ${STATUS[c.lookalike.status].label}`} />)}<FollowUpBadges recurring={c.recurring} newSince={c.new_since_verdict} /><StatusBadge status={c.status} /><TierBadge tier={c.tier} /></HStack>} />
                       ))}
                     </List>
                     <BulkStatus ids={ids} label="Set status of the cases listed above" onDone={reload} />
