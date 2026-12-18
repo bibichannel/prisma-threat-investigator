@@ -74,7 +74,7 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
         title={`Why ${TIER[c.tier].label}`} description={c.reason} />
       {c.lookalike && ['new', 'investigating'].includes(c.status) &&
         <LookalikeBanner caseId={c.id} like={c.lookalike} onOpen={setId} onSaved={u => { setC(u); onChanged?.(); }} />}
-      <StatusEditor key={c.id + c.events.length} c={c} onSaved={u => { setC(u); onChanged?.(); }} />
+      <StatusEditor key={`status-${c.id}-${c.events.length}`} c={c} onSaved={u => { setC(u); onChanged?.(); }} />
       <HStack gap={2} vAlign="center" wrap="wrap">
         <Button size="sm" label="Allowlist…" onClick={() => setAllowing(true)} />
         <Text type="supporting" color="secondary">Harmless? Close this and every case with the same signals (threat + indicator) at once.</Text>
@@ -109,7 +109,7 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
       <TrafficFlow flow={c.flow} iocs={c.iocs} inbound={c.inbound} isDns={c.category.startsWith('dns')} entity={c.entity}
         pick={pick} onPick={setPick} />
       <Iocs c={c} onEnriched={setC} />
-      {c.related.length > 0 && <Related key={c.id + c.events.length} caseId={c.id} related={c.related} onOpen={setId}
+      {c.related.length > 0 && <Related key={`related-${c.id}-${c.events.length}`} caseId={c.id} related={c.related} onOpen={setId}
         onDone={() => { reload(); onChanged?.(); }} />}
       {c.packets.length > 0 && <Packets caseId={c.id} packets={c.packets} />}
       <VStack gap={2}>
