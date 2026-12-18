@@ -14,6 +14,15 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
 
+## Every change goes through an issue
+
+Issues are not only the backlog. Every change to the repo has an issue, including a bug or fix the user asks for in chat after using the tool:
+
+1. **File it first.** Before writing code, create the issue: `bug` or `enhancement`, one priority label, area labels, and a state role. A request the user just made and wants done now goes straight to `ready-for-agent` with a short agent brief (see the triage skill's AGENT-BRIEF.md): current behaviour, desired behaviour, acceptance criteria, out of scope. Describe the problem with placeholders, never customer data.
+2. **Decisions live on the issue.** When the user answers a question or changes the scope in chat, add a comment on the issue. A later session must be able to work from the issue alone, without the chat.
+3. **One issue, one PR.** The PR body says `Closes #<n>` so merging closes the issue. Several small related issues may share one PR when they are done together; list each `Closes #<n>`.
+4. **Work found along the way** that is not part of the issue becomes a new issue rather than growing the PR.
+
 ## Priority and area labels
 
 On top of the triage roles (see `triage-labels.md`), every open issue carries exactly one **priority** label and one or more **area** labels.
