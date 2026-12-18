@@ -19,9 +19,9 @@ import {ToggleButton} from '@astryxdesign/core/ToggleButton';
 import {Icon} from '@astryxdesign/core/Icon';
 import {XMarkIcon} from '@heroicons/react/20/solid';
 import {Topology} from './Topology';
-import {api, day, fmt, type CaseDetail, type RelatedCase, type Status} from './api';
+import {api, day, fmt, type CaseDetail, type Lookalike, type RelatedCase, type Status} from './api';
 import {AllowlistDialog} from './Allowlist';
-import {FollowUpBadges, ScorePill, STATUS_OPTIONS, StatusBadge, TierBadge, TIER} from './ui';
+import {FollowUpBadges, ScorePill, STATUS, STATUS_OPTIONS, StatusBadge, TierBadge, TIER} from './ui';
 import {StatusEditor} from './StatusEditor';
 import {Iocs} from './Iocs';
 import {Packets} from './Packets';
@@ -72,6 +72,8 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
       </VStack>
       <Banner status={c.tier === 'P1' ? 'error' : c.tier === 'P2' ? 'warning' : 'info'} collapsible={false}
         title={`Why ${TIER[c.tier].label}`} description={c.reason} />
+      {c.lookalike && ['new', 'investigating'].includes(c.status) &&
+        <LookalikeBanner caseId={c.id} like={c.lookalike} onOpen={setId} onSaved={u => { setC(u); onChanged?.(); }} />}
       <StatusEditor key={c.id + c.events.length} c={c} onSaved={u => { setC(u); onChanged?.(); }} />
       <HStack gap={2} vAlign="center" wrap="wrap">
         <Button size="sm" label="Allowlist…" onClick={() => setAllowing(true)} />
@@ -123,6 +125,32 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
         <Table data={rows as any} columns={cols as any} idKey="id" density="compact" textOverflow="truncate" />
       </VStack>
     </VStack>
+  );
+}
+
+/** Note recorded on a case closed because it looks like an earlier one. */
+export const lookalikeNote = (like: Lookalike) => `Same as ${like.id}${like.note ? `: ${like.note}` : ''}`;
+
+/** This open case shares two or more signals with a case already closed as false positive or benign: offer the same
+ * verdict in one click, with that case's note, instead of investigating it again. */
+function LookalikeBanner({caseId, like, onOpen, onSaved}: {caseId: string; like: Lookalike; onOpen: (id: string) => void;
+  onSaved: (c: CaseDetail) => void}) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const verdict = STATUS[like.status].label;
+  const apply = async () => {
+    setBusy(true); setErr(null);
+    try { onSaved(await api.setStatus(caseId, like.status, lookalikeNote(like))); }
+    catch (e: any) { setErr(String(e.message ?? e)); setBusy(false); }
+  };
+  return (
+    <Banner status="info" collapsible={false} title={`Looks like ${like.id}, closed as ${verdict}`}
+      description={<>Shares {like.shared.join(', ')}.{like.note && <> Its note: “{like.note}”</>}
+        {err && <> Could not update the case: {err}</>}</>}
+      endContent={<HStack gap={1}>
+        <Button variant="ghost" size="sm" label={`Open ${like.id}`} onClick={() => onOpen(like.id)} />
+        <Button size="sm" label={`Close as ${verdict}`} isLoading={busy} onClick={apply} />
+      </HStack>} />
   );
 }
 

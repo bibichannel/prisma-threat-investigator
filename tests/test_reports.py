@@ -172,3 +172,21 @@ def test_excel_policy_changes_have_the_expected_reduction(client):
     assert g2[header.index("Fewer threat events")] == 60
     assert rows[-1][0] == "All selected (each log once)"
     assert rows[-1][header.index("Fewer allowed events")] == 2
+
+
+def test_a_case_spanning_months_is_reported_with_the_figures_of_the_report_month(client):
+    from dataclasses import replace
+    october = [replace(e, action="alert") for e in in_month(malware_dns(n=5), "2026-10")]
+    upload(client, to_csv(october + malware_dns(n=2, day=4)))           # 5 allowed in October, 2 sinkholed in November
+    d = draft(client)
+    text = text_of(word(client, d["id"]))
+    assert "produced 2 dns-malware events on 1 day(s) in November 2026 (2026-11-04 10:00 to 2026-11-04 10:01)" in text
+    assert "Firewall action: sinkhole." in text
+    assert "The firewall sinkholed the DNS queries" in text              # October's allowed logs don't count
+    assert "First seen 2026-10-04; 7 events since then." in text
+    assert "(priority set over the whole case since 2026-10-04)" in text  # October's allowed logs made it P1
+    r = client.get(f"/api/reports/{d['id']}/xlsx")
+    ws = load_workbook(io.BytesIO(r.content))["Cases"]
+    row = {h.value: c.value for h, c in zip(ws[1], ws[2])}
+    assert (row["Logs"], row["First seen"], row["Action"], row["First seen (ever)"], row["Logs (ever)"]) == (
+        2, "2026-11-04 10:00", "sinkhole", "2026-10-04 10:00", 7)

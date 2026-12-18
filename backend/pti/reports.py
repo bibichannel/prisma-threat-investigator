@@ -115,13 +115,35 @@ def list_reports(con, tenant: str | None = None) -> list[dict]:
 
 # ---- content shared by Word and Excel -----------------------------------------------------------
 
+def _in_period(con, case: dict, period: Period) -> dict | None:
+    """Log count, days, first/last time, actions and top severity of a case inside the report period."""
+    row = con.execute(f"""
+        WITH g AS ({cases.GROUPED_LOGS} {period.where})
+        SELECT count(*), count(DISTINCT CAST(ts AS DATE)), min(ts), max(ts),
+               list(DISTINCT action ORDER BY action) FILTER (WHERE coalesce(action, '') <> ''),
+               list(DISTINCT severity) FILTER (WHERE severity IS NOT NULL)
+        FROM g WHERE entity = ? AND category = ? AND threat = ?
+    """, [*period.params, case["entity"], case["category"], case["threat"]]).fetchone()
+    count, days, first, last, actions, sevs = row
+    if not count:
+        return None
+    top = max(sevs or [None], key=lambda s: cases.SEV_WEIGHT.get(s, 0))
+    return {"log_count": count, "days": days, "first_ts": first.isoformat(), "last_ts": last.isoformat(),
+            "actions": actions or [], "top_severity": top or case["top_severity"]}
+
+
 def content(con, report: dict) -> dict:
+    """Everything the Word and Excel exports show. A case spans every month it was seen, so its figures (logs, days,
+    dates, actions, severity) are replaced by those of the report period; the whole history stays under "ever"."""
     tenant, dfrom, dto, loc = report["tenant"], report["date_from"], report["date_to"], report.get("location")
+    period = Period(tenant, dfrom, dto, loc)
     detail = []
     for cid in report["case_ids"]:
         c = cases.get_case(con, cid)
         if not c:
             continue
+        c["ever"] = {"log_count": c["log_count"], "first_ts": c["first_ts"], "last_ts": c["last_ts"]}
+        c.update(_in_period(con, c, period) or {"log_count": 0, "days": 0, "actions": []})
         enrich.attach(con, c["iocs"])
         flagged = [i for i in c["iocs"] if (i.get("enrichment") or {}).get("verdict") in ("malicious", "suspicious")]
         c["iocs"] = flagged + [i for i in c["iocs"][:cases.ENRICH_LIMIT] if i not in flagged]
@@ -197,13 +219,16 @@ def to_xlsx(c: dict) -> bytes:
 
     ws = wb.active
     ws.title = "Cases"
+    # Logs to Last seen: the report month; the "(ever)" columns: the whole history of the case
     sheet(ws, ["Case", "Priority", "User / host", "Threat", "Category", "Severity", "Action", "Logs", "First seen",
-               "Last seen", "MITRE ATT&CK", "Status", "Analyst note", "Why this priority", "Recommended actions"],
+               "Last seen", "First seen (ever)", "Logs (ever)", "MITRE ATT&CK", "Status", "Analyst note",
+               "Why this priority", "Recommended actions"],
           [[k["id"], k["tier"], k["entity"], k["threat"], k["category"], k["top_severity"], ", ".join(k["actions"]),
-            k["log_count"], _day(k["first_ts"]), _day(k["last_ts"]), f"{k['mitre']} {k['mitre_name']}".strip(),
+            k["log_count"], _day(k["first_ts"]), _day(k["last_ts"]), _day(k["ever"]["first_ts"]),
+            k["ever"]["log_count"], f"{k['mitre']} {k['mitre_name']}".strip(),
             STATUS_LABEL.get(k["status"], k["status"]), k["last_note"], k["reason"], "\n".join(k["playbook"])]
            for k in c["cases"]],
-          [13, 9, 26, 34, 18, 10, 14, 8, 17, 17, 30, 18, 30, 40, 60])
+          [13, 9, 26, 34, 18, 10, 14, 8, 17, 17, 17, 10, 30, 18, 30, 40, 60])
     sheet(wb.create_sheet("IOCs"), ["Case", "Type", "Indicator", "Verdict", "Flagged by", "Details"],
           [[k["id"], i["type"], i["value"], _verdict(i), ", ".join((i.get("enrichment") or {}).get("flagged_by", [])),
             _sources_text(i)] for k in c["cases"] for i in k["iocs"]],
@@ -317,15 +342,35 @@ def assessment(st: dict, gaps_found: list[dict]) -> tuple[str, str]:
     return level, ASSESSMENT[level]
 
 
-def _what_happened(x: dict) -> str:
+def _seen_before(x: dict) -> bool:
+    """Whether a reported case was first seen before the report month."""
+    return "ever" in x and _day(x["ever"]["first_ts"]) < _day(x["first_ts"])[:8] + "01"
+
+
+def _why(x: dict) -> str:
+    """The priority is set over the whole case, so say so when the case started before the report month."""
+    if not _seen_before(x):
+        return x["reason"]
+    return f"{x['reason']} (priority set over the whole case since {_day(x['ever']['first_ts'])[:10]})"
+
+
+def _what_happened(x: dict, month: str) -> str:
+    """Figures of the report month; a case first seen earlier says so, with its whole count."""
     acts = ", ".join(x["actions"]) or "no action recorded"
-    when = f"{_day(x['first_ts'])} to {_day(x['last_ts'])}"
+    when = f"in {month} ({_day(x['first_ts'])} to {_day(x['last_ts'])})"
     if x["inbound"]:
         who = x["entity"].replace("Internet → ", "")
-        return (f"{x['log_count']:,} {x['category']} events from the internet targeted {who} ({when}). "
+        text = (f"{x['log_count']:,} {x['category']} events from the internet targeted {who} {when}. "
                 f"Threat: {x['threat']}. Firewall action: {acts}.")
-    return (f"{x['entity']} produced {x['log_count']:,} {x['category']} events on {x['days']} day(s) ({when}). "
-            f"Threat: {x['threat']}. Firewall action: {acts}.")
+    else:
+        text = (f"{x['entity']} produced {x['log_count']:,} {x['category']} events on {x['days']} day(s) {when}. "
+                f"Threat: {x['threat']}. Firewall action: {acts}.")
+    if _seen_before(x):
+        ever = x["ever"]
+        text += f" First seen {_day(ever['first_ts'])[:10]}; {ever['log_count']:,} events since then."
+        if x.get("recurring"):
+            text += " It came back after being resolved as a true positive."
+    return text
 
 
 def _impact(x: dict) -> str:
@@ -510,9 +555,9 @@ def to_docx(c: dict) -> bytes:
         para("No case was selected for this report.")
     for x in c["cases"]:
         doc.add_heading(f"{x['id']} · {x['tier']} · {x['entity']}", level=2)
-        para(_what_happened(x), bold_lead="What happened: ")
+        para(_what_happened(x, c["month"]), bold_lead="What happened: ")
         para(_impact(x), bold_lead="Impact: ")
-        para(x["reason"], bold_lead="Why this priority: ")
+        para(_why(x), bold_lead="Why this priority: ")
         if x["playbook"]:
             para("", bold_lead="Recommended actions:")
             for n, step in enumerate(x["playbook"], 1):  # numbered by hand: Word list numbering runs on across cases

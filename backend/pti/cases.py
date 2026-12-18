@@ -383,6 +383,7 @@ def get_case(con, case_id: str) -> dict | None:
     case["iocs"].sort(key=lambda i: order.get(i["type"], 4))
     case["related"] = related_cases(con, case["id"], tenant, case["iocs"],
                                     None if category == "dns-proxy" else case["threat"])
+    case["lookalike"] = lookalikes(con, tenant, case["id"]).get(case["id"])
     case["playbook"] = playbooks.for_case(category=category, inbound=case["inbound"],
                                           has_file=not is_dns and any(e.get("file_name") for e in evidence))
     return case
@@ -440,6 +441,60 @@ def related_cases(con, case_id: str, tenant: str, iocs: list[dict], threat: str 
     return [{"id": i, "entity": e, "threat": t, "tier": tier, "status": st,
              "actions": acts.split(",") if acts else [], "shared": shared}
             for i, e, t, tier, st, acts, shared in rows]
+
+
+LOOKALIKE_MIN_SIGNALS = 2
+
+
+def lookalikes(con, tenant: str, case_id: str | None = None) -> dict[str, dict]:
+    """Open cases that share two or more signals with a case closed as false positive or benign, so the same verdict
+    can be applied without investigating again. Nothing is closed here: the analyst confirms each one.
+
+    Signals are as for related cases: the threat signature and the indicators in the logs (attacking IP of inbound
+    traffic, destination IP of other non-DNS traffic, queried domain, URL domain, file hash). A true positive is never
+    a template, and one shared signal (often just the signature) is not enough. Returns, per open case id, the closed
+    case sharing most signals (the latest verdict on a tie): {"id", "status", "note", "shared"}."""
+    not_a_threat = list(verdicts.NOT_A_THREAT)
+    only = "AND o.id = ?" if case_id else ""
+    rows = con.execute(f"""
+        WITH g AS ({GROUPED_LOGS} WHERE tenant = ?),
+        sig AS (
+            SELECT DISTINCT entity, category, threat, ? AS signal FROM g WHERE category <> 'dns-proxy'
+            UNION SELECT entity, category, threat, source_address FROM g WHERE inbound
+            UNION SELECT entity, category, threat, destination_address FROM g WHERE NOT inbound AND category NOT LIKE 'dns%'
+            UNION SELECT entity, category, threat, file_name FROM g WHERE category LIKE 'dns%'
+            UNION SELECT entity, category, threat, url_domain FROM g
+            UNION SELECT entity, category, threat, file_hash FROM g
+        ),
+        -- the signature counts only between cases of the same threat; the other signals are values
+        keyed AS (
+            SELECT entity, category, threat, signal,
+                   CASE WHEN signal = ? THEN 'threat:' || threat ELSE signal END AS k
+            FROM sig WHERE coalesce(signal, '') <> ''
+        ),
+        cs AS (
+            SELECT c.id, c.status, k.signal, k.k FROM keyed k JOIN cases c
+              ON c.tenant = ? AND c.entity = k.entity AND c.category = k.category AND c.threat = k.threat
+        ),
+        pairs AS (
+            SELECT o.id AS open_id, d.id AS done_id, d.status, list(DISTINCT o.signal ORDER BY o.signal) AS shared
+            FROM cs o JOIN cs d ON d.k = o.k AND d.id <> o.id
+            WHERE o.status IN ({', '.join('?' * len(verdicts.OPEN))})
+              AND d.status IN ({', '.join('?' * len(not_a_threat))}) {only}
+            GROUP BY ALL HAVING count(DISTINCT o.k) >= ?
+        )
+        SELECT p.open_id, p.done_id, p.status, p.shared,
+               (SELECT note FROM case_events e WHERE e.case_id = p.done_id AND e.note IS NOT NULL
+                ORDER BY e.id DESC LIMIT 1),
+               (SELECT max(e.id) FROM case_events e WHERE e.case_id = p.done_id)
+        FROM pairs p
+        ORDER BY p.open_id, len(p.shared) DESC, 6 DESC NULLS LAST, p.done_id
+    """, [tenant, SAME_THREAT, SAME_THREAT, tenant, *verdicts.OPEN, *not_a_threat, *([case_id] if case_id else []),
+          LOOKALIKE_MIN_SIGNALS]).fetchall()
+    out: dict[str, dict] = {}
+    for open_id, done_id, status, shared, note, _ in rows:
+        out.setdefault(open_id, {"id": done_id, "status": status, "note": note, "shared": shared})
+    return out
 
 
 def case_packets(con, case_id: str) -> list[str] | None:
@@ -539,11 +594,19 @@ def _cases_with_logs_matching(con, needle: str, tenant: str | None) -> set[tuple
     """, [*([tenant] if tenant else []), like, like, like, like, like]).fetchall())
 
 
-def queue(con, tenant=None, tier=None, q=None, group_by="entity", **filters) -> list[dict]:
-    """Cases grouped by user/host (or by threat, across users), worst group first. Filters as in list_cases.
+def queue(con, tenant=None, tier=None, q=None, group_by="entity", lookalike=False, likes=None, **filters) -> list[dict]:
+    """Cases grouped by user/host (or by threat, across users), worst group first. Filters as in list_cases;
+    `lookalike` keeps only the open cases that look like one closed as false positive or benign (`likes`, as from
+    lookalikes(), when the caller has them).
 
     The group label is returned as "entity" whichever grouping is used."""
     cases = list_cases(con, tenant=tenant, tier=tier, limit=100000, **filters)
+    if likes is None:
+        likes = lookalikes(con, tenant) if tenant else {}
+    for c in cases:
+        c["lookalike"] = likes.get(c["id"])
+    if lookalike:
+        cases = [c for c in cases if c["lookalike"]]
     if q:
         needle = q.strip().lower()
         hits = _cases_with_logs_matching(con, needle, tenant)

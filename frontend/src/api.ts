@@ -6,7 +6,10 @@ export type Case = {
   tier: Tier; score: number; reason: string; log_count: number; days: number; top_severity: string;
   actions: string[]; first_ts: string; last_ts: string; mitre: string; mitre_name: string;
   status: Status; new_since_verdict: number; recurring: boolean;
+  lookalike?: Lookalike | null;
 };
+/** A case closed as false positive or benign that an open case shares two or more signals with. */
+export type Lookalike = {id: string; status: Status; note: string | null; shared: string[]};
 export type Status = 'new' | 'investigating' | 'tp_resolved' | 'benign' | 'false_positive' | 'risk_accepted';
 export type CaseEvent = {at: string; status: Status | null; note: string | null; by: string | null};
 export type FlowNode = {name: string; column: number; kind?: 'allowed' | 'sinkhole' | 'blocked'; locations?: string[];
@@ -154,8 +157,10 @@ export const api = {
   savedTenants: () => get<string[]>('tenants/saved'),
   imports: () => get<ImportRow[]>('imports'),
   overview: (tenant: string) => get<Overview>('overview', {tenant}),
-  queue: (tenant: string, tier?: string, q?: string, status?: string, f: {category?: string; action?: string; group_by?: string} = {}) =>
+  queue: (tenant: string, tier?: string, q?: string, status?: string,
+    f: {category?: string; action?: string; group_by?: string; lookalike?: string} = {}) =>
     get<Group[]>('queue', {tenant, tier, q, status, ...f}),
+  lookalikes: (tenant: string) => get<{case_id: string; like: Lookalike}[]>('lookalikes', {tenant}),
   allowlist: (tenant: string) => get<AllowRule[]>('allowlist', {tenant}),
   allowPreview: (tenant: string, conditions: AllowRule['conditions']) => post<AllowPreview>('allowlist/preview', {tenant, conditions}),
   allow: (tenant: string, conditions: AllowRule['conditions'], note: string) =>

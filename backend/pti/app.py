@@ -78,6 +78,22 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     lock = threading.Lock()
     enricher = enrich.Enricher(con, http_factory=http_factory, clock=clock, **({"sleep": sleep} if sleep else {}))
 
+    likes_cache: dict[str, tuple[tuple, dict]] = {}
+
+    def tenant_lookalikes(tenant: str) -> dict[str, dict]:
+        """cases.lookalikes, kept until an import, purge, status change or case rebuild touches the tenant: it reads
+        every log of the tenant, too slow to repeat on each queue load."""
+        c = con.cursor()
+        key = c.execute("""SELECT (SELECT max(id) FROM imports), (SELECT count(*) FROM logs WHERE tenant = ?),
+                                  (SELECT max(id) FROM case_events), (SELECT count(*) FROM cases WHERE tenant = ?)""",
+                        [tenant, tenant]).fetchone()
+        hit = likes_cache.get(tenant)
+        if hit and hit[0] == key:
+            return hit[1]
+        likes = cases.lookalikes(c, tenant)
+        likes_cache[tenant] = (key, likes)
+        return likes
+
     def now() -> datetime:
         """Naive UTC, as stored in DuckDB TIMESTAMP columns."""
         t = clock() if clock else datetime.now(timezone.utc)
@@ -227,11 +243,18 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     @app.get("/api/queue")
     def get_queue(tenant: str | None = None, tier: str | None = None, q: str | None = None,
                   status: str | None = None, category: str | None = None, action: str | None = None,
-                  date_from: str | None = None, date_to: str | None = None, group_by: str = "entity"):
+                  date_from: str | None = None, date_to: str | None = None, group_by: str = "entity",
+                  lookalike: bool = False):
         if group_by not in cases.GROUP_BY:
             raise HTTPException(status_code=422, detail=f"group_by must be one of {', '.join(cases.GROUP_BY)}")
         return cases.queue(con.cursor(), tenant=tenant, tier=tier, q=q, status=status, category=category, action=action,
-                           date_from=date_from, date_to=date_to, group_by=group_by)
+                           date_from=date_from, date_to=date_to, group_by=group_by, lookalike=lookalike,
+                           likes=tenant_lookalikes(tenant) if tenant else {})
+
+    @app.get("/api/lookalikes")
+    def get_lookalikes(tenant: str):
+        """Open cases that look like a case closed as false positive or benign."""
+        return [{"case_id": k, "like": v} for k, v in sorted(tenant_lookalikes(tenant).items())]
 
     @app.get("/api/allowlist")
     def list_allowlist(tenant: str):
