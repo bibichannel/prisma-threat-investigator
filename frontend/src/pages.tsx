@@ -5,6 +5,7 @@ import {Text} from '@astryxdesign/core/Text';
 import {Heading} from '@astryxdesign/core/Heading';
 import {Card} from '@astryxdesign/core/Card';
 import {Banner} from '@astryxdesign/core/Banner';
+import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
 import {Drawer} from '@astryxdesign/core/Drawer';
 import {Collapsible} from '@astryxdesign/core/Collapsible';
@@ -17,10 +18,10 @@ import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import {api, day, fmt, type Group, type Status, type ImportResult, type ImportRow, type Overview as OV, type Tier, type Triage as TriageData} from './api';
-import {CasePanel} from './CasePanel';
+import {api, day, fmt, type Group, type Lookalike, type Status, type ImportResult, type ImportRow, type Overview as OV, type Tier, type Triage as TriageData} from './api';
+import {CasePanel, lookalikeNote} from './CasePanel';
 import {OverviewHead} from './OverviewHead';
-import {FollowUpBadges, PageHeader, STATUS_OPTIONS, ScorePill, StatusBadge, TierBadge} from './ui';
+import {FollowUpBadges, PageHeader, STATUS, STATUS_OPTIONS, ScorePill, StatusBadge, TierBadge} from './ui';
 
 function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | null>(null);
@@ -94,6 +95,40 @@ export function Overview({tenant, go}: {tenant: string; go: (p: string) => void}
   );
 }
 
+/** Open cases that share two or more signals with a case closed as false positive or benign: show only them, then
+ * close them all with the verdict and note of the case each one looks like. */
+function LookalikesBanner({likes, visible, only, onShow, onDone}: {likes: {case_id: string; like: Lookalike}[];
+  visible: Set<string>; only: boolean; onShow: (on: boolean) => void; onDone: () => void}) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const n = likes.length;
+  const shown = likes.filter(l => visible.has(l.case_id));  // only what the analyst can see is closed
+  const closeAll = async () => {
+    setBusy(true); setErr(null);
+    const byLike = new Map<string, {like: Lookalike; ids: string[]}>();
+    shown.forEach(({case_id, like}) => {
+      const g = byLike.get(like.id) ?? {like, ids: []};
+      g.ids.push(case_id); byLike.set(like.id, g);
+    });
+    try {
+      for (const {like, ids} of byLike.values()) await api.bulkStatus(ids, like.status, lookalikeNote(like));
+      onShow(false); onDone();
+    } catch (e: any) { setErr(String(e.message ?? e)); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Banner status="info" collapsible={false}
+      title={`${fmt(n)} open case${n > 1 ? 's look' : ' looks'} like cases you closed as false positive or benign`}
+      description={<>Each shares two or more signals (threat, IP, domain, hash) with a closed case. Check them, then close
+        them with the same verdict and note.{err && <> Could not update the cases: {err}</>}</>}
+      endContent={<HStack gap={1}>
+        <Button variant="ghost" size="sm" label={only ? 'Show all cases' : 'Show only these'} onClick={() => onShow(!only)} />
+        {only && shown.length > 0 &&
+          <Button size="sm" label={`Close ${fmt(shown.length)} with the same verdict`} isLoading={busy} onClick={closeAll} />}
+      </HStack>} />
+  );
+}
+
 export function Queue({tenant}: {tenant: string}) {
   const [tier, setTier] = useState('P1');
   const [q, setQ] = useState('');
@@ -102,14 +137,17 @@ export function Queue({tenant}: {tenant: string}) {
   const [category, setCategory] = useState('');
   const [action, setAction] = useState('');
   const [groupBy, setGroupBy] = useState<'entity' | 'threat'>('entity');
+  const [onlyLike, setOnlyLike] = useState(false);
   const [rev, setRev] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   useEffect(() => { const t = setTimeout(() => setDebounced(q), 250); return () => clearTimeout(t); }, [q]);
   const {data: groups, err} = useLoad<Group[]>(
     () => api.queue(tenant, tier === 'all' ? undefined : tier, debounced || undefined, status === 'all' ? undefined : status,
-      {category: category.trim() || undefined, action: action.trim() || undefined, group_by: groupBy}),
-    [tenant, tier, debounced, status, category, action, groupBy, rev]);
+      {category: category.trim() || undefined, action: action.trim() || undefined, group_by: groupBy,
+        lookalike: onlyLike ? 'true' : undefined}),
+    [tenant, tier, debounced, status, category, action, groupBy, onlyLike, rev]);
+  const {data: likes} = useLoad(() => api.lookalikes(tenant), [tenant, rev]);
   const {data: ov} = useLoad<OV>(() => api.overview(tenant), [tenant, rev]);
   // Keep only selections that are still visible after a reload or filter change.
   useEffect(() => {
@@ -143,6 +181,10 @@ export function Queue({tenant}: {tenant: string}) {
         <TextInput label="Category" isLabelHidden placeholder="Category, e.g. dns-c2" value={category} onChange={setCategory} width={190} hasClear />
         <TextInput label="Action" isLabelHidden placeholder="Action, e.g. alert" value={action} onChange={setAction} width={160} hasClear />
       </HStack>
+      {!!likes?.length && (
+        <LookalikesBanner likes={likes} only={onlyLike} visible={new Set(groups?.flatMap(g => g.cases.map(c => c.id)) ?? [])}
+          onShow={on => { setOnlyLike(on); if (on) { setTier('all'); setStatus('open'); } }} onDone={reload} />
+      )}
       {picked.size > 0 && (
         <Card padding={3}>
           <BulkStatus ids={[...picked]} label={`Set status of ${fmt(picked.size)} selected case${picked.size > 1 ? 's' : ''}`}
@@ -190,7 +232,7 @@ export function Queue({tenant}: {tenant: string}) {
                             <ScorePill score={c.score} />
                           </HStack>}
                           onClick={() => setOpen(c.id)}
-                          endContent={<HStack gap={1}><FollowUpBadges recurring={c.recurring} newSince={c.new_since_verdict} /><StatusBadge status={c.status} /><TierBadge tier={c.tier} /></HStack>} />
+                          endContent={<HStack gap={1}>{c.lookalike && <Badge variant="teal" label={`Like ${c.lookalike.id} · ${STATUS[c.lookalike.status].label}`} />}<FollowUpBadges recurring={c.recurring} newSince={c.new_since_verdict} /><StatusBadge status={c.status} /><TierBadge tier={c.tier} /></HStack>} />
                       ))}
                     </List>
                     <BulkStatus ids={ids} label="Set status of the cases listed above" onDone={reload} />
