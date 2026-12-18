@@ -7,6 +7,9 @@
 - Backend: FastAPI + DuckDB in `backend/pti`. Frontend: React + Astryx in `frontend` (run `npx astryx` CLI
   for component docs), built into `backend/pti/static`.
 - All repo content (UI text, docs, comments, reports) is English. Chat with the user is Vietnamese.
+- Every change starts from a GitHub issue, also bugs and fixes the user reports in chat while using the tool:
+  file the issue first (see "Every change goes through an issue" in `docs/agents/issue-tracker.md`), then open a
+  PR whose body says `Closes #<n>`. The issue, not the chat, is the spec: record decisions there.
 
 ## Agent skills
 
