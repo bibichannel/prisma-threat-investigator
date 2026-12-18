@@ -444,17 +444,21 @@ def related_cases(con, case_id: str, tenant: str, iocs: list[dict], threat: str 
 
 
 LOOKALIKE_MIN_SIGNALS = 2
+# Verdicts an open case can look like: "not_a_threat" ones are offered as a one-click close; "threat" (a confirmed,
+# resolved threat) flags the case and raises it to P1, since another user with the same indicators may be newly hit.
+# Risk accepted is never a template: it is scoped to the host and the person who accepted it.
+LOOKALIKE_KINDS = {**{s: "not_a_threat" for s in verdicts.NOT_A_THREAT}, "tp_resolved": "threat"}
+THREAT_LOOKALIKE = "a confirmed threat"
 
 
 def lookalikes(con, tenant: str, case_id: str | None = None) -> dict[str, dict]:
-    """Open cases that share two or more signals with a case closed as false positive or benign, so the same verdict
-    can be applied without investigating again. Nothing is closed here: the analyst confirms each one.
+    """Open cases that share two or more signals with a case closed as false positive, benign or true positive.
 
     Signals are as for related cases: the threat signature and the indicators in the logs (attacking IP of inbound
-    traffic, destination IP of other non-DNS traffic, queried domain, URL domain, file hash). A true positive is never
-    a template, and one shared signal (often just the signature) is not enough. Returns, per open case id, the closed
-    case sharing most signals (the latest verdict on a tie): {"id", "status", "note", "shared"}."""
-    not_a_threat = list(verdicts.NOT_A_THREAT)
+    traffic, destination IP of other non-DNS traffic, queried domain, URL domain, file hash). One shared signal (often
+    just the signature) is not enough. Returns, per open case id, the closed case it looks like: a confirmed threat
+    first, then the one sharing most signals, then the latest verdict; {"id", "status", "kind", "note", "shared"}."""
+    templates = list(LOOKALIKE_KINDS)
     only = "AND o.id = ?" if case_id else ""
     rows = con.execute(f"""
         WITH g AS ({GROUPED_LOGS} WHERE tenant = ?),
@@ -480,7 +484,7 @@ def lookalikes(con, tenant: str, case_id: str | None = None) -> dict[str, dict]:
             SELECT o.id AS open_id, d.id AS done_id, d.status, list(DISTINCT o.signal ORDER BY o.signal) AS shared
             FROM cs o JOIN cs d ON d.k = o.k AND d.id <> o.id
             WHERE o.status IN ({', '.join('?' * len(verdicts.OPEN))})
-              AND d.status IN ({', '.join('?' * len(not_a_threat))}) {only}
+              AND d.status IN ({', '.join('?' * len(templates))}) {only}
             GROUP BY ALL HAVING count(DISTINCT o.k) >= ?
         )
         SELECT p.open_id, p.done_id, p.status, p.shared,
@@ -488,13 +492,30 @@ def lookalikes(con, tenant: str, case_id: str | None = None) -> dict[str, dict]:
                 ORDER BY e.id DESC LIMIT 1),
                (SELECT max(e.id) FROM case_events e WHERE e.case_id = p.done_id)
         FROM pairs p
-        ORDER BY p.open_id, len(p.shared) DESC, 6 DESC NULLS LAST, p.done_id
-    """, [tenant, SAME_THREAT, SAME_THREAT, tenant, *verdicts.OPEN, *not_a_threat, *([case_id] if case_id else []),
+        ORDER BY p.open_id, p.status = 'tp_resolved' DESC, len(p.shared) DESC, 6 DESC NULLS LAST, p.done_id
+    """, [tenant, SAME_THREAT, SAME_THREAT, tenant, *verdicts.OPEN, *templates, *([case_id] if case_id else []),
           LOOKALIKE_MIN_SIGNALS]).fetchall()
     out: dict[str, dict] = {}
     for open_id, done_id, status, shared, note, _ in rows:
-        out.setdefault(open_id, {"id": done_id, "status": status, "note": note, "shared": shared})
+        out.setdefault(open_id, {"id": done_id, "status": status, "kind": LOOKALIKE_KINDS[status], "note": note,
+                                 "shared": shared})
     return out
+
+
+def flag_threat_lookalikes(con, tenant: str, likes: dict[str, dict] | None = None) -> None:
+    """Raise every open case that looks like a resolved true positive to P1, with the reason first. Open cases flagged
+    before are reset to their own tier first, so a withdrawn verdict also withdraws the flag. Run after each import
+    and status change."""
+    con.execute(f"""UPDATE cases SET tier = base_tier, score = base_score, reason = base_reason
+                    WHERE tenant = ? AND status IN ({', '.join('?' * len(verdicts.OPEN))}) AND reason LIKE ?""",
+                [tenant, *verdicts.OPEN, f"looks like %, {THREAT_LOOKALIKE}%"])
+    likes = lookalikes(con, tenant) if likes is None else likes
+    for cid, like in likes.items():
+        if like["kind"] != "threat":
+            continue
+        why = f"looks like {like['id']}, {THREAT_LOOKALIKE} (shares {', '.join(like['shared'])})"
+        con.execute("""UPDATE cases SET tier = 'P1', score = greatest(score, ?), reason = ? || '; ' || reason
+                       WHERE id = ?""", [_FLOOR["P1"], why, cid])
 
 
 def case_packets(con, case_id: str) -> list[str] | None:
@@ -594,10 +615,10 @@ def _cases_with_logs_matching(con, needle: str, tenant: str | None) -> set[tuple
     """, [*([tenant] if tenant else []), like, like, like, like, like]).fetchall())
 
 
-def queue(con, tenant=None, tier=None, q=None, group_by="entity", lookalike=False, likes=None, **filters) -> list[dict]:
+def queue(con, tenant=None, tier=None, q=None, group_by="entity", lookalike=None, likes=None, **filters) -> list[dict]:
     """Cases grouped by user/host (or by threat, across users), worst group first. Filters as in list_cases;
-    `lookalike` keeps only the open cases that look like one closed as false positive or benign (`likes`, as from
-    lookalikes(), when the caller has them).
+    `lookalike` ("not_a_threat" or "threat") keeps only the open cases that look like a closed case of that kind
+    (`likes`, as from lookalikes(), when the caller has them).
 
     The group label is returned as "entity" whichever grouping is used."""
     cases = list_cases(con, tenant=tenant, tier=tier, limit=100000, **filters)
@@ -606,7 +627,7 @@ def queue(con, tenant=None, tier=None, q=None, group_by="entity", lookalike=Fals
     for c in cases:
         c["lookalike"] = likes.get(c["id"])
     if lookalike:
-        cases = [c for c in cases if c["lookalike"]]
+        cases = [c for c in cases if c["lookalike"] and c["lookalike"]["kind"] == lookalike]
     if q:
         needle = q.strip().lower()
         hits = _cases_with_logs_matching(con, needle, tenant)

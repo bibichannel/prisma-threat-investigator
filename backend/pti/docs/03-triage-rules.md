@@ -107,8 +107,14 @@ A new user or host is a new case, even for a threat you already closed. When an 
 (the threat signature, an IP, a domain, a URL domain or a file hash) with a case closed as *False positive* or
 *Benign*, it is a **look-alike**: the queue says how many there are and can show only them, each one names the closed
 case it looks like, and one click closes it with the same verdict and the note "Same as CASE-…: <its note>". Nothing
-is closed until you click. A *TP resolved* case is never used, and one shared signal (often just the signature) is
-not enough. To close such cases on every import without a click, create an allowlist rule instead.
+is closed until you click. One shared signal (often just the signature) is not enough. To close such cases on every
+import without a click, create an allowlist rule instead.
+
+An open case that shares two or more signals with a *TP resolved* case is the opposite: the same threat may have hit
+another user or host. It is flagged in red (*Like confirmed threat CASE-…*), raised to **P1** with "looks like CASE-…,
+a confirmed threat" in its reason, and never offered as a one-click close. The flag is set again after each import
+and each change to or from *TP resolved*. *Risk accepted* is never used as a template: it is scoped to its own host
+and approver.
 
 Benign and false-positive cases are left out of the report draft. The monthly trend shows the false-positive rate
 and the benign rate separately, so a noisy signature (false positives) is not mixed up with known, expected activity

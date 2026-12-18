@@ -125,6 +125,7 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
                 packets.index_payloads(c)
                 cases.rebuild(c, tenant, now())
                 allowlist.apply_all(c, tenant, now())
+                cases.flag_threat_lookalikes(c, tenant, tenant_lookalikes(tenant))
                 if enrich.auto_enrich(c):
                     enricher.schedule(tenant)
         except (ingest.ImportRejected, tenants.InvalidTenant) as e:
@@ -158,7 +159,17 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     def change_status(ids: list[str], change: StatusChange) -> int:
         try:
             with lock:
-                return verdicts.set_status(con.cursor(), ids, change.status, change.note, now())
+                c = con.cursor()
+                before = dict(c.execute(f"SELECT id, status FROM cases WHERE id IN ({', '.join('?' * len(ids))})",
+                                        ids).fetchall()) if ids else {}
+                updated = verdicts.set_status(c, ids, change.status, change.note, now())
+                # a true positive verdict given or withdrawn, or a case reopened: re-flag look-alikes of threats
+                reopened = change.status in verdicts.OPEN and any(s not in verdicts.OPEN for s in before.values())
+                if change.status and (change.status == "tp_resolved" or "tp_resolved" in before.values() or reopened):
+                    for (tenant,) in c.execute(f"SELECT DISTINCT tenant FROM cases WHERE id IN "
+                                               f"({', '.join('?' * len(before))})", list(before)).fetchall():
+                        cases.flag_threat_lookalikes(c, tenant, tenant_lookalikes(tenant))
+                return updated
         except verdicts.InvalidStatus as e:
             raise HTTPException(status_code=422, detail=str(e))
 
@@ -244,9 +255,11 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     def get_queue(tenant: str | None = None, tier: str | None = None, q: str | None = None,
                   status: str | None = None, category: str | None = None, action: str | None = None,
                   date_from: str | None = None, date_to: str | None = None, group_by: str = "entity",
-                  lookalike: bool = False):
+                  lookalike: str | None = None):
         if group_by not in cases.GROUP_BY:
             raise HTTPException(status_code=422, detail=f"group_by must be one of {', '.join(cases.GROUP_BY)}")
+        if lookalike and lookalike not in set(cases.LOOKALIKE_KINDS.values()):
+            raise HTTPException(status_code=422, detail="lookalike must be not_a_threat or threat")
         return cases.queue(con.cursor(), tenant=tenant, tier=tier, q=q, status=status, category=category, action=action,
                            date_from=date_from, date_to=date_to, group_by=group_by, lookalike=lookalike,
                            likes=tenant_lookalikes(tenant) if tenant else {})

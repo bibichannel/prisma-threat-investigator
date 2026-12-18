@@ -131,13 +131,19 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
 /** Note recorded on a case closed because it looks like an earlier one. */
 export const lookalikeNote = (like: Lookalike) => `Same as ${like.id}${like.note ? `: ${like.note}` : ''}`;
 
-/** This open case shares two or more signals with a case already closed as false positive or benign: offer the same
- * verdict in one click, with that case's note, instead of investigating it again. */
+/** This open case shares two or more signals with a closed case. False positive or benign: offer the same verdict in
+ * one click, with that case's note, instead of investigating again. Resolved true positive: warn, never close. */
 function LookalikeBanner({caseId, like, onOpen, onSaved}: {caseId: string; like: Lookalike; onOpen: (id: string) => void;
   onSaved: (c: CaseDetail) => void}) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const verdict = STATUS[like.status].label;
+  if (like.kind === 'threat') return (
+    <Banner status="error" collapsible={false} title={`Looks like ${like.id}, a confirmed threat (${verdict})`}
+      description={<>Shares {like.shared.join(', ')}. This may be the same threat on another user or host, so the case
+        is raised to P1: check the host now.{like.note && <> Note on {like.id}: “{like.note}”</>}</>}
+      endContent={<Button variant="ghost" size="sm" label={`Open ${like.id}`} onClick={() => onOpen(like.id)} />} />
+  );
   const apply = async () => {
     setBusy(true); setErr(null);
     try { onSaved(await api.setStatus(caseId, like.status, lookalikeNote(like))); }

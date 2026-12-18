@@ -30,7 +30,8 @@ Special IOCs, inbound targets, daily logs, top log sources and trends are on Ins
 - Filter by tier, search by user, threat, category, case id, queried domain, URL or source/destination IP.
 - A blue banner counts the open **look-alikes** of cases closed as false positive or benign. *Show only these* lists
   them (each with a *Like CASE-…* badge) and *Close N with the same verdict* closes the ones shown; inside a case,
-  the banner names the closed case and closes this one in one click.
+  the banner names the closed case and closes this one in one click. A red banner counts the open cases that look
+  like a confirmed threat (*TP resolved*); they are raised to P1 and can only be opened, not closed in one click.
 - Tick cases or whole groups to set their status in one go.
 - **Case details** shows: tier, score and reason; status, notes and history; MITRE technique; a daily timeline;
   a **traffic flow** diagram; indicators with enrichment verdicts and lookup links (VirusTotal, AbuseIPDB...); a

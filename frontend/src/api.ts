@@ -8,8 +8,9 @@ export type Case = {
   status: Status; new_since_verdict: number; recurring: boolean;
   lookalike?: Lookalike | null;
 };
-/** A case closed as false positive or benign that an open case shares two or more signals with. */
-export type Lookalike = {id: string; status: Status; note: string | null; shared: string[]};
+/** A closed case that an open case shares two or more signals with: false positive or benign ("not_a_threat",
+ * offered as a one-click close) or a resolved true positive ("threat", flagged and raised to P1). */
+export type Lookalike = {id: string; status: Status; kind: 'not_a_threat' | 'threat'; note: string | null; shared: string[]};
 export type Status = 'new' | 'investigating' | 'tp_resolved' | 'benign' | 'false_positive' | 'risk_accepted';
 export type CaseEvent = {at: string; status: Status | null; note: string | null; by: string | null};
 export type FlowNode = {name: string; column: number; kind?: 'allowed' | 'sinkhole' | 'blocked'; locations?: string[];
