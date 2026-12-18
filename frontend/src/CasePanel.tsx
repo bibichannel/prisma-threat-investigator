@@ -15,6 +15,9 @@ import {Button} from '@astryxdesign/core/Button';
 import {Selector} from '@astryxdesign/core/Selector';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {ToggleButton} from '@astryxdesign/core/ToggleButton';
+import {Icon} from '@astryxdesign/core/Icon';
+import {XMarkIcon} from '@heroicons/react/20/solid';
 import {Topology} from './Topology';
 import {api, day, fmt, type CaseDetail, type RelatedCase, type Status} from './api';
 import {AllowlistDialog} from './Allowlist';
@@ -123,10 +126,36 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
   );
 }
 
-/** Cases that share signals with this one; tick some (or all open ones sharing two or more signals) to change them together. */
+const isOpen = (r: RelatedCase) => r.status === 'new' || r.status === 'investigating';
+
+/** Cases that share signals with this one; tick some, all open ones sharing every chosen signal, or (with no signal
+ * chosen) all open ones sharing two or more signals, to change them together. Picked firewall actions narrow the tick
+ * to cases whose every action was picked, so a case with one allowed log is not closed with the blocked ones. */
 function Related({caseId, related, onOpen, onDone}: {caseId: string; related: RelatedCase[]; onOpen: (id: string) => void; onDone: () => void}) {
   const [view, setView] = useState('topology');
-  const strong = useMemo(() => related.filter(r => r.shared.length >= 2 && ['new', 'investigating'].includes(r.status)).map(r => r.id), [related]);
+  // Every signal shared by an open related case, with how many open cases share it; most shared first.
+  const signals = useMemo(() => {
+    const counts = new Map<string, number>();
+    related.filter(isOpen).forEach(r => r.shared.forEach(s => counts.set(s, (counts.get(s) ?? 0) + 1)));
+    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [related]);
+  const actions = useMemo(() => {
+    const counts = new Map<string, number>();
+    related.filter(isOpen).forEach(r => r.actions.forEach(a => counts.set(a, (counts.get(a) ?? 0) + 1)));
+    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [related]);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [chosenActions, setChosenActions] = useState<string[]>([]);
+  const matching = useMemo(() => related.filter(r => isOpen(r) &&
+    (chosen.length ? chosen.every(s => r.shared.includes(s)) : r.shared.length >= 2) &&
+    (!chosenActions.length || r.actions.every(a => chosenActions.includes(a)))).map(r => r.id), [related, chosen, chosenActions]);
+  const tickLabel = [
+    `Tick ${matching.length} open sharing `,
+    chosen.length ? (chosen.length > 1 ? `all ${chosen.length} signals` : chosen[0]) : '2+ signals',
+    chosenActions.length ? `, only ${chosenActions.join(' / ')}` : '',
+  ].join('');
+  const clear = (chosen.length > 0 || chosenActions.length > 0) &&
+    <Button variant="ghost" size="sm" label="Clear" icon={<Icon icon={XMarkIcon} />} onClick={() => { setChosen([]); setChosenActions([]); }} />;
   const [picked, setPicked] = useState<string[]>([]);
   const [status, setStatus] = useState<Status>('false_positive');
   const [note, setNote] = useState('');
@@ -151,19 +180,45 @@ function Related({caseId, related, onOpen, onDone}: {caseId: string; related: Re
         <Text type="supporting" color="secondary">How this case connects to others through shared indicators and the threat signature, over every log of each case.</Text>
         <Topology caseId={caseId} onOpen={onOpen} />
       </> : <>
-        <Text type="supporting" color="secondary">Cases sharing an indicator or the threat signature; more shared signals first. Those sharing two or more are ticked.</Text>
+        <Text type="supporting" color="secondary">Cases sharing an indicator or the threat signature; more shared signals first.</Text>
         <List hasDividers density="compact">
           {related.map(r => (
-            <ListItem key={r.id} label={`${r.entity} · ${r.threat}`} description={`${r.id} · shares ${r.shared.join(', ')}`}
+            <ListItem key={r.id} label={`${r.entity} · ${r.threat}`} description={`${r.id} · shares ${r.shared.join(', ')} · ${r.actions.join(', ')}`}
               startContent={<span onClick={e => e.stopPropagation()}><CheckboxInput label={`Select ${r.id}`} isLabelHidden value={picked.includes(r.id)}
                 onChange={v => setPicked(p => v ? [...p, r.id] : p.filter(x => x !== r.id))} /></span>}
               onClick={() => onOpen(r.id)} endContent={<HStack gap={1}><StatusBadge status={r.status} /><TierBadge tier={r.tier} /></HStack>} />
           ))}
         </List>
+        {signals.length > 0 && (
+          <VStack gap={1}>
+            <Text type="supporting" color="secondary">
+              Pick signals to tick the open cases sharing all of them; with none picked, the open cases sharing two or more
+              signals are ticked. Pick actions to tick only cases whose logs all had one of those actions.
+            </Text>
+            <HStack gap={1} wrap="wrap" vAlign="center">
+              <span style={{width: 64}}><Text type="supporting" weight="semibold">Signals</Text></span>
+              {signals.map(([s, n]) => (
+                <ToggleButton key={s} size="sm" label={`${s} (${n})`} isPressed={chosen.includes(s)}
+                  onPressedChange={on => setChosen(c => on ? [...c, s] : c.filter(x => x !== s))} />
+              ))}
+              {!actions.length && clear}
+            </HStack>
+            {actions.length > 0 && (
+              <HStack gap={1} wrap="wrap" vAlign="center">
+                <span style={{width: 64}}><Text type="supporting" weight="semibold">Actions</Text></span>
+                {actions.map(([a, n]) => (
+                  <ToggleButton key={a} size="sm" label={`${a} (${n})`} isPressed={chosenActions.includes(a)}
+                    onPressedChange={on => setChosenActions(c => on ? [...c, a] : c.filter(x => x !== a))} />
+                ))}
+                {clear}
+              </HStack>
+            )}
+          </VStack>
+        )}
         <HStack gap={2} vAlign="end" wrap="wrap">
           <Selector label="Set status of the ticked cases" value={status} options={STATUS_OPTIONS} onChange={v => v && setStatus(v as Status)} width={220} />
           <TextInput label="Note" value={note} onChange={setNote} placeholder="Optional" width={240} />
-          {strong.length > 0 && <Button variant="ghost" label={`Tick ${strong.length} open sharing 2+ signals`} onClick={() => setPicked(strong)} />}
+          <Button variant="ghost" isDisabled={!matching.length} onClick={() => setPicked(matching)} label={tickLabel} />
           <Button label={`Apply to ${picked.length}`} isDisabled={!picked.length} isLoading={busy} onClick={apply} />
         </HStack>
         {err && <Banner status="error" title="Could not update the cases" description={err} />}

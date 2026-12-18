@@ -413,7 +413,8 @@ def ioc_match(kind: str, value: str) -> tuple[str, list] | None:
 def related_cases(con, case_id: str, tenant: str, iocs: list[dict], threat: str | None = None) -> list[dict]:
     """Other cases of the tenant that share signals with this one: its IOCs and its threat signature.
 
-    Cases sharing more signals come first; `shared` lists them ("same threat" for the signature)."""
+    Cases sharing more signals come first; `shared` lists them ("same threat" for the signature). `actions` (the
+    firewall actions of the case) is not a signal: nearly every case shares one, so it only filters a bulk tick."""
     parts, params = [], []
     if threat:
         parts.append("SELECT entity, category, threat, ? AS ioc FROM g WHERE threat_name_firewall = ?")
@@ -429,15 +430,16 @@ def related_cases(con, case_id: str, tenant: str, iocs: list[dict], threat: str 
         return []
     rows = con.execute(f"""
         WITH g AS ({GROUPED_LOGS} WHERE tenant = ?), hits AS ({' UNION ALL '.join(parts)})
-        SELECT c.id, c.entity, c.threat, c.tier, c.status, list(DISTINCT h.ioc ORDER BY h.ioc)
+        SELECT c.id, c.entity, c.threat, c.tier, c.status, c.actions, list(DISTINCT h.ioc ORDER BY h.ioc)
         FROM hits h JOIN cases c
           ON c.tenant = ? AND c.entity = h.entity AND c.category = h.category AND c.threat = h.threat
         WHERE c.id <> ?
-        GROUP BY c.id, c.entity, c.threat, c.tier, c.status, c.score
+        GROUP BY c.id, c.entity, c.threat, c.tier, c.status, c.actions, c.score
         ORDER BY count(DISTINCT h.ioc) DESC, c.score DESC, c.id LIMIT {RELATED_LIMIT}
     """, [tenant, *params, tenant, case_id]).fetchall()
-    return [{"id": i, "entity": e, "threat": t, "tier": tier, "status": st, "shared": shared}
-            for i, e, t, tier, st, shared in rows]
+    return [{"id": i, "entity": e, "threat": t, "tier": tier, "status": st,
+             "actions": acts.split(",") if acts else [], "shared": shared}
+            for i, e, t, tier, st, acts, shared in rows]
 
 
 def case_packets(con, case_id: str) -> list[str] | None:
