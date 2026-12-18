@@ -121,6 +121,10 @@ download:
 - **Anonymised Word / Excel**: the same with users, internal addresses, host names, rule and site names replaced by
   stable aliases. Use these whenever the file leaves the team.
 
+A case spans every month its user and threat were seen, so its verdict carries over. In a report, a case's logs,
+days, dates, actions and severity count only the report month (and location); a case first seen earlier adds "First
+seen …; N events since then", and the Excel Cases sheet adds *First seen (ever)* and *Logs (ever)*.
+
 ## Import logs
 
 Upload a CSV or XLSX export from Strata Logging Service for one tenant. See
