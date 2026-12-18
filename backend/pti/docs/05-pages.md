@@ -28,6 +28,9 @@ Special IOCs, inbound targets, daily logs, top log sources and trends are on Ins
 - Cases are grouped **by user/host** (everything one person or machine did) or **by threat** (one signature across
   users). Groups with the worst case come first.
 - Filter by tier, search by user, threat, category, case id, queried domain, URL or source/destination IP.
+- A blue banner counts the open **look-alikes** of cases closed as false positive or benign. *Show only these* lists
+  them (each with a *Like CASE-…* badge) and *Close N with the same verdict* closes the ones shown; inside a case,
+  the banner names the closed case and closes this one in one click.
 - Tick cases or whole groups to set their status in one go.
 - **Case details** shows: tier, score and reason; status, notes and history; MITRE technique; a daily timeline;
   a **traffic flow** diagram; indicators with enrichment verdicts and lookup links (VirusTotal, AbuseIPDB...); a
