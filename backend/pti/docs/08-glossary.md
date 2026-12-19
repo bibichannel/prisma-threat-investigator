@@ -17,6 +17,7 @@
 | **Verdict** | The final status of a case: TP resolved, Benign, False positive or Risk accepted. See [How to close a case](#docs/triage-rules/how-to-close-a-case). |
 | **TP / FP** | True positive (a real threat) / false positive (the detection was wrong). |
 | **Benign** | The detection was right and the activity happened, but it is expected and authorised (a scanner, a pentest, a sanctioned tool). Also called a benign true positive. |
+| **Follow-up action** | The one-word next step for an indicator of a case: Block, Clean host, Investigate, Further review, Tune policy or No action. See [Follow-up actions](#docs/triage-rules/follow-up-actions). |
 | **Recurring** | A TP resolved case that received new logs after its verdict. |
 | **IOC / indicator** | Indicator of compromise: an IP, domain, URL or file hash linked to a threat. |
 | **Enrichment** | Looking an indicator up in threat-intel sources. See [Enrichment](#docs/enrichment). |

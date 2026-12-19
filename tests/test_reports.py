@@ -119,7 +119,7 @@ def test_excel_sheets(client):
     r = client.get(f"/api/reports/{d['id']}/xlsx")
     assert r.status_code == 200
     wb = load_workbook(io.BytesIO(r.content))
-    assert wb.sheetnames == ["Cases", "IOCs", "Policy changes", "Statistics", "Trend", "Locations", "Countries"]
+    assert wb.sheetnames == ["Actions", "Cases", "IOCs", "Policy changes", "Statistics", "Trend", "Locations", "Countries"]
     cases = list(wb["Cases"].values)
     assert cases[0][:4] == ("Case", "Priority", "User / host", "Threat")
     assert {row[2] for row in cases[1:]} == {"corp\\bob", "corp\\dave", "corp\\carol"}

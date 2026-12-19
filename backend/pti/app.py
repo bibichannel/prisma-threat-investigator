@@ -24,12 +24,18 @@ STATIC = Path(__file__).parent / "static"
 from .columns import SLS_COLUMNS, db_name
 from .period import InvalidPeriod, Period
 from . import anonymize as anonymizer
-from . import allowlist, cases, db, docs, enrich, gaps, ingest, insights, packets, reports, retention, search, stats, tenants, topology, verdicts
+from . import allowlist, cases, db, docs, enrich, followup, gaps, ingest, insights, packets, reports, retention, search, stats, tenants, topology, verdicts
 
 
 class StatusChange(BaseModel):
     status: str | None = None
     note: str | None = None
+
+
+class FollowupChange(BaseModel):
+    type: str
+    target: str
+    action: str | None = None  # None goes back to the tool's suggestion
 
 
 class BulkStatusChange(StatusChange):
@@ -193,6 +199,21 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
             raise HTTPException(status_code=404, detail="Case not found")
         enricher.attach(c, case["iocs"])
         return case
+
+    @app.put("/api/cases/{case_id}/followup")
+    def case_followup(case_id: str, change: FollowupChange):
+        """Set (or reset) the follow-up action of one indicator of a case; returns the case."""
+        with lock:
+            c = con.cursor()
+            if not verdicts.exists(c, case_id):
+                raise HTTPException(status_code=404, detail="Case not found")
+            try:
+                followup.set_override(c, case_id, change.type, change.target, change.action, verdicts.analyst(), now())
+            except followup.InvalidAction as e:
+                raise HTTPException(status_code=422, detail=str(e))
+            case = cases.get_case(c, case_id)
+            enricher.attach(c, case["iocs"])
+            return case
 
     @app.get("/api/cases/{case_id}/topology")
     def get_case_topology(case_id: str):
