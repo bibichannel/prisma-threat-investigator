@@ -103,6 +103,18 @@ CREATE TABLE IF NOT EXISTS ai_runs (
     price_input DOUBLE, price_output DOUBLE, cost DOUBLE DEFAULT 0,
     tool_calls VARCHAR, proposal VARCHAR, proposal_sent VARCHAR
 );
+-- the analyst's decision on the proposal (issue #50): accepted, edited or rejected, once. decision_edits is JSON
+-- field -> (from, to); decision_applied is JSON of what was set on the case. case_event_id is the newest case event
+-- when the run started, to tell whether the case changed since.
+ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS case_event_id INTEGER;
+ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS decision VARCHAR;
+ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS decided_at TIMESTAMP;
+ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS decided_by VARCHAR;
+ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS decision_reason VARCHAR;
+ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS decision_edits VARCHAR;
+ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS decision_applied VARCHAR;
+-- a case event set by accepting an AI proposal carries the run's id
+ALTER TABLE case_events ADD COLUMN IF NOT EXISTS ai_run INTEGER;
 -- a run that was going when the tool stopped will never finish
 UPDATE ai_runs SET status = 'failed', error = 'The tool stopped while the run was going.' WHERE status = 'running';
 """

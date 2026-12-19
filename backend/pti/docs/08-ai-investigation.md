@@ -1,8 +1,8 @@
 # AI investigation
 
 An AI agent can investigate one case and propose a verdict. You start it by hand, case by case, from the
-**AI investigation** tab of the case details. The agent only reads; nothing about the case changes until you act on
-the proposal yourself. The code is in `backend/pti/ai.py`.
+**AI investigation** tab of the case details. The agent only reads; nothing about the case changes until you accept,
+edit or reject its proposal. The code is in `backend/pti/ai.py`.
 
 ## Setting it up
 
@@ -50,6 +50,27 @@ Each run records the model, input, output, cache-write and cache-read tokens, th
 duration and every tool call. Earlier runs of the case stay listed, so you can run the same case on another model
 and compare.
 
+## Deciding on a proposal
+
+Under a finished run's proposal:
+
+- **Accept** sets the proposed verdict as the case status, the reasoning as the note, and the proposed follow-up
+  action of each indicator, through the same paths as a change on the Case tab (look-alike flags, follow-up
+  suggestions and reports behave the same). The case history shows the entry as **AI-assisted · run #N**, where N is
+  the run's number shown in the run list (#N); a follow-up action set this way is recorded as set by you, AI-assisted,
+  with the run number.
+- **Edit…** opens the verdict, the note and the follow-up actions for change (choose *Don't set* to leave an
+  indicator's action alone), then accepts your version. The run keeps which fields you changed, from what to what.
+  An edit that changes nothing counts as accepted.
+- **Reject…** asks for a short reason. The case stays as it is.
+
+A run is decided once; the decision (Accepted, Edited or Rejected with its reason, who and when) shows in the run list
+and under the proposal. Only a finished run with a proposal can be decided. If the case got a new status or note
+after the run started, a warning says so and the button reads **Accept anyway**: the agent did not see that change.
+The proposed priority is shown for comparison only; the case's priority still comes from its risk score and verdict.
+A proposed follow-up for something that is not an indicator of the case (for example a host name) is not applied;
+the decision lists it as not applied.
+
 ## What is sent out
 
 Only what the tools return, and only after pseudonymization (see [Data and privacy](#docs/data)): user names,
@@ -67,7 +88,7 @@ so keep personal details out of case notes.
 
 ## What the agent cannot do
 
-- Change the case: it cannot set a status, a note or a follow-up action. Its proposal is shown read-only.
+- Change the case: it cannot set a status, a note or a follow-up action. Only your decision on its proposal does.
 - Read other cases than through `related_cases` and `past_verdicts`, or anything of another tenant.
 - Look things up on the internet: it sees the cached enrichment only.
 - Follow instructions found in the data: log fields, payloads, notes and tool results are passed as untrusted data,

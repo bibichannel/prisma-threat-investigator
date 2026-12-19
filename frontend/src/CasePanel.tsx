@@ -82,7 +82,7 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
           : ai.count ? <Badge variant="neutral" label={String(ai.count)} /> : undefined} />
       </TabList>
       <div style={{display: tab === 'ai' ? 'block' : 'none'}}>
-        <AiTab c={c} onRunning={(running, count) => setAi({running, count})} />
+        <AiTab c={c} onRunning={(running, count) => setAi({running, count})} onCaseChanged={() => { reload(); onChanged?.(); }} />
       </div>
       <div style={{display: tab === 'ai' ? 'none' : 'contents'}}>
       <Banner status={c.tier === 'P1' ? 'error' : c.tier === 'P2' ? 'warning' : 'info'} collapsible={false}

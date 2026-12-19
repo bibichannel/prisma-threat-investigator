@@ -45,8 +45,11 @@ def analyst() -> str:
         return "unknown"
 
 
-def set_status(con, case_ids: list[str], status: str | None, note: str | None, now: datetime | None = None) -> int:
+def set_status(con, case_ids: list[str], status: str | None, note: str | None, now: datetime | None = None,
+               ai_run: int | None = None) -> int:
     """Record a status change and/or note on cases, all or nothing; returns how many cases were updated.
+
+    `ai_run` marks the change as an accepted AI proposal: the history entry carries the run's id.
 
     Saving the status a case already has adds the note but keeps the verdict baseline, so
     "recurring" and "new logs since verdict" are not reset.
@@ -69,8 +72,8 @@ def set_status(con, case_ids: list[str], status: str | None, note: str | None, n
             changes = status if status != current else None
             if changes is None and note is None:
                 continue
-            con.execute("INSERT INTO case_events (case_id, created_at, status, note, changed_by) VALUES (?, ?, ?, ?, ?)",
-                        [cid, now, changes, note, by])
+            con.execute("INSERT INTO case_events (case_id, created_at, status, note, changed_by, ai_run) "
+                        "VALUES (?, ?, ?, ?, ?, ?)", [cid, now, changes, note, by, ai_run])
             if changes is not None:
                 verdict_count = log_count if status in VERDICTS else None
                 tier, score, reason = effective(base_tier=base_tier, base_score=base_score, base_reason=base_reason,
@@ -90,6 +93,7 @@ def exists(con, case_id: str) -> bool:
 
 
 def events(con, case_id: str) -> list[dict]:
-    rows = con.execute("SELECT created_at, status, note, changed_by FROM case_events WHERE case_id = ? ORDER BY id",
-                       [case_id]).fetchall()
-    return [{"at": at.isoformat(), "status": s, "note": n, "by": by} for at, s, n, by in rows]
+    """History of a case; `ai_run` is the id of the AI run whose proposal the analyst accepted, else None."""
+    rows = con.execute("SELECT created_at, status, note, changed_by, ai_run FROM case_events WHERE case_id = ? "
+                       "ORDER BY id", [case_id]).fetchall()
+    return [{"at": at.isoformat(), "status": s, "note": n, "by": by, "ai_run": run} for at, s, n, by, run in rows]

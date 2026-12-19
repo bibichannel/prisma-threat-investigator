@@ -410,7 +410,8 @@ def summarize(name: str, result) -> str:
 
 RUN_COLUMNS = ("id", "case_id", "model", "status", "error", "started_at", "finished_at", "input_tokens",
                "output_tokens", "cache_write_tokens", "cache_read_tokens", "price_input", "price_output", "cost",
-               "tool_calls", "proposal", "proposal_sent", "started_by")
+               "tool_calls", "proposal", "proposal_sent", "started_by", "case_event_id", "decision", "decided_at",
+               "decided_by", "decision_reason", "decision_edits", "decision_applied")
 
 
 def _run_dict(row, full=True) -> dict:
@@ -423,7 +424,11 @@ def _run_dict(row, full=True) -> dict:
            "duration_s": (end - start).total_seconds() if start and end else None, "started_by": d["started_by"],
            "usage": {k: d[k] for k in ("input_tokens", "output_tokens", "cache_write_tokens", "cache_read_tokens")},
            "price": {"input": d["price_input"], "output": d["price_output"]}, "cost": d["cost"],
-           "tool_call_count": len(calls), "verdict": proposal and proposal["verdict"]}
+           "tool_call_count": len(calls), "verdict": proposal and proposal["verdict"],
+           "decision": d["decision"] and {
+               "kind": d["decision"], "at": d["decided_at"] and d["decided_at"].isoformat(), "by": d["decided_by"],
+               "reason": d["decision_reason"], "edits": json.loads(d["decision_edits"] or "null"),
+               "applied": json.loads(d["decision_applied"] or "null")}}
     if full:
         out.update(tool_calls=calls, proposal=proposal, proposal_sent=sent)
     return out
@@ -431,7 +436,20 @@ def _run_dict(row, full=True) -> dict:
 
 def get_run(con, run_id: int) -> dict | None:
     row = con.execute(f"SELECT {', '.join(RUN_COLUMNS)} FROM ai_runs WHERE id = ?", [run_id]).fetchone()
-    return _run_dict(row) if row else None
+    if not row:
+        return None
+    out = _run_dict(row)
+    out["case_changed"] = case_changed(con, dict(zip(RUN_COLUMNS, row)))
+    return out
+
+
+def case_changed(con, run: dict) -> bool:
+    """Whether the case got a status change or note since the run started."""
+    if run["case_event_id"] is not None:
+        return con.execute("SELECT count(*) FROM case_events WHERE case_id = ? AND id > ?",
+                           [run["case_id"], run["case_event_id"]]).fetchone()[0] > 0
+    return con.execute("SELECT count(*) FROM case_events WHERE case_id = ? AND created_at > ?",
+                       [run["case_id"], run["started_at"]]).fetchone()[0] > 0
 
 
 def list_runs(con, case_id: str) -> list[dict]:
@@ -477,9 +495,10 @@ class Runner:
             if busy and busy[0] in self._threads:
                 raise CannotRun(f"Run {busy[0]} on this case is still going; wait for it or cancel it.")
             run_id = c.execute("""INSERT INTO ai_runs (case_id, model, status, started_at, started_by, price_input,
-                                  price_output, tool_calls) VALUES (?, ?, 'running', ?, ?, ?, ?, '[]') RETURNING id""",
+                                  price_output, tool_calls, case_event_id) VALUES (?, ?, 'running', ?, ?, ?, ?, '[]',
+                                  (SELECT coalesce(max(id), 0) FROM case_events WHERE case_id = ?)) RETURNING id""",
                                [case_id, model, self._now(), verdicts.analyst(), price["input"],
-                                price["output"]]).fetchone()[0]
+                                price["output"], case_id]).fetchone()[0]
             stop = self._cancel[run_id] = threading.Event()
             t = self._threads[run_id] = threading.Thread(target=self._work, args=(run_id, case_id, price, conn, stop),
                                                          daemon=True, name=f"ai-run-{run_id}")
@@ -600,3 +619,112 @@ class Runner:
             messages.append({"role": "user", "content": results})
             save()
         finish("failed", f"Stopped after {MAX_STEPS} model calls without a proposal.")
+
+
+# ---- the analyst's decision ----------------------------------------------------------------------
+
+REASON_MAX = 500
+
+
+class CannotDecide(ValueError):
+    """The run cannot be decided on (not done, no proposal, already decided, or the case changed unconfirmed)."""
+
+
+class InvalidDecision(ValueError):
+    pass
+
+
+def ai_assisted(by: str, run_id: int) -> str:
+    """Who set a follow-up action from an accepted proposal, as stored on the follow-up."""
+    return f"{by} (AI-assisted, run {run_id})"
+
+
+def plan_decision(con, run_id: int, decision: str, reason: str | None = None, edits: dict | None = None,
+                  confirm: bool = False) -> dict:
+    """Check a decision on a run and work out what it sets on the case; changes nothing.
+
+    Returns {run, kind, reason, status, note, followups (to set: kind, value, action), skipped (proposed follow-ups
+    that match no indicator of the case), edits (diff: field -> {from, to})}. Raises LookupError, CannotDecide or
+    InvalidDecision."""
+    run = get_run(con, run_id)
+    if run is None:
+        raise LookupError("Run not found")
+    if run["decision"]:
+        raise CannotDecide(f"Run {run_id} was already {run['decision']['kind']}.")
+    if run["status"] != "done" or not run["proposal"]:
+        raise CannotDecide(f"Run {run_id} has no proposal to decide on.")
+    if decision not in ("accept", "edit", "reject"):
+        raise InvalidDecision("decision must be accept, edit or reject")
+    reason = (reason or "").strip() or None
+    base = {"run": run, "reason": None, "status": None, "note": None, "followups": [], "skipped": [], "edits": None}
+    if decision == "reject":
+        if not reason:
+            raise InvalidDecision("Give a short reason for rejecting the proposal.")
+        if len(reason) > REASON_MAX:
+            raise InvalidDecision(f"Keep the reason under {REASON_MAX} characters.")
+        return {**base, "kind": "rejected", "reason": reason}
+    if run["case_changed"] and not confirm:
+        raise CannotDecide("The case changed since this run started (new status or note). Review it and confirm to "
+                           "apply the proposal anyway.")
+    p = run["proposal"]
+    proposed = [{"kind": f["kind"], "value": f["value"], "action": f["action"]} for f in p["followups"]]
+    final = {"verdict": p["verdict"], "note": p["reasoning"], "followups": proposed}
+    diff = {}
+    if decision == "edit":
+        edits = edits or {}
+        unknown = set(edits) - set(final)
+        if unknown:
+            raise InvalidDecision(f"Only verdict, note and followups can be edited, not {', '.join(sorted(unknown))}")
+        if "verdict" in edits:
+            if edits["verdict"] not in verdicts.STATUSES:
+                raise InvalidDecision(f"verdict must be one of {', '.join(verdicts.STATUSES)}")
+            final["verdict"] = edits["verdict"]
+        if "note" in edits:
+            if not isinstance(edits["note"], str):
+                raise InvalidDecision("note must be a text")
+            final["note"] = edits["note"].strip()
+        if "followups" in edits:
+            fups = edits["followups"]
+            if not isinstance(fups, list) or not all(isinstance(f, dict) and isinstance(f.get("value"), str)
+                                                     for f in fups):
+                raise InvalidDecision("followups must be a list of {kind, value, action}")
+            for f in fups:
+                if f.get("action") not in followup.ACTIONS:
+                    raise InvalidDecision(f"Unknown action {f.get('action')!r}; expected one of "
+                                          f"{', '.join(followup.ACTIONS)}")
+            final["followups"] = [{"kind": str(f.get("kind") or ""), "value": f["value"], "action": f["action"]}
+                                  for f in fups]
+        for field in ("verdict", "note"):
+            if final[field] != (p["reasoning"] if field == "note" else p[field]):
+                diff[field] = {"from": p["reasoning"] if field == "note" else p[field], "to": final[field]}
+        before = {f["value"]: f["action"] for f in proposed}
+        after = {f["value"]: f["action"] for f in final["followups"]}
+        changed = [{"value": v, "from": before.get(v), "to": after.get(v)}
+                   for v in [*before, *[v for v in after if v not in before]] if before.get(v) != after.get(v)]
+        if changed:
+            diff["followups"] = changed
+    rows = cases.get_case(con, run["case_id"])["followup"]["rows"]
+    apply, skipped = [], []
+    for f in final["followups"]:
+        matches = [r for r in rows if r["target"] == f["value"]]
+        hit = next((r for r in matches if r["type"] == f["kind"]), matches[0] if matches else None)
+        if hit:
+            apply.append({"kind": hit["type"], "value": hit["target"], "action": f["action"]})
+        else:
+            skipped.append(f)
+    return {**base, "kind": "edited" if diff else "accepted", "status": final["verdict"],
+            "note": final["note"] or None, "followups": apply, "skipped": skipped, "edits": diff or None}
+
+
+def record_decision(con, plan: dict, by: str, now: datetime) -> dict:
+    """Store the decision on the run (once: a second decision on the same run is refused)."""
+    applied = None if plan["kind"] == "rejected" else {
+        "status": plan["status"], "note": plan["note"], "followups": plan["followups"], "skipped": plan["skipped"]}
+    run_id = plan["run"]["id"]
+    done = con.execute("""UPDATE ai_runs SET decision = ?, decided_at = ?, decided_by = ?, decision_reason = ?,
+                          decision_edits = ?, decision_applied = ? WHERE id = ? AND decision IS NULL RETURNING id""",
+                       [plan["kind"], now, by, plan["reason"], plan["edits"] and json.dumps(plan["edits"]),
+                        applied and json.dumps(applied), run_id]).fetchall()
+    if not done:
+        raise CannotDecide(f"Run {run_id} was already decided.")
+    return get_run(con, run_id)

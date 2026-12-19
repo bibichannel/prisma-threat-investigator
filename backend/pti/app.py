@@ -71,6 +71,13 @@ class AiRunRequest(BaseModel):
     model: str
 
 
+class AiDecision(BaseModel):
+    decision: str  # accept, edit or reject
+    reason: str | None = None  # required to reject
+    edits: dict | None = None  # edit: verdict, note and/or followups [{kind, value, action}]
+    confirm: bool = False  # apply although the case changed since the run started
+
+
 class EnrichRun(BaseModel):
     tenant: str
 
@@ -180,20 +187,23 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
             found = [x for x in found if x["id"] in here][:limit]
         return found
 
+    def set_status_locked(c, ids: list[str], status: str | None, note: str | None, ai_run: int | None = None) -> int:
+        """verdicts.set_status and what follows a verdict; the caller holds `lock`."""
+        before = dict(c.execute(f"SELECT id, status FROM cases WHERE id IN ({', '.join('?' * len(ids))})",
+                                ids).fetchall()) if ids else {}
+        updated = verdicts.set_status(c, ids, status, note, now(), ai_run=ai_run)
+        # a true positive verdict given or withdrawn, or a case reopened: re-flag look-alikes of threats
+        reopened = status in verdicts.OPEN and any(s not in verdicts.OPEN for s in before.values())
+        if status and (status == "tp_resolved" or "tp_resolved" in before.values() or reopened):
+            for (tenant,) in c.execute(f"SELECT DISTINCT tenant FROM cases WHERE id IN "
+                                       f"({', '.join('?' * len(before))})", list(before)).fetchall():
+                cases.flag_threat_lookalikes(c, tenant, tenant_lookalikes(tenant))
+        return updated
+
     def change_status(ids: list[str], change: StatusChange) -> int:
         try:
             with lock:
-                c = con.cursor()
-                before = dict(c.execute(f"SELECT id, status FROM cases WHERE id IN ({', '.join('?' * len(ids))})",
-                                        ids).fetchall()) if ids else {}
-                updated = verdicts.set_status(c, ids, change.status, change.note, now())
-                # a true positive verdict given or withdrawn, or a case reopened: re-flag look-alikes of threats
-                reopened = change.status in verdicts.OPEN and any(s not in verdicts.OPEN for s in before.values())
-                if change.status and (change.status == "tp_resolved" or "tp_resolved" in before.values() or reopened):
-                    for (tenant,) in c.execute(f"SELECT DISTINCT tenant FROM cases WHERE id IN "
-                                               f"({', '.join('?' * len(before))})", list(before)).fetchall():
-                        cases.flag_threat_lookalikes(c, tenant, tenant_lookalikes(tenant))
-                return updated
+                return set_status_locked(con.cursor(), ids, change.status, change.note)
         except verdicts.InvalidStatus as e:
             raise HTTPException(status_code=422, detail=str(e))
 
@@ -327,6 +337,35 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
         if run is None:
             raise HTTPException(status_code=404, detail="Run not found")
         return run
+
+    @app.post("/api/ai/runs/{run_id}/decision")
+    def decide_ai_run(run_id: int, body: AiDecision):
+        """Accept, edit or reject the run's proposal. Accept and edit set the status, note and follow-up actions
+        through the same paths as a manual change, marked AI-assisted with the run id; returns the run."""
+        with lock:
+            c = con.cursor()
+            try:
+                plan = ai.plan_decision(c, run_id, body.decision, reason=body.reason, edits=body.edits,
+                                        confirm=body.confirm)
+            except LookupError as e:
+                raise HTTPException(status_code=404, detail=str(e))
+            except ai.CannotDecide as e:
+                raise HTTPException(status_code=409, detail=str(e))
+            except ai.InvalidDecision as e:
+                raise HTTPException(status_code=422, detail=str(e))
+            by, case_id = verdicts.analyst(), plan["run"]["case_id"]
+            if plan["kind"] != "rejected":
+                try:
+                    set_status_locked(c, [case_id], plan["status"], plan["note"], ai_run=run_id)
+                except verdicts.InvalidStatus as e:
+                    raise HTTPException(status_code=422, detail=str(e))
+                for f in plan["followups"]:
+                    followup.set_override(c, case_id, f["kind"], f["value"], f["action"], ai.ai_assisted(by, run_id),
+                                          now())
+            try:
+                return ai.record_decision(c, plan, by, now())
+            except ai.CannotDecide as e:
+                raise HTTPException(status_code=409, detail=str(e))
 
     @app.post("/api/ai/runs/{run_id}/cancel")
     def cancel_ai_run(run_id: int):
