@@ -100,3 +100,11 @@ def test_every_follow_up_action_is_documented(client):
     assert "## Follow-up actions" in text
     for action in followup.ACTIONS:
         assert f"**{action}**" in text, action
+
+
+def test_pseudonymization_alias_form_and_secret_are_documented(client):
+    from pti import anonymize
+    text = page(client, "data")
+    assert "net-" in text and ".h-" in text and "/24" in text and "/64" in text
+    assert "internal-" not in text                                    # the old alias form is gone
+    assert "Pseudonymization secret" in text and f"{anonymize.MIN_SECRET} characters" in text

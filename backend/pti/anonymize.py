@@ -1,9 +1,11 @@
 """Pseudonymisation for exports shared outside the team.
 
 User names, internal addresses, internal host names, firewall rule names and the tenant name are replaced by
-stable aliases (`user-3fa2c1`, `internal-91b0e4`, `rule-5d2a77`, `host-0c4e19.internal`). The same value gets the
-same alias in every export of this installation (keyed HMAC with a random local secret), so shared files can be
-cross-referenced without revealing who or what they are. Public indicators (internet IPs, external domains,
+stable aliases (`user-3fa2c1`, `net-3fa2c1.h-91b0e4`, `rule-5d2a77`, `host-0c4e19.internal`). An internal address
+alias names its /24 (IPv4) or /64 (IPv6) subnet and its host separately, so hosts of one subnet share the `net-`
+part. The same value gets the same alias in every export made with the same secret (keyed HMAC; the secret is
+random unless the user sets one in Settings), so shared files can be cross-referenced without revealing who or what
+they are. Public indicators (internet IPs, external domains,
 URLs, hashes) are kept: they are what a partner needs.
 """
 from __future__ import annotations
@@ -25,12 +27,38 @@ MIN_LEARNED = 3  # shorter learned values are too likely to hit unrelated words
 _IP_PORT = re.compile(r"^\[?([0-9a-fA-F:.]+)\]?:\d+$")
 
 
+MIN_SECRET = 20
+
+
+class InvalidSecret(ValueError):
+    pass
+
+
+def current_secret(con) -> str:
+    """The pseudonymization secret as shown in Settings; a random one is made on first use."""
+    return enrich.get_setting(con, "anon_secret") or new_secret(con)
+
+
+def new_secret(con) -> str:
+    value = _secrets.token_hex(32)
+    enrich.put_setting(con, "anon_secret", value)
+    return value
+
+
+def set_secret(con, value: str) -> None:
+    if len(value or "") < MIN_SECRET:
+        raise InvalidSecret(f"The secret must be at least {MIN_SECRET} characters long.")
+    enrich.put_setting(con, "anon_secret", value)
+
+
+_GENERATED = re.compile(r"[0-9a-f]{64}")
+
+
 def secret(con) -> bytes:
-    value = enrich.get_setting(con, "anon_secret")
-    if not value:
-        value = _secrets.token_hex(32)
-        enrich.put_setting(con, "anon_secret", value)
-    return bytes.fromhex(value)
+    """HMAC key. A generated secret (64 hex characters) is used as the bytes it encodes, as it always was, so
+    aliases of existing installations stay the same; any other secret is used as its UTF-8 text."""
+    value = current_secret(con)
+    return bytes.fromhex(value) if _GENERATED.fullmatch(value) else value.encode()
 
 
 class Pseudonymizer:
@@ -75,7 +103,9 @@ class Pseudonymizer:
     def ip(self, value: str | None) -> str | None:
         if not value or not _is_ip(value) or not self._privacy.internal_ip(value):
             return value
-        alias = self._alias("internal", value)
+        ip = ipaddress.ip_address(value)
+        subnet = ipaddress.ip_network(f"{ip}/{24 if ip.version == 4 else 64}", strict=False)
+        alias = f"{self._alias('net', str(subnet))}.{self._alias('h', str(ip))}"
         self._remember(value, alias)
         return alias
 
