@@ -14,6 +14,8 @@ import {Selector} from '@astryxdesign/core/Selector';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {Spinner} from '@astryxdesign/core/Spinner';
 import {Divider} from '@astryxdesign/core/Divider';
+import {ProgressBar} from '@astryxdesign/core/ProgressBar';
+import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {Citation} from '@astryxdesign/core/Citation';
 import {ChatToolCalls, type ChatToolCallItem} from '@astryxdesign/core/Chat';
 import {List, ListItem} from '@astryxdesign/core/List';
@@ -22,7 +24,8 @@ import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/Segment
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {ACTIONS, api, fmt, type Action, type AiConnectionTest, type AiDecision, type AiEdits, type AiModel, type AiProposal,
-  type AiRun, type AiRunStatus, type AiRunSummary, type AiSettings, type CaseDetail, type Status} from './api';
+  type AiRun, type AiRunStatus, type AiRunSummary, type AiSettings, type AiMonthUsage, type AiModelUsage, type CaseDetail,
+  type Status} from './api';
 import {STATUS_OPTIONS, StatusBadge, TierBadge} from './ui';
 import {ActionBadge} from './FollowUp';
 import {docsHref} from './Docs';
@@ -30,6 +33,7 @@ import {docsHref} from './Docs';
 const RUN_STATUS: Record<AiRunStatus, {label: string; badge: 'neutral' | 'info' | 'success' | 'warning' | 'error'}> = {
   running: {label: 'Running', badge: 'info'}, done: {label: 'Proposal ready', badge: 'success'},
   failed: {label: 'Failed', badge: 'error'}, cancelled: {label: 'Cancelled', badge: 'warning'},
+  stopped: {label: 'Stopped', badge: 'warning'},
 };
 const usd = (v: number) => `$${v > 0 && v < 0.1 ? v.toFixed(4) : v.toFixed(2)}`;
 const price = (m: {input: number; output: number}) => `$${m.input} / $${m.output}`;
@@ -42,6 +46,18 @@ const DECISION: Record<AiDecision['kind'], {label: string; badge: 'success' | 'i
 const ms = (v?: number) => v == null ? undefined : v < 1000 ? `${v}ms` : `${(v / 1000).toFixed(1)}s`;
 type Names = 'real' | 'alias';
 
+/** This month's spend against the budget. */
+function SpendBar({u, label}: {u: AiMonthUsage; label: string}) {
+  const amount = `${usd(u.spent_usd)} of ${usd(u.budget_usd)}`;
+  return (
+    <VStack gap={1}>
+      <HStack hAlign="between" gap={2}><Text>{label}</Text><Text color="secondary">{amount}</Text></HStack>
+      <ProgressBar label={`${label}: ${amount}`} isLabelHidden value={Math.min(u.spent_usd, u.budget_usd)}
+        max={u.budget_usd || 1} variant={u.over_budget ? 'error' : 'neutral'} />
+    </VStack>
+  );
+}
+
 /** The case panel tab: start a run (left, with the case's runs below), the selected run (right). */
 export function AiTab({c, onRunning, onCaseChanged}: {c: CaseDetail; onRunning?: (running: boolean, count: number) => void;
   onCaseChanged?: () => void}) {
@@ -52,12 +68,17 @@ export function AiTab({c, onRunning, onCaseChanged}: {c: CaseDetail; onRunning?:
   const [run, setRun] = useState<AiRun | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [usage, setUsage] = useState<AiMonthUsage | null>(null);
+  const loadUsage = () => api.aiUsage().then(setUsage).catch(() => {});
   const loadRuns = () => api.aiRuns(c.id).then(rs => { setRuns(rs); setSel(s => s ?? rs[0]?.id ?? null); return rs; });
   useEffect(() => {
     api.aiSettings().then(s => { setSettings(s); setModel(m => m ?? s.models[0]?.name ?? null); }).catch(e => setErr(String(e.message ?? e)));
     setSel(null); setRun(null); loadRuns().catch(e => setErr(String(e.message ?? e)));
   }, [c.id]);
   useEffect(() => { onRunning?.(runs.some(r => r.status === 'running'), runs.length); }, [runs]);
+  // this month's spend, again whenever a run starts or ends
+  const runningCount = runs.filter(r => r.status === 'running').length;
+  useEffect(() => { loadUsage(); }, [c.id, runningCount]);
   // the runs list, polled while any run is going (not only the selected one), so badges and the button follow
   const anyRunning = runs.some(r => r.status === 'running');
   useEffect(() => {
@@ -100,7 +121,10 @@ export function AiTab({c, onRunning, onCaseChanged}: {c: CaseDetail; onRunning?:
                 ? <Text type="supporting" color="secondary">Add the gateway's models and their prices under AI investigation in <Link href="#settings">Settings</Link>.</Text>
                 : <Selector label="Model" value={model} options={options} onChange={setModel} width="100%" />}
               {settings && !configured && <Text type="supporting" color="secondary">No gateway configured yet: set it in <Link href="#settings">Settings</Link>.</Text>}
-              <Button variant="primary" label="Investigate with AI" isLoading={busy} isDisabled={!model || going} onClick={start} />
+              <Button variant="primary" label="Investigate with AI" isLoading={busy} isDisabled={!model || going || !!usage?.over_budget} onClick={start} />
+              {usage && <SpendBar u={usage} label="Spent this month" />}
+              {usage?.over_budget && <Text type="supporting" color="secondary">This month's budget is used up: raise
+                the monthly budget in <Link href="#settings">Settings</Link> or wait for next month.</Text>}
               <Text type="supporting" color="secondary">The agent reads this case with names replaced by aliases and proposes a
                 verdict. Nothing changes on the case. <Link href={docsHref('ai-investigation')}>What is sent out</Link></Text>
             </VStack>
@@ -169,6 +193,8 @@ function RunDetail({run, n, c, onCancelled, onDecided}: {run: AiRun; n: number; 
         </Card>
       )}
       {run.status === 'failed' && <Banner status="error" collapsible={false} title="The run failed" description={run.error ?? undefined} />}
+      {run.status === 'stopped' && <Banner status="warning" collapsible={false} title="Token cap reached"
+        description={`${run.error ?? ''} Its usage is kept below; raise the token cap per run in Settings to let runs go further.`} />}
       {run.status === 'cancelled' && <Banner status="warning" collapsible={false} title="The run was cancelled" description="Its usage so far is kept below." />}
       {proposal && <Proposal p={proposal} c={c} />}
       {run.decision ? <DecisionView d={run.decision} />
@@ -355,7 +381,9 @@ const AUTH_OPTIONS = [
   {value: 'bearer', label: 'Authorization: Bearer (ANTHROPIC_AUTH_TOKEN)'},
   {value: 'x-api-key', label: 'x-api-key (ANTHROPIC_API_KEY)'},
 ];
-type ModelRow = {name: string; input: string; output: string};
+type ModelRow = {name: string; input: string; output: string; cache_write: string; cache_read: string};
+const optional = (v: string) => v.trim() === '' ? undefined : Number(v) || 0;
+const derived = (input: string, times: number) => input.trim() && Number(input) >= 0 ? `${+(Number(input) * times).toFixed(4)}` : '';
 
 /** Settings card: gateway, token and the models with their prices. */
 export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: string}) => void}) {
@@ -366,13 +394,22 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
   const [rows, setRows] = useState<ModelRow[]>([]);
   const [test, setTest] = useState<AiConnectionTest | {error: string} | null>(null);
   const [testing, setTesting] = useState(false);
+  const [budget, setBudget] = useState('');
+  const [cap, setCap] = useState('');
+  const [usage, setUsage] = useState<AiMonthUsage | null>(null);
   const fail = (e: any) => onMessage({ok: false, text: String(e.message ?? e)});
   const load = (x: AiSettings) => { setS(x); setBase(x.base_url); setToken(''); setHeader(x.auth_header);
-    setRows(x.models.map(m => ({name: m.name, input: String(m.input), output: String(m.output)}))); };
+    setBudget(String(x.monthly_budget_usd)); setCap(String(x.token_cap_per_run));
+    setRows(x.models.map(m => ({name: m.name, input: String(m.input), output: String(m.output),
+      cache_write: m.cache_write == null ? '' : String(m.cache_write), cache_read: m.cache_read == null ? '' : String(m.cache_read)})));
+    api.aiUsage().then(setUsage).catch(() => {}); };
   useEffect(() => { api.aiSettings().then(load).catch(fail); }, []);
   if (!s) return null;
-  const models: AiModel[] = rows.filter(r => r.name.trim()).map(r => ({name: r.name.trim(), input: Number(r.input) || 0, output: Number(r.output) || 0}));
-  const save = () => api.saveAiSettings({base_url: base, auth_header: header, models, ...(token ? {token} : {})})
+  const models: AiModel[] = rows.filter(r => r.name.trim()).map(r => ({name: r.name.trim(), input: Number(r.input) || 0,
+    output: Number(r.output) || 0, cache_write: optional(r.cache_write), cache_read: optional(r.cache_read)}));
+  const limits = {...(budget.trim() ? {monthly_budget_usd: Number(budget)} : {}),
+    ...(cap.trim() ? {token_cap_per_run: Number(cap.replace(/[,\s]/g, ''))} : {})};
+  const save = () => api.saveAiSettings({base_url: base, auth_header: header, models, ...limits, ...(token ? {token} : {})})
     .then(x => { load(x); onMessage({ok: true, text: 'AI settings saved'}); }).catch(fail);
   const runTest = () => { setTesting(true); setTest(null);
     api.testAi().then(setTest).catch(e => setTest({error: String(e.message ?? e)})).finally(() => setTesting(false)); };
@@ -404,23 +441,52 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
               {test.models.filter(m => !m.ok).map(m => <Text key={m.name} type="supporting" color="secondary">{m.name}: {m.error}</Text>)}
             </VStack>)}
         <Text weight="semibold">Models and prices (USD per 1M tokens)</Text>
-        <Text type="supporting" color="secondary">Enter the price you pay; it is only used to estimate cost. Cache reads are counted at 0.1× and cache writes at 1.25× the input price. Test connection uses saved settings.</Text>
+        <Text type="supporting" color="secondary">Enter the price you pay; it is only used to estimate cost. Cache writes are counted at 1.25× and cache reads at 0.1× the input price unless you enter the model's own cache prices. Test connection uses saved settings.</Text>
         <HStack gap={2}>
           <span style={{width: 260}}><Text type="supporting" weight="semibold">Model (as the gateway names it)</Text></span>
           <span style={{width: 110}}><Text type="supporting" weight="semibold">Input $</Text></span>
           <span style={{width: 110}}><Text type="supporting" weight="semibold">Output $</Text></span>
+          <span style={{width: 110}}><Text type="supporting" weight="semibold">Cache write $</Text></span>
+          <span style={{width: 110}}><Text type="supporting" weight="semibold">Cache read $</Text></span>
         </HStack>
         {rows.map((r, i) => (
           <HStack key={i} gap={2} vAlign="center">
             <TextInput label="Model" isLabelHidden width={260} value={r.name} onChange={v => set(i, 'name', v)} />
             <TextInput label="Input price" isLabelHidden width={110} value={r.input} onChange={v => set(i, 'input', v)} />
             <TextInput label="Output price" isLabelHidden width={110} value={r.output} onChange={v => set(i, 'output', v)} />
+            <TextInput label="Cache write price" isLabelHidden width={110} value={r.cache_write} onChange={v => set(i, 'cache_write', v)}
+              placeholder={derived(r.input, 1.25)} />
+            <TextInput label="Cache read price" isLabelHidden width={110} value={r.cache_read} onChange={v => set(i, 'cache_read', v)}
+              placeholder={derived(r.input, 0.1)} />
             <Button variant="ghost" label="Remove" onClick={() => setRows(rows.filter((_, j) => j !== i))} />
           </HStack>
         ))}
-        <HStack><Button label="Add model" onClick={() => setRows([...rows, {name: '', input: '', output: ''}])} /></HStack>
+        <HStack><Button label="Add model" onClick={() => setRows([...rows, {name: '', input: '', output: '', cache_write: '', cache_read: ''}])} /></HStack>
+        <HStack gap={3} vAlign="start" wrap="wrap">
+          <TextInput label="Monthly budget (USD)" description="Blocks new runs." width={200} value={budget} onChange={setBudget} />
+          <TextInput label="Token cap per run" description="Stops one run." width={200} value={cap} onChange={setCap} />
+        </HStack>
+        {usage && <SpendBar u={usage} label={`Spent in ${usage.label.split(' ')[0]}`} />}
+        {usage && <UsageTable u={usage} />}
         <HStack><Button variant="primary" label="Save AI settings" onClick={save} /></HStack>
       </VStack>
     </Card>
+  );
+}
+
+/** This month's runs, tokens and cost by model, to compare with the gateway's usage page. */
+function UsageTable({u}: {u: AiMonthUsage}) {
+  return (
+    <VStack gap={1}>
+      <Text weight="semibold">This month by model</Text>
+      {u.by_model.length ? (
+        <Table density="compact" idKey="model" data={u.by_model as any} columns={[
+          {key: 'model', header: 'Model', width: proportional(1)},
+          {key: 'runs', header: 'Runs', width: pixel(90), renderCell: (m: AiModelUsage) => fmt(m.runs)},
+          {key: 'tokens', header: 'Tokens', width: pixel(130), renderCell: (m: AiModelUsage) => fmt(m.tokens)},
+          {key: 'cost', header: 'Cost', width: pixel(110), renderCell: (m: AiModelUsage) => usd(m.cost)},
+        ] as any} />
+      ) : <Text type="supporting" color="secondary">No run in {u.label} yet.</Text>}
+    </VStack>
   );
 }

@@ -58,11 +58,15 @@ export type Packet = {
   iocs?: Ioc[];
 };
 /** AI investigation (backend/pti/ai.py). */
-export type AiModel = {name: string; input: number; output: number};
+export type AiModel = {name: string; input: number; output: number; cache_write?: number; cache_read?: number};
 export type AiSettings = {base_url: string; env_base_url: string | null; token_set: boolean; token_from_env: boolean;
-  auth_header: 'bearer' | 'x-api-key'; models: AiModel[]};
+  auth_header: 'bearer' | 'x-api-key'; models: AiModel[]; monthly_budget_usd: number; token_cap_per_run: number};
+export type AiModelUsage = {model: string; runs: number; tokens: number; input_tokens: number; output_tokens: number;
+  cache_write_tokens: number; cache_read_tokens: number; cost: number};
+export type AiMonthUsage = {month: string; label: string; current: boolean; budget_usd: number; spent_usd: number;
+  over_budget: boolean; token_cap_per_run: number; runs: number; tokens: number; by_model: AiModelUsage[]};
 export type AiConnectionTest = {ok: boolean; models: {name: string; ok: boolean; error: string | null}[]};
-export type AiRunStatus = 'running' | 'done' | 'failed' | 'cancelled';
+export type AiRunStatus = 'running' | 'done' | 'failed' | 'cancelled' | 'stopped';
 export type AiUsage = {input_tokens: number; output_tokens: number; cache_write_tokens: number; cache_read_tokens: number};
 export type AiFollowup = {kind: string; value: string; action: Action; why: string};
 export type AiProposal = {verdict: Status; confidence: number; priority: Tier; reasoning: string;
@@ -219,8 +223,9 @@ export const api = {
   setPseudonymSecret: (secret: string) => send<{secret: string}>('PUT', 'settings/pseudonymization', {secret}),
   generatePseudonymSecret: () => post<{secret: string}>('settings/pseudonymization/generate', {}),
   aiSettings: () => get<AiSettings>('settings/ai'),
-  saveAiSettings: (body: {base_url?: string; token?: string; auth_header?: string; models?: AiModel[]}) =>
-    send<AiSettings>('PUT', 'settings/ai', body),
+  saveAiSettings: (body: {base_url?: string; token?: string; auth_header?: string; models?: AiModel[];
+    monthly_budget_usd?: number; token_cap_per_run?: number}) => send<AiSettings>('PUT', 'settings/ai', body),
+  aiUsage: (month?: string) => get<AiMonthUsage>('ai/usage', month ? {month} : undefined),
   testAi: () => post<AiConnectionTest>('settings/ai/test', {}),
   aiRuns: (caseId: string) => get<AiRunSummary[]>(`cases/${encodeURIComponent(caseId)}/ai/runs`),
   startAiRun: (caseId: string, model: string) => post<AiRun>(`cases/${encodeURIComponent(caseId)}/ai/runs`, {model}),

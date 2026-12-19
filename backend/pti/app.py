@@ -65,6 +65,8 @@ class AiSettings(BaseModel):
     token: str | None = None  # None keeps the stored token, "" clears it
     auth_header: str | None = None
     models: list[dict] | None = None
+    monthly_budget_usd: float | None = None
+    token_cap_per_run: int | None = None
 
 
 class AiRunRequest(BaseModel):
@@ -305,7 +307,8 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
         c = con.cursor()
         try:
             ai.update_settings(c, base_url=body.base_url, token=body.token, auth_header=body.auth_header,
-                               models_=body.models)
+                               models_=body.models, monthly_budget_usd=body.monthly_budget_usd,
+                               token_cap_per_run=body.token_cap_per_run)
         except ai.InvalidSetting as e:
             raise HTTPException(status_code=422, detail=str(e))
         return ai.settings(c)
@@ -315,6 +318,14 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
         try:
             return ai.test_connection(con.cursor(), ai_runner.llm_factory)
         except ai.CannotRun as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+    @app.get("/api/ai/usage")
+    def ai_usage(month: str | None = None):
+        """Runs, tokens and cost by model for a calendar month (YYYY-MM, local time; default: this month)."""
+        try:
+            return ai.month_usage(con.cursor(), ai_runner.clock(), month)
+        except ai.InvalidSetting as e:
             raise HTTPException(status_code=422, detail=str(e))
 
     @app.post("/api/cases/{case_id}/ai/runs", status_code=202)
