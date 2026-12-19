@@ -67,6 +67,8 @@ class AiSettings(BaseModel):
     models: list[dict] | None = None
     monthly_budget_usd: float | None = None
     token_cap_per_run: int | None = None
+    web_search: str | None = None  # gateway, ddgs, searxng or none
+    searxng_url: str | None = None
 
 
 class AiRunRequest(BaseModel):
@@ -108,7 +110,7 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     cases.normalize_entities(con)  # databases from before user names were normalised
     lock = threading.Lock()
     enricher = enrich.Enricher(con, http_factory=http_factory, clock=clock, **({"sleep": sleep} if sleep else {}))
-    ai_runner = ai.Runner(con, llm_factory=llm_factory, clock=clock)
+    ai_runner = ai.Runner(con, llm_factory=llm_factory, clock=clock, enricher=enricher)
 
     likes_cache: dict[str, tuple[tuple, dict]] = {}
 
@@ -308,7 +310,8 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
         try:
             ai.update_settings(c, base_url=body.base_url, token=body.token, auth_header=body.auth_header,
                                models_=body.models, monthly_budget_usd=body.monthly_budget_usd,
-                               token_cap_per_run=body.token_cap_per_run)
+                               token_cap_per_run=body.token_cap_per_run, web_search_=body.web_search,
+                               searxng_url=body.searxng_url)
         except ai.InvalidSetting as e:
             raise HTTPException(status_code=422, detail=str(e))
         return ai.settings(c)

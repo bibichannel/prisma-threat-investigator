@@ -113,6 +113,10 @@ ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS decided_by VARCHAR;
 ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS decision_reason VARCHAR;
 ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS decision_edits VARCHAR;
 ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS decision_applied VARCHAR;
+-- privacy warnings of a run (issue #51), JSON list of texts: e.g. a gateway web search query with an internal value
+ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS warnings VARCHAR;
+-- web searches the gateway ran for a run (server-side search, billed by the provider apart from tokens)
+ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS web_searches INTEGER DEFAULT 0;
 -- a case event set by accepting an AI proposal carries the run's id
 ALTER TABLE case_events ADD COLUMN IF NOT EXISTS ai_run INTEGER;
 -- a run that was going when the tool stopped will never finish

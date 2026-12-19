@@ -164,9 +164,13 @@ class Pseudonymizer:
         value = _USER.sub(lambda m: self.user(m.group(0)), value)
         value = _IPV4.sub(lambda m: self.ip(m.group(0)), value)
         value = _IPV6.sub(lambda m: self.ip(m.group(0)) if _is_ip(m.group(0)) else m.group(0), value)
-        value = _UNC.sub(lambda m: "\\\\" + self._original(self._alias("host", m.group(1)) + ".internal", m.group(1)),
-                         value)
+        value = _UNC.sub(lambda m: "\\\\" + self._unc(m.group(1)), value)
         return _HOST.sub(lambda m: self._host(m.group(0)), value)
+
+    def _unc(self, server: str) -> str:
+        if server in self._originals:  # already an alias (text pseudonymized twice): one alias, restorable
+            return server
+        return self._original(self._alias("host", server) + ".internal", server)
 
     def _host(self, host: str) -> str:
         if host in self._originals:  # already an alias (text pseudonymized twice)

@@ -22,6 +22,8 @@ Settings → **AI investigation**:
   refused (the **Investigate with AI** button is disabled and says why). A run already going is not stopped by the
   budget; the token cap bounds it. Raise the budget, or wait for the next month.
 - **Token cap per run**, 60,000 tokens by default: a run that reaches it stops (see below).
+- **Web search**: how the agent searches the web, see Outside knowledge below: `gateway` (default),
+  `ddgs`, `searxng` (with the **SearXNG URL** of the instance) or `none`.
 - **Test connection** sends a one-line request to each model and shows which ones answered.
 
 The TLS verification setting (see [Enrichment](#docs/enrichment)) applies to these calls too, so a proxy that
@@ -47,7 +49,7 @@ Every run counts, whatever its end (done, failed, stopped or cancelled), since t
 is the calendar month in the local time of the machine running the tool, so the totals can differ a little from a
 gateway dashboard that counts in UTC. `GET /api/ai/usage?month=YYYY-MM` returns the same figures for any month.
 
-The agent's tools, all read-only and limited to the case:
+The agent's tools, all read-only; the first ones are limited to the case:
 
 | Tool | What it returns |
 | --- | --- |
@@ -58,6 +60,9 @@ The agent's tools, all read-only and limited to the case:
 | `related_cases` | Cases sharing an indicator or the threat signature, their verdicts and latest notes; the look-alike |
 | `past_verdicts` | Earlier verdicts and notes on other cases of the same user/host |
 | `playbook` | The playbook for this kind of case |
+| `enrich_iocs` | Looks up the case's own public indicators that miss a threat-intel answer, then returns the answers |
+| `community_context` | VirusTotal community comments and AlienVault OTX pulse names and tags for one public indicator |
+| `web_search` | A web search on a public indicator or threat name, through the provider chosen in Settings |
 | `submit_proposal` | Ends the run with the proposal |
 
 The **proposal** has a verdict (TP resolved, benign, false positive, risk accepted), a confidence (0-100 %), a
@@ -89,6 +94,53 @@ The proposed priority is shown for comparison only; the case's priority still co
 A proposed follow-up for something that is not an indicator of the case (for example a host name) is not applied;
 the decision lists it as not applied.
 
+## Outside knowledge
+
+A model may not know that a domain was compromised last month. Three tools give the agent fresh outside knowledge
+about **public indicators** (internet IPs, external domains, URLs, file hashes):
+
+- `enrich_iocs` runs the normal enrichment (see [Enrichment](#docs/enrichment)) for indicators **of this case** that
+  miss an answer from a configured source. Any other value is refused. Answers younger than 7 days are reused. The
+  daily free-tier quotas apply in full, as for a manual lookup (background runs keep a share of them free for this),
+  and so does the free tiers' pacing (about 15 seconds between VirusTotal lookups), so a lookup can take a while. A
+  source that ran out of quota, was rate-limited or failed is not asked again for the rest of the run; the agent is
+  told which and why (`source_errors`).
+- `community_context` returns up to 10 VirusTotal community comments (cut to 400 characters each; needs the
+  VirusTotal key from the Enrichment settings) and up to 10 OTX pulse names with their tags for one indicator.
+  These calls use the enrichment's HTTP client, so the TLS setting and proxy apply.
+- `web_search` searches the web, at most 5 searches per run, with the provider chosen under **Web search**:
+  - `gateway` (default): the model provider's server-side web search tool (`web_search_20260318`), declared in the
+    request and run by the gateway's provider, not by this tool. Works with Claude models behind a gateway that
+    passes server tools through. A model or gateway without Anthropic server tools (e.g. DeepSeek behind the
+    gateway) answers such a request with HTTP 400: the run then sends the same request once more without the
+    search tool, goes on without web search and shows the warning "This model/gateway rejected server-side web
+    search; ran without web search". Pick another provider to search with such a model.
+  - `ddgs`: keyless metasearch with the `ddgs` Python package, through the system proxy (`HTTPS_PROXY`). It is an
+    optional dependency: install it with `pip install 'pti[search]'`.
+  - `searxng`: a SearXNG instance, e.g. one run inside the company: `<SearXNG URL>/search?format=json&q=…`. The
+    instance must allow the JSON format.
+  - `none`: no web search; the tool is not offered to the agent.
+
+**What goes to a search engine** is the query the agent writes. The agent is told to search only public indicators
+and threat names. With `ddgs` and `searxng`, every query is checked before anything is sent: a query that holds an
+alias (user-, net-, host-, rule-, site-), a user name (`DOMAIN\user`), an internal IP address (private ranges and
+the customer networks in Settings), a host under an internal suffix, a rule or site name of the case, or the tenant
+name is **refused**, and nothing is sent. `community_context` applies the same check to its indicator. Both check
+the query or indicator exactly as the agent wrote it: it is never mapped back from aliases to real names first.
+
+**Gateway search limit**: with `gateway`, the search runs on the provider's side, inside the model's reply, so the
+tool cannot check a query before it is sent. It checks every search query of the reply afterwards instead: a query
+with an alias or an internal value adds a **privacy warning** to the run, shown above its tool calls. The agent only
+ever sees aliases, so such a query carries an alias rather than a real name, but if internal values in a search must
+be impossible rather than flagged, choose `searxng`, `ddgs` or `none`. The gateway's searches appear in the tool call
+list with their result URLs. The 5-search limit counts across the whole run: each request declares the searches still
+left (`max_uses`), and the search tool is no longer declared once 5 have run. The run shows the number of gateway
+searches (**Gateway web searches**, as the gateway reports them in `usage.server_tool_use`, else as counted in the
+replies). The provider bills searches separately from tokens: they are not in the run's cost.
+
+Search results, comments and pulse names are written by strangers: they reach the agent as untrusted data, never as
+instructions. The URLs the agent relies on are listed under **Sources** in its proposal.
+
 ## What is sent out
 
 Only what the tools return, and only after pseudonymization (see [Data and privacy](#docs/data)): user names,
@@ -108,7 +160,9 @@ so keep personal details out of case notes.
 
 - Change the case: it cannot set a status, a note or a follow-up action. Only your decision on its proposal does.
 - Read other cases than through `related_cases` and `past_verdicts`, or anything of another tenant.
-- Look things up on the internet: it sees the cached enrichment only.
+- Look up anything but public indicators: user names, internal addresses and hosts, rule and site names never go
+  to a threat-intel source or a search engine (with `gateway` search, see the limit above).
+- Look up indicators of other cases through `enrich_iocs`.
 - Follow instructions found in the data: log fields, payloads, notes and tool results are passed as untrusted data,
   and the agent is told so. A prompt injection in a URL or payload can still mislead its verdict, which is one more
   reason the analyst decides.
