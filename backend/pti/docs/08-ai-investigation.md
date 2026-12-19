@@ -14,6 +14,9 @@ Settings → **AI investigation**:
   the tool calls the gateway with the official Anthropic Python SDK.
 - **Send the token as**: `Authorization: Bearer` (like `ANTHROPIC_AUTH_TOKEN`) or `x-api-key` (like
   `ANTHROPIC_API_KEY`), whichever the gateway expects.
+- **Custom headers**: extra HTTP headers the gateway needs on every call, one `Name: Value` per line, the same
+  format as Claude Code's `ANTHROPIC_CUSTOM_HEADERS`. Left empty, the tool uses `ANTHROPIC_CUSTOM_HEADERS` from the
+  environment. Values may be secrets: they stay in the local database and Settings shows only the header names.
 - **Models and prices**: the model names as the gateway knows them, with the price you pay per 1M input and output
   tokens. Prices are only used to estimate the cost of a run, to compare with the gateway's own usage page. Cache
   writes are counted at 1.25× and cache reads at 0.1× the input price, unless you enter the model's own cache write

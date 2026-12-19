@@ -60,6 +60,7 @@ export type Packet = {
 /** AI investigation (backend/pti/ai.py). */
 export type AiModel = {name: string; input: number; output: number; cache_write?: number; cache_read?: number};
 export type AiSettings = {base_url: string; env_base_url: string | null; token_set: boolean; token_from_env: boolean;
+  custom_header_names: string[]; custom_headers_from_env: boolean;
   auth_header: 'bearer' | 'x-api-key'; models: AiModel[]; monthly_budget_usd: number; token_cap_per_run: number;
   web_search: AiWebSearch; web_search_options: AiWebSearch[]; searxng_url: string};
 export type AiWebSearch = 'gateway' | 'ddgs' | 'searxng' | 'none';
@@ -229,7 +230,8 @@ export const api = {
   generatePseudonymSecret: () => post<{secret: string}>('settings/pseudonymization/generate', {}),
   aiSettings: () => get<AiSettings>('settings/ai'),
   saveAiSettings: (body: {base_url?: string; token?: string; auth_header?: string; models?: AiModel[];
-    monthly_budget_usd?: number; token_cap_per_run?: number; web_search?: AiWebSearch; searxng_url?: string}) => send<AiSettings>('PUT', 'settings/ai', body),
+    monthly_budget_usd?: number; token_cap_per_run?: number; web_search?: AiWebSearch; searxng_url?: string;
+    custom_headers?: string}) => send<AiSettings>('PUT', 'settings/ai', body),
   aiUsage: (month?: string) => get<AiMonthUsage>('ai/usage', month ? {month} : undefined),
   testAi: () => post<AiConnectionTest>('settings/ai/test', {}),
   aiRuns: (caseId: string) => get<AiRunSummary[]>(`cases/${encodeURIComponent(caseId)}/ai/runs`),

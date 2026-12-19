@@ -194,14 +194,15 @@ def test_settings_keep_the_token_secret_and_the_models_with_prices(client):
     assert bad.status_code == 422
 
 
-def test_the_settings_go_to_the_gateway_client_with_the_tls_setting(client, model):
+def test_the_settings_go_to_the_gateway_client_with_the_tls_setting(client, model, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_CUSTOM_HEADERS", raising=False)
     configure(client, auth_header="x-api-key")
     client.put("/api/settings/enrichment", json={"tls": {"mode": "off"}})
     case_id = a_case(client)
     model.script = [proposal()]
     run_to_end(client, case_id)
     assert model.clients[-1] == {"base_url": "https://gateway.test", "auth_token": None, "api_key": "tok-123",
-                                 "verify": False}
+                                 "verify": False, "headers": {}}
 
 
 def test_test_connection_asks_each_model(client, model):
@@ -328,3 +329,46 @@ def test_tool_inputs_written_with_aliases_reach_the_tools_as_real_values(client,
     filtered = run["tool_calls"][1]
     assert filtered["input"]["source"].startswith("net-") and filtered["input_real"]["source"] == "10.1.0.20"
     assert filtered["summary"] == "3 of 3 logs"
+
+
+# ---- custom gateway headers (#60) ----
+
+def test_custom_headers_from_settings_go_to_the_gateway_and_are_never_returned(client, model, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_CUSTOM_HEADERS", raising=False)
+    configure(client)
+    s = client.put("/api/settings/ai", json={"custom_headers": "X-Gateway-Key: secret-1\nX-Team: soc"}).json()
+    assert s["custom_header_names"] == ["X-Gateway-Key", "X-Team"] and s["custom_headers_from_env"] is False
+    assert "secret-1" not in str(s) and "secret-1" not in str(client.get("/api/settings/ai").json())
+    case_id = a_case(client)
+    model.script = [proposal()]
+    assert run_to_end(client, case_id)["status"] == "done"
+    assert model.clients[-1]["headers"] == {"X-Gateway-Key": "secret-1", "X-Team": "soc"}
+    kept = client.put("/api/settings/ai", json={"models": MODELS}).json()  # null keeps them
+    assert kept["custom_header_names"] == ["X-Gateway-Key", "X-Team"]
+    cleared = client.put("/api/settings/ai", json={"custom_headers": ""}).json()
+    assert cleared["custom_header_names"] == []
+
+
+def test_custom_headers_fall_back_to_the_claude_cli_environment(client, model, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_CUSTOM_HEADERS", "X-Gateway-Key: env-secret\nX-Env: 1")
+    s = configure(client)
+    assert s["custom_header_names"] == ["X-Gateway-Key", "X-Env"] and s["custom_headers_from_env"] is True
+    assert "env-secret" not in str(s)
+    case_id = a_case(client)
+    model.script = [proposal()]
+    assert run_to_end(client, case_id)["status"] == "done"
+    assert model.clients[-1]["headers"] == {"X-Gateway-Key": "env-secret", "X-Env": "1"}
+
+
+def test_malformed_custom_headers_are_refused(client):
+    for bad in ("no colon here", ": value without name", "Bad Name: x"):
+        r = client.put("/api/settings/ai", json={"custom_headers": bad})
+        assert r.status_code == 422, bad
+
+
+def test_the_gateway_client_sends_the_custom_headers():
+    from pti import ai
+    c = ai.default_llm(base_url="https://gateway.test", auth_token="tok", api_key=None, verify=True,
+                       headers={"X-Gateway-Key": "k"})
+    assert c.default_headers.get("X-Gateway-Key") == "k"
+    assert c.default_headers.get("Authorization") == "Bearer tok"

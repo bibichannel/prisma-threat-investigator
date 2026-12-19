@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -53,6 +54,9 @@ def settings(con) -> dict:
         "token_set": bool(token),
         "token_from_env": not token and bool(env_token),
         "auth_header": enrich.get_setting(con, "ai_auth_header", "bearer"),
+        "custom_header_names": list(custom_headers(con)),
+        "custom_headers_from_env": not enrich.get_setting(con, "ai_custom_headers")
+                                   and bool(os.environ.get("ANTHROPIC_CUSTOM_HEADERS")),
         "models": models(con),
         "monthly_budget_usd": monthly_budget(con),
         "token_cap_per_run": token_cap(con),
@@ -60,6 +64,33 @@ def settings(con) -> dict:
         "web_search_options": list(outside.WEB_SEARCH),
         "searxng_url": enrich.get_setting(con, "ai_searxng_url") or "",
     }
+
+
+_HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+
+
+def parse_headers(text: str) -> dict[str, str]:
+    """`Name: Value` per line, as Claude Code reads ANTHROPIC_CUSTOM_HEADERS. Raises InvalidSetting."""
+    headers: dict[str, str] = {}
+    for line in (text or "").splitlines():
+        if not line.strip():
+            continue
+        name, sep, value = line.partition(":")
+        name = name.strip()
+        if not sep or not name or not _HEADER_NAME.fullmatch(name):
+            raise InvalidSetting(f"Custom headers: each line must be 'Name: Value' with a valid header name "
+                                 f"(got {line.split(':')[0].strip()[:40]!r})")
+        headers[name] = value.strip()
+    return headers
+
+
+def custom_headers(con) -> dict[str, str]:
+    """Extra headers for every gateway call: Settings, else ANTHROPIC_CUSTOM_HEADERS. Values may be secrets."""
+    text = enrich.get_setting(con, "ai_custom_headers") or os.environ.get("ANTHROPIC_CUSTOM_HEADERS") or ""
+    try:
+        return parse_headers(text)
+    except InvalidSetting:
+        return {}  # a broken env value: the run then fails at the gateway, Settings shows no names
 
 
 def web_search(con) -> str:
@@ -81,8 +112,10 @@ def models(con) -> list[dict]:
 def update_settings(con, base_url: str | None = None, token: str | None = None, auth_header: str | None = None,
                     models_: list[dict] | None = None, monthly_budget_usd: float | None = None,
                     token_cap_per_run: int | None = None, web_search_: str | None = None,
-                    searxng_url: str | None = None) -> None:
-    """None keeps a value; an empty base URL or token clears it (back to the environment)."""
+                    searxng_url: str | None = None, custom_headers_: str | None = None) -> None:
+    """None keeps a value; an empty base URL, token or custom headers clears it (back to the environment)."""
+    if custom_headers_ is not None:
+        parse_headers(custom_headers_)
     if web_search_ is not None and web_search_ not in outside.WEB_SEARCH:
         raise InvalidSetting(f"web_search must be one of {', '.join(outside.WEB_SEARCH)}")
     if searxng_url is not None and searxng_url.strip() and not searxng_url.strip().startswith(("https://", "http://")):
@@ -124,6 +157,8 @@ def update_settings(con, base_url: str | None = None, token: str | None = None, 
         enrich.put_setting(con, "ai_token", token.strip() or None)
     if auth_header is not None:
         enrich.put_setting(con, "ai_auth_header", auth_header)
+    if custom_headers_ is not None:
+        enrich.put_setting(con, "ai_custom_headers", custom_headers_.strip() or None)
     if cleaned is not None:
         enrich.put_setting(con, "ai_models", cleaned)
     if monthly_budget_usd is not None:
@@ -152,10 +187,10 @@ def connection(con) -> dict:
                         "ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN (or ANTHROPIC_API_KEY).")
     verify, _ = enrich.configured_verify(con)
     return {"base_url": base, "auth_token": token if header == "bearer" else None,
-            "api_key": token if header == "x-api-key" else None, "verify": verify}
+            "api_key": token if header == "x-api-key" else None, "verify": verify, "headers": custom_headers(con)}
 
 
-def default_llm(*, base_url, auth_token, api_key, verify):
+def default_llm(*, base_url, auth_token, api_key, verify, headers=None):
     """The real client: the official SDK, with the app's TLS verification setting. Exactly one credential goes to
     the gateway, in the chosen header: the SDK would otherwise fill the unused one from ANTHROPIC_API_KEY /
     ANTHROPIC_AUTH_TOKEN (or send an API key as a bearer token, depending on its version)."""
@@ -169,7 +204,8 @@ def default_llm(*, base_url, auth_token, api_key, verify):
             return header
 
     client = GatewayClient(base_url=base_url, auth_token=auth_token or None, api_key=None if auth_token else api_key,
-                           timeout=180.0, http_client=anthropic.DefaultHttpxClient(verify=verify))
+                           timeout=180.0, http_client=anthropic.DefaultHttpxClient(verify=verify),
+                           default_headers=dict(headers or {}))
     client.api_key, client.auth_token = (None, auth_token) if auth_token else (api_key, None)
     return client
 
