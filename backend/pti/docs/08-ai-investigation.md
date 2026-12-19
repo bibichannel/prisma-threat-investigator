@@ -49,6 +49,41 @@ Every run counts, whatever its end (done, failed, stopped or cancelled), since t
 is the calendar month in the local time of the machine running the tool, so the totals can differ a little from a
 gateway dashboard that counts in UTC. `GET /api/ai/usage?month=YYYY-MM` returns the same figures for any month.
 
+The table also shows, per model, what you did with its proposals: the share **accepted**, **edited** and
+**rejected** of the runs that ended with a proposal (a run that failed or stopped has none and does not count).
+
+## Exporting runs for analysis
+
+**Export runs (pseudonymized)…** in Settings → AI investigation downloads the runs of a month (or of every month),
+optionally of one model, as a JSON Lines file (`.jsonl`, one JSON object per line), to study the agent's accuracy
+outside the company network, for example with Claude. `GET /api/ai/runs/export?month=YYYY-MM&model=<name>` returns
+the same file; leave out `month` for every month and `model` for every model.
+
+- **The first line** is a summary (`"record": "summary"`): export version, when it was made, the filters, the
+  number of runs, the total cost, and per model the runs, tokens, cost, proposals and the decision counts and rates
+  (`accepted_rate`, `edited_rate`, `rejected_rate`, `undecided_rate`, shares of the runs with a proposal). An `about`
+  field explains the format, so the file speaks for itself.
+- **Every other line** is one run (`"record": "run"`), oldest first: run and case ID, the tenant's alias, the case
+  (tier, score, category, threat, log count, days, actions, MITRE, status, as it is at export time), model, status,
+  error, start, end and duration, the four token counts, the prices used, the cost, each tool call (name, input as
+  the model sent it, milliseconds, error or not, a short summary with counts), the proposal as the model sent it,
+  and your decision (accepted, edited with what changed from what to what, or rejected with the reason, when, and
+  which follow-ups were applied or not).
+
+The file is **pseudonymized**, like what the model is sent: user names, internal addresses, internal hosts, rule
+and site names are aliases, the tenant is `customer-xxxxxx` and the analyst's account is `analyst-xxxxxx`. The
+pseudonymization secret is never in it. Tool inputs and the proposal are exported as they were sent, with the
+aliases the model used; what you wrote with real names (an edited note, a rejection reason) is pseudonymized with
+the same secret and the same per-case values as the run, so a user or address has the alias the model saw. Each run
+keeps, in the local database only, the list of values it learned, and your decision is pseudonymized when you record
+it, so the export stays pseudonymized after the case's raw logs are purged (three-month retention) or the case is
+merged into another. Runs made before this was kept learn from the case and its logs as they are at export time. Keep
+the same secret between the runs and the export (see [Data and privacy](#docs/data)): a new secret gives new aliases.
+As with what is sent to the model, a name the tool does not know (a colleague's first name in a note) is kept as
+written.
+
+## The agent's tools
+
 The agent's tools, all read-only; the first ones are limited to the case:
 
 | Tool | What it returns |

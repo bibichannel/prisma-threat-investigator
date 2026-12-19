@@ -70,8 +70,30 @@ class Pseudonymizer:
         self._pattern: re.Pattern | None = None
         self._originals: dict[str, str] = {}  # alias -> the value it stands for, to map a reply back
         self._restore_pattern: re.Pattern | None = None
+        self._taught: dict[tuple[str, str], None] = {}  # (kind, real value) in the order learned, see `taught`
         if tenant:
             self._remember(tenant, "customer")
+            self._note("tenant", tenant)
+
+    def _note(self, kind: str, value: str) -> None:
+        self._taught.setdefault((kind, value), None)
+
+    @property
+    def taught(self) -> list[list[str]]:
+        """Every (kind, real value) this pseudonymizer replaced or was taught, so another one can be taught the
+        same with `teach` (an AI run stores it to export its decisions later). Real values: keep it local."""
+        return [list(k) for k in self._taught]
+
+    def teach(self, pairs) -> None:
+        """Learn the values of another pseudonymizer's `taught`."""
+        for kind, value in pairs or []:
+            if kind == "tenant":
+                self._remember(value, "customer")
+                self._note(kind, value)
+            elif kind.startswith("named:"):
+                self.named(kind[len("named:"):], value)
+            elif kind in ("user", "ip", "rule", "location"):
+                self.learn(value, kind)
 
     def _remember(self, value: str, alias: str) -> None:
         if value and len(value) >= MIN_LEARNED and value.lower() not in self._known:
@@ -101,6 +123,7 @@ class Pseudonymizer:
         if m and _is_ip(m.group(1)):
             return self.ip(m.group(1))
         prefix, _, name = value.rpartition("\\")  # drop the AD domain prefix
+        self._note("user", value)
         alias = self._original(self._alias("user", name), value)
         self._remember(value, alias)
         self._remember(name, alias)  # the bare name, as written in notes
@@ -114,6 +137,7 @@ class Pseudonymizer:
         ip = ipaddress.ip_address(value)
         subnet = ipaddress.ip_network(f"{ip}/{24 if ip.version == 4 else 64}", strict=False)
         alias = self._original(f"{self._alias('net', str(subnet))}.{self._alias('h', str(ip))}", value)
+        self._note("ip", value)
         self._remember(value, alias)
         return alias
 
@@ -122,6 +146,7 @@ class Pseudonymizer:
             return value
         alias = self._original(self._alias("rule", value), value)
         self._remember(value, alias)
+        self._note("rule", value)
         return alias
 
     def location(self, value: str | None) -> str | None:
@@ -130,6 +155,7 @@ class Pseudonymizer:
         if not value or ":" not in value:
             return value
         site, _, region = value.partition(":")
+        self._note("location", value)
         alias = self._original(self._alias("site", site), site)
         self._remember(site, alias)
         return f"{alias}:{region}"
@@ -141,6 +167,16 @@ class Pseudonymizer:
         if value.startswith("Internet → "):
             return "Internet → " + (self.ip(value[len("Internet → "):]) or "")
         return self.ip(value) if _is_ip(value) else self.user(value)
+
+    def named(self, kind: str, value: str | None) -> str | None:
+        """Alias of a value of another kind (an analyst's account, a tenant): `<kind>-xxxxxx`. The value is replaced
+        in free text too."""
+        if not value:
+            return value
+        alias = self._original(self._alias(kind, value), value)
+        self._remember(value, alias)
+        self._note("named:" + kind, value)
+        return alias
 
     def learn(self, value: str | None, kind: str) -> None:
         """Remember a sensitive value so it is replaced wherever it appears in free text."""

@@ -246,6 +246,9 @@ def month_usage(con, now: datetime, month: str | None = None) -> dict:
         d = dict(zip(keys, r))
         d["tokens"] = d["input_tokens"] + d["output_tokens"] + d["cache_write_tokens"] + d["cache_read_tokens"]
         by_model.append(d)
+    rates = decision_rates(con, start, end)
+    for m in by_model:
+        m.update(rates.get(m["model"]) or no_decisions())
     spent = sum(m["cost"] for m in by_model)
     budget = monthly_budget(con)
     return {"month": month, "label": datetime.strptime(month, "%Y-%m").strftime("%B %Y"), "current": month == current,
@@ -253,6 +256,37 @@ def month_usage(con, now: datetime, month: str | None = None) -> dict:
             "token_cap_per_run": token_cap(con),
             "runs": sum(m["runs"] for m in by_model), "tokens": sum(m["tokens"] for m in by_model),
             "by_model": by_model}
+
+
+DECISIONS = ("accepted", "edited", "rejected")
+
+
+def decision_rates(con, start: datetime | None = None, end: datetime | None = None,
+                   model: str | None = None) -> dict[str, dict]:
+    """The analyst's decisions on the proposals of the runs started in [start, end), by model: proposals (finished
+    runs with a proposal), accepted, edited, rejected and undecided counts, and each as a share of the proposals
+    (None without proposals)."""
+    where, params = ["status = 'done'", "proposal IS NOT NULL"], []
+    if start is not None:
+        where.append("started_at >= ? AND started_at < ?"); params += [start, end]
+    if model:
+        where.append("model = ?"); params.append(model)
+    rows = con.execute(f"""SELECT model, count(*), {', '.join(f"count(*) FILTER (WHERE decision = '{d}')"
+                                                              for d in DECISIONS)}
+                           FROM ai_runs WHERE {' AND '.join(where)} GROUP BY model""", params).fetchall()
+    out = {}
+    for name, proposals, *counts in rows:
+        d = {"proposals": proposals, **dict(zip(DECISIONS, counts))}
+        d["undecided"] = proposals - sum(counts)
+        for k in (*DECISIONS, "undecided"):
+            d[f"{k}_rate"] = d[k] / proposals if proposals else None
+        out[name] = d
+    return out
+
+
+def no_decisions() -> dict:
+    return {"proposals": 0, **{k: 0 for k in (*DECISIONS, "undecided")},
+            **{f"{k}_rate": None for k in (*DECISIONS, "undecided")}}
 
 
 def check_budget(con, now: datetime) -> None:
@@ -784,6 +818,8 @@ class Runner:
             u = state["usage"]
             sets = {**u, "cost": cost(u, price), "tool_calls": json.dumps(state["calls"]),
                     "warnings": json.dumps(state["warnings"]), "web_searches": state["web_searches"], **final}
+            if state.get("p"):  # what the run learned so far, for the export (real values: never exported)
+                sets["learned"] = json.dumps(state["p"].taught)
             con.execute(f"UPDATE ai_runs SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ?",
                         [*sets.values(), run_id])
 
@@ -806,6 +842,8 @@ class Runner:
         provider = web_search(con)
         tools = CaseTools(con, case_id, p, enricher=self.enricher, provider=provider,
                           searxng_url=enrich.get_setting(con, "ai_searxng_url"))
+        state["p"] = p
+        save()
         client = self.llm_factory(**conn)
 
         def system_for(provider_: str) -> list[dict]:
@@ -1018,15 +1056,37 @@ def plan_decision(con, run_id: int, decision: str, reason: str | None = None, ed
             "note": final["note"] or None, "followups": apply, "skipped": skipped, "edits": diff or None}
 
 
+def run_pseudonymizer(con, run_id: int) -> Pseudonymizer:
+    """A pseudonymizer that knows what the run knew, so a value gets the alias the model saw. Taught from what the
+    run stored when it ran; a run from before that was stored learns from its case and logs as they are now (which
+    may miss values once retention purged the logs or the case was merged away)."""
+    row = con.execute("SELECT r.learned, r.case_id, c.case_key FROM ai_runs r LEFT JOIN cases c ON c.id = r.case_id "
+                      "WHERE r.id = ?", [run_id]).fetchone()
+    learned, case_id, key = row if row else (None, None, None)
+    if learned:
+        p = Pseudonymizer(con)
+        p.teach(json.loads(learned))
+        return p
+    p = Pseudonymizer(con, json.loads(key)[0] if key else None)
+    if key:
+        CaseTools(con, case_id, p)  # the run's learning step
+    return p
+
+
 def record_decision(con, plan: dict, by: str, now: datetime) -> dict:
     """Store the decision on the run (once: a second decision on the same run is refused)."""
     applied = None if plan["kind"] == "rejected" else {
         "status": plan["status"], "note": plan["note"], "followups": plan["followups"], "skipped": plan["skipped"]}
     run_id = plan["run"]["id"]
+    p = run_pseudonymizer(con, run_id)
+    for name in (plan["run"]["started_by"], by):
+        p.named("analyst", name)
+    sent = {"reason": p.text(plan["reason"]), "edits": p.deep(plan["edits"]), "applied": p.deep(applied)}
     done = con.execute("""UPDATE ai_runs SET decision = ?, decided_at = ?, decided_by = ?, decision_reason = ?,
-                          decision_edits = ?, decision_applied = ? WHERE id = ? AND decision IS NULL RETURNING id""",
+                          decision_edits = ?, decision_applied = ?, decision_sent = ?
+                          WHERE id = ? AND decision IS NULL RETURNING id""",
                        [plan["kind"], now, by, plan["reason"], plan["edits"] and json.dumps(plan["edits"]),
-                        applied and json.dumps(applied), run_id]).fetchall()
+                        applied and json.dumps(applied), json.dumps(sent), run_id]).fetchall()
     if not done:
         raise CannotDecide(f"Run {run_id} was already decided.")
     return get_run(con, run_id)

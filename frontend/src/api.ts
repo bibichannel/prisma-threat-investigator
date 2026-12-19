@@ -64,7 +64,10 @@ export type AiSettings = {base_url: string; env_base_url: string | null; token_s
   web_search: AiWebSearch; web_search_options: AiWebSearch[]; searxng_url: string};
 export type AiWebSearch = 'gateway' | 'ddgs' | 'searxng' | 'none';
 export type AiModelUsage = {model: string; runs: number; tokens: number; input_tokens: number; output_tokens: number;
-  cache_write_tokens: number; cache_read_tokens: number; cost: number};
+  cache_write_tokens: number; cache_read_tokens: number; cost: number;
+  /** Decisions on the runs that ended with a proposal; rates are null without proposals. */
+  proposals: number; accepted: number; edited: number; rejected: number; undecided: number;
+  accepted_rate: number | null; edited_rate: number | null; rejected_rate: number | null; undecided_rate: number | null};
 export type AiMonthUsage = {month: string; label: string; current: boolean; budget_usd: number; spent_usd: number;
   over_budget: boolean; token_cap_per_run: number; runs: number; tokens: number; by_model: AiModelUsage[]};
 export type AiConnectionTest = {ok: boolean; models: {name: string; ok: boolean; error: string | null}[]};
@@ -250,6 +253,10 @@ export const api = {
   newReport: (tenant: string, month: string, location?: string | null) => post<Report>('reports', {tenant, month, location: location || null}),
   saveReport: (id: number, changes: Partial<Report>) => send<Report>('PUT', `reports/${id}`, changes),
   reportUrl: (id: number, kind: 'docx' | 'xlsx', anonymize = false) => `/api/reports/${id}/${kind}${anonymize ? '?anonymize=true' : ''}`,
+  aiExportUrl: (month?: string, model?: string) => {
+    const q = new URLSearchParams({...(month ? {month} : {}), ...(model ? {model} : {})}).toString();
+    return `/api/ai/runs/export${q ? `?${q}` : ''}`;
+  },
   pcapUrl: (id: string) => `/api/cases/${encodeURIComponent(id)}/packets.pcap`,
   async upload(tenant: string, file: File): Promise<ImportResult> {
     const body = new FormData();
