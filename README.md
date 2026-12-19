@@ -101,8 +101,9 @@ The report editor offers anonymised Word and Excel files. User
 names (with their AD domain prefix), private addresses, the customer's own public ranges (Settings → Customer
 IP ranges), internal host names, firewall rule names, remote-network/service-connection site names and the
 tenant name become stable aliases such as
-`user-3fa2c1`, `internal-91b0e4`, `rule-5d2a77`; the same value gets the same alias in every export from this
-installation. Public indicators stay. (`GET /api/export/logs.csv` still gives an anonymised raw-log CSV of a period
+`user-3fa2c1`, `net-3fa2c1.h-91b0e4` (subnet and host part of an internal address), `rule-5d2a77`; the same value
+gets the same alias in every export made with the same pseudonymization secret (Settings → Pseudonymization
+secret: copy it, generate a new one or set your own). Public indicators stay. (`GET /api/export/logs.csv` still gives an anonymised raw-log CSV of a period
 without packet captures, for tools or partners that need raw logs.)
 
 ## Data protection

@@ -56,6 +56,10 @@ class EnrichmentSettings(BaseModel):
     tls: dict[str, str | None] | None = None
 
 
+class PseudonymSecret(BaseModel):
+    secret: str
+
+
 class EnrichRun(BaseModel):
     tenant: str
 
@@ -249,6 +253,24 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
         if body.tls is not None:
             enricher.reload_tls(c)
         return enrichment_settings(c)
+
+    @app.get("/api/settings/pseudonymization")
+    def get_pseudonym_secret():
+        """The only response that carries the secret: exports and other settings never do."""
+        return {"secret": anonymizer.current_secret(con.cursor())}
+
+    @app.put("/api/settings/pseudonymization")
+    def put_pseudonym_secret(body: PseudonymSecret):
+        c = con.cursor()
+        try:
+            anonymizer.set_secret(c, body.secret)
+        except anonymizer.InvalidSecret as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        return {"secret": anonymizer.current_secret(c)}
+
+    @app.post("/api/settings/pseudonymization/generate")
+    def generate_pseudonym_secret():
+        return {"secret": anonymizer.new_secret(con.cursor())}
 
     def enrichment_settings(c) -> dict:
         s = enrich.settings(c)

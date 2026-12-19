@@ -14,6 +14,7 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {Spinner} from '@astryxdesign/core/Spinner';
 import {ProgressBar} from '@astryxdesign/core/ProgressBar';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {AllowlistSettings} from './Allowlist';
 import {api, type EnrichSettings, type EnrichStatus, type TlsMode} from './api';
 import {PageHeader} from './ui';
@@ -98,6 +99,7 @@ export function Settings({tenant}: {tenant: string | null}) {
             onChange={v => save({auto_enrich: v}, v ? 'Automatic enrichment on' : 'Automatic enrichment off')} />
         </VStack>
       </Card>
+      <PseudonymSecretCard onMessage={setMsg} />
       <Card>
         <VStack gap={3}>
           <Heading level={4} accessibilityLevel={2}>TLS verification</Heading>
@@ -132,5 +134,85 @@ export function Settings({tenant}: {tenant: string | null}) {
       </Card>
       {tenant && <AllowlistSettings tenant={tenant} />}
     </VStack>
+  );
+}
+
+const MIN_SECRET = 20;
+const SECRET_WARNING = 'Earlier exports will no longer match new ones.';
+
+function PseudonymSecretCard({onMessage}: {onMessage: (m: {ok: boolean; text: string}) => void}) {
+  const [secret, setSecret] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<'generate' | 'own' | null>(null);
+  const fail = (e: any) => onMessage({ok: false, text: String(e.message ?? e)});
+  useEffect(() => { api.pseudonymSecret().then(x => setSecret(x.secret)).catch(fail); }, []);
+  const copy = () => navigator.clipboard.writeText(secret ?? '')
+    .then(() => onMessage({ok: true, text: 'Secret copied'})).catch(fail);
+  const changed = (x: {secret: string}, text: string) => { setSecret(x.secret); setDialog(null); onMessage({ok: true, text}); };
+  return (
+    <Card>
+      <VStack gap={3}>
+        <Heading level={4} accessibilityLevel={2}>Pseudonymization secret</Heading>
+        <Text color="secondary">Turns user names, internal IPs, host, rule and site names into stable aliases in anonymised exports. Use the same secret on every machine so aliases match across exports.</Text>
+        <HStack gap={3} vAlign="end" wrap="wrap">
+          <TextInput type="password" width={420} label="Secret" value={secret ?? ''} isReadOnly />
+          <Button label="Copy" isDisabled={!secret} onClick={copy} />
+          <Button label="Generate new" onClick={() => setDialog('generate')} />
+          <Button variant="ghost" label="Set your own…" onClick={() => setDialog('own')} />
+        </HStack>
+        <Banner status="warning" collapsible={false} title="Changing the secret changes every alias"
+          description={`${SECRET_WARNING} You need at least ${MIN_SECRET} characters to set your own.`} />
+      </VStack>
+      <GenerateSecretDialog isOpen={dialog === 'generate'} onClose={() => setDialog(null)}
+        onDone={x => changed(x, 'New secret generated')} />
+      <OwnSecretDialog isOpen={dialog === 'own'} onClose={() => setDialog(null)}
+        onDone={x => changed(x, 'Secret saved')} />
+    </Card>
+  );
+}
+
+function GenerateSecretDialog({isOpen, onClose, onDone}: {isOpen: boolean; onClose: () => void; onDone: (x: {secret: string}) => void}) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const go = () => { setBusy(true); setErr(null);
+    api.generatePseudonymSecret().then(onDone).catch(e => setErr(String(e.message ?? e))).finally(() => setBusy(false)); };
+  return (
+    <Dialog isOpen={isOpen} onOpenChange={o => !o && onClose()} width={520} purpose="form" padding={5}>
+      <VStack gap={4}>
+        <DialogHeader title="Generate a new secret?" onOpenChange={o => !o && onClose()} />
+        <Banner status="warning" collapsible={false} title="Every alias changes" description={SECRET_WARNING} />
+        {err && <Banner status="error" collapsible={false} title="Not possible" description={err} />}
+        <HStack gap={2} hAlign="end">
+          <Button variant="ghost" label="Cancel" onClick={onClose} />
+          <Button variant="primary" label="Generate new secret" isLoading={busy} onClick={go} />
+        </HStack>
+      </VStack>
+    </Dialog>
+  );
+}
+
+function OwnSecretDialog({isOpen, onClose, onDone}: {isOpen: boolean; onClose: () => void; onDone: (x: {secret: string}) => void}) {
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { if (isOpen) { setValue(''); setErr(null); } }, [isOpen]);
+  const short = value.length < MIN_SECRET;
+  const save = () => { setBusy(true); setErr(null);
+    api.setPseudonymSecret(value).then(onDone).catch(e => setErr(String(e.message ?? e))).finally(() => setBusy(false)); };
+  return (
+    <Dialog isOpen={isOpen} onOpenChange={o => !o && onClose()} width={520} purpose="form" padding={5}>
+      <VStack gap={4}>
+        <DialogHeader title="Set your own secret" onOpenChange={o => !o && onClose()}
+          subtitle="Paste the secret used on another machine to get the same aliases there." />
+        <TextInput type="password" label="Secret" value={value} onChange={setValue}
+          description={`At least ${MIN_SECRET} characters (${value.length} now).`}
+          status={value && short ? {type: 'error', message: `At least ${MIN_SECRET} characters`} : undefined} />
+        <Banner status="warning" collapsible={false} title="Every alias changes" description={SECRET_WARNING} />
+        {err && <Banner status="error" collapsible={false} title="Not saved" description={err} />}
+        <HStack gap={2} hAlign="end">
+          <Button variant="ghost" label="Cancel" onClick={onClose} />
+          <Button variant="primary" label="Save secret" isLoading={busy} isDisabled={short} onClick={save} />
+        </HStack>
+      </VStack>
+    </Dialog>
   );
 }

@@ -29,9 +29,27 @@ Use the **anonymised** Word and Excel files from Reports whenever a file leaves 
 - internal host names, firewall rule names, remote-network and service-connection site names,
 - the tenant name,
 
-with stable aliases such as `user-3fa2c1`, `internal-91b0e4`, `rule-5d2a77`. The same value gets the same alias in
-every export from this installation, so readers can still follow one user across files. Public indicators (attacker
-IPs, malicious domains, hashes) stay, because they are the useful part.
+with stable aliases such as `user-3fa2c1`, `rule-5d2a77`, `host-0c4e19.internal`. The same value gets the same alias
+in every export from this installation, so readers can still follow one user across files. Public indicators
+(attacker IPs, malicious domains, hashes) stay, because they are the useful part.
+
+An internal address gets a two-part alias such as `net-3fa2c1.h-91b0e4`: the `net-` part stands for its subnet (the
+/24 of an IPv4 address, the /64 of an IPv6 address) and the `h-` part for the host itself. Two hosts in the same
+subnet share the `net-` part, so a reader (or the AI agent) can still see "same subnet" without learning the
+address.
+
+### Pseudonymization secret
+
+Aliases are derived from a secret kept in the local database (keyed HMAC), so nobody can turn an alias back into
+the name without it. Settings → **Pseudonymization secret** shows it masked, with:
+
+- **Copy**, to carry it to another installation: the same secret gives the same aliases there, so files from both
+  can be cross-referenced;
+- **Generate new**, a fresh random secret;
+- **Set your own…**, any text of at least 20 characters.
+
+Changing the secret changes every alias in every export made afterwards; files exported earlier keep their old
+aliases and no longer match new ones. The secret is never written into any export or report.
 
 The non-anonymised report uses real user names; it is meant for the customer, who owns that data.
 

@@ -190,6 +190,9 @@ export const api = {
   enrichSettings: () => get<EnrichSettings>('settings/enrichment'),
   saveEnrichSettings: (body: {keys?: Record<string, string>; internal_suffixes?: string[]; customer_networks?: string[]; auto_enrich?: boolean; tls?: {mode: TlsMode; ca_bundle?: string | null}}) =>
     send<EnrichSettings>('PUT', 'settings/enrichment', body),
+  pseudonymSecret: () => get<{secret: string}>('settings/pseudonymization'),
+  setPseudonymSecret: (secret: string) => send<{secret: string}>('PUT', 'settings/pseudonymization', {secret}),
+  generatePseudonymSecret: () => post<{secret: string}>('settings/pseudonymization/generate', {}),
   enrichRun: (tenant: string) => post<EnrichStatus>('enrich/run', {tenant}),
   enrichStatus: () => get<EnrichStatus>('enrich/status'),
   gaps: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Gap[]>('gaps', {tenant, date_from, date_to, location}),
