@@ -47,6 +47,12 @@ class Clock:
         return self.now
 
 
+@pytest.fixture(autouse=True)
+def no_claude_code_settings(tmp_path, monkeypatch):
+    """Tests never read the developer's own ~/.claude/settings.json (the AI gateway fallback, #62)."""
+    monkeypatch.setenv("PTI_CLAUDE_SETTINGS", str(tmp_path / "no-claude-settings.json"))
+
+
 @pytest.fixture
 def clock():
     return Clock()

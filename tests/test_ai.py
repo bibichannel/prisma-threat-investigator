@@ -372,3 +372,62 @@ def test_the_gateway_client_sends_the_custom_headers():
                        headers={"X-Gateway-Key": "k"})
     assert c.default_headers.get("X-Gateway-Key") == "k"
     assert c.default_headers.get("Authorization") == "Bearer tok"
+
+
+# ---- Claude Code settings file as a fallback (#62) ----
+
+CLI_ENV = {"ANTHROPIC_BASE_URL": "https://cli-gateway.test/integration", "ANTHROPIC_AUTH_TOKEN": "cli-secret-token",
+           "NODE_TLS_REJECT_UNAUTHORIZED": "0", "ANTHROPIC_CUSTOM_HEADERS": "sas-ai-key:cli-secret-key",
+           "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5", "ANTHROPIC_DEFAULT_SONNET_MODEL": "glm-5.3-flash",
+           "ANTHROPIC_DEFAULT_OPUS_MODEL": "deepseek-v4.1-flash-az"}
+
+
+def claude_settings(tmp_path, monkeypatch, env=None, raw=None):
+    import json
+    f = tmp_path / "claude-settings.json"
+    f.write_text(raw if raw is not None else json.dumps({"env": env or CLI_ENV, "model": "sonnet"}))
+    monkeypatch.setenv("PTI_CLAUDE_SETTINGS", str(f))
+    for var in ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_CUSTOM_HEADERS"):
+        monkeypatch.delenv(var, raising=False)
+
+
+def test_a_run_uses_the_claude_code_settings_file_when_settings_are_empty(client, model, tmp_path, monkeypatch):
+    claude_settings(tmp_path, monkeypatch)
+    s = configure(client, base_url="", token="")
+    assert s["token_set"] is False and s["token_from_env"] is True
+    assert s["env_base_url"] == "https://cli-gateway.test/integration"
+    assert s["custom_header_names"] == ["sas-ai-key"] and s["custom_headers_from_env"] is True
+    assert s["claude_code_settings"] is True
+    assert "cli-secret" not in str(s)
+    case_id = a_case(client)
+    model.script = [proposal()]
+    assert run_to_end(client, case_id)["status"] == "done"
+    used = model.clients[-1]
+    assert used["base_url"] == "https://cli-gateway.test/integration" and used["auth_token"] == "cli-secret-token"
+    assert used["api_key"] is None and used["headers"] == {"sas-ai-key": "cli-secret-key"}
+
+
+def test_settings_win_over_the_environment_which_wins_over_the_claude_code_file(client, model, tmp_path, monkeypatch):
+    claude_settings(tmp_path, monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "process-token")
+    configure(client, base_url="https://settings-gateway.test", token="")
+    case_id = a_case(client)
+    model.script = [proposal()]
+    run_to_end(client, case_id)
+    assert model.clients[-1]["base_url"] == "https://settings-gateway.test"
+    assert model.clients[-1]["auth_token"] == "process-token"
+
+
+def test_claude_code_models_are_suggested_and_its_tls_setting_gives_a_hint(client, tmp_path, monkeypatch):
+    claude_settings(tmp_path, monkeypatch)
+    s = configure(client)
+    assert s["claude_code_models"] == ["claude-haiku-4-5", "glm-5.3-flash", "deepseek-v4.1-flash-az"]
+    assert s["claude_code_tls_off"] is True  # TLS verification is still on in the tool
+    client.put("/api/settings/enrichment", json={"tls": {"mode": "off"}})
+    assert client.get("/api/settings/ai").json()["claude_code_tls_off"] is False
+
+
+def test_a_malformed_claude_code_settings_file_is_ignored(client, tmp_path, monkeypatch):
+    claude_settings(tmp_path, monkeypatch, raw="{not json")
+    s = configure(client, base_url="", token="")
+    assert s["claude_code_settings"] is False and s["claude_code_models"] == [] and s["token_from_env"] is False
