@@ -57,6 +57,22 @@ export type Packet = {
   http?: {method: string; path: string; host: string | null; user_agent: string | null} | null;
   iocs?: Ioc[];
 };
+/** AI investigation (backend/pti/ai.py). */
+export type AiModel = {name: string; input: number; output: number};
+export type AiSettings = {base_url: string; env_base_url: string | null; token_set: boolean; token_from_env: boolean;
+  auth_header: 'bearer' | 'x-api-key'; models: AiModel[]};
+export type AiConnectionTest = {ok: boolean; models: {name: string; ok: boolean; error: string | null}[]};
+export type AiRunStatus = 'running' | 'done' | 'failed' | 'cancelled';
+export type AiUsage = {input_tokens: number; output_tokens: number; cache_write_tokens: number; cache_read_tokens: number};
+export type AiFollowup = {kind: string; value: string; action: Action; why: string};
+export type AiProposal = {verdict: Status; confidence: number; priority: Tier; reasoning: string;
+  sources: {title: string; url: string}[]; followups: AiFollowup[]; open_questions: string[]};
+export type AiToolCall = {name: string; input: Record<string, unknown>; input_real: Record<string, unknown>;
+  summary: string; is_error: boolean; ms?: number};
+export type AiRunSummary = {id: number; case_id: string; model: string; status: AiRunStatus; error: string | null;
+  started_at: string | null; finished_at: string | null; duration_s: number | null; started_by: string | null;
+  usage: AiUsage; price: {input: number; output: number}; cost: number; tool_call_count: number; verdict: Status | null};
+export type AiRun = AiRunSummary & {tool_calls: AiToolCall[]; proposal: AiProposal | null; proposal_sent: AiProposal | null};
 export type SpecialIoc = Ioc & {hosts: number; logs: number; tier: Tier; source: string};
 export type Impact = {
   compromised_hosts: number; high_allowed: number; high_blocked: number;
@@ -193,6 +209,14 @@ export const api = {
   pseudonymSecret: () => get<{secret: string}>('settings/pseudonymization'),
   setPseudonymSecret: (secret: string) => send<{secret: string}>('PUT', 'settings/pseudonymization', {secret}),
   generatePseudonymSecret: () => post<{secret: string}>('settings/pseudonymization/generate', {}),
+  aiSettings: () => get<AiSettings>('settings/ai'),
+  saveAiSettings: (body: {base_url?: string; token?: string; auth_header?: string; models?: AiModel[]}) =>
+    send<AiSettings>('PUT', 'settings/ai', body),
+  testAi: () => post<AiConnectionTest>('settings/ai/test', {}),
+  aiRuns: (caseId: string) => get<AiRunSummary[]>(`cases/${encodeURIComponent(caseId)}/ai/runs`),
+  startAiRun: (caseId: string, model: string) => post<AiRun>(`cases/${encodeURIComponent(caseId)}/ai/runs`, {model}),
+  aiRun: (id: number) => get<AiRun>(`ai/runs/${id}`),
+  cancelAiRun: (id: number) => post<AiRun>(`ai/runs/${id}/cancel`, {}),
   enrichRun: (tenant: string) => post<EnrichStatus>('enrich/run', {tenant}),
   enrichStatus: () => get<EnrichStatus>('enrich/status'),
   gaps: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Gap[]>('gaps', {tenant, date_from, date_to, location}),

@@ -90,6 +90,21 @@ CREATE TABLE IF NOT EXISTS enrichment (
     fetched_at TIMESTAMP, verdict VARCHAR, summary VARCHAR, link VARCHAR, details VARCHAR, error VARCHAR,
     PRIMARY KEY (kind, value, source)
 );
+-- AI investigation runs (one model, one case). Tokens are summed over the run's model calls; price_* is the price
+-- per 1M tokens from Settings when the run started. tool_calls, proposal (real names) and proposal_sent (as the
+-- model wrote it, with aliases) are JSON.
+CREATE SEQUENCE IF NOT EXISTS ai_run_seq;
+CREATE TABLE IF NOT EXISTS ai_runs (
+    id INTEGER PRIMARY KEY DEFAULT nextval('ai_run_seq'),
+    case_id VARCHAR NOT NULL, model VARCHAR NOT NULL, status VARCHAR NOT NULL, error VARCHAR,
+    started_at TIMESTAMP, finished_at TIMESTAMP, started_by VARCHAR,
+    input_tokens BIGINT DEFAULT 0, output_tokens BIGINT DEFAULT 0,
+    cache_write_tokens BIGINT DEFAULT 0, cache_read_tokens BIGINT DEFAULT 0,
+    price_input DOUBLE, price_output DOUBLE, cost DOUBLE DEFAULT 0,
+    tool_calls VARCHAR, proposal VARCHAR, proposal_sent VARCHAR
+);
+-- a run that was going when the tool stopped will never finish
+UPDATE ai_runs SET status = 'failed', error = 'The tool stopped while the run was going.' WHERE status = 'running';
 """
 
 

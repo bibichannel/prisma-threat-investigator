@@ -77,15 +77,95 @@ def http_factory(web, tls_clients):
     return build
 
 
+class FakeModel:
+    """Stands in for the AI gateway: replies from a script, in the shape of the Anthropic SDK's Message objects, and
+    records every request (and the client settings) so tests can inspect what would have left the machine.
+
+    A script entry is a reply dict (see `tool_use`, `proposal`, `reply`) or a callable taking the request kwargs and
+    returning one (e.g. to block until a test releases it)."""
+
+    def __init__(self):
+        self.script: list = []
+        self.requests: list[dict] = []
+        self.clients: list[dict] = []
+        self.error: Exception | None = None  # raised by every request when set
+
+    def __call__(self, **config):  # the llm_factory
+        self.clients.append(config)
+        return self
+
+    @property
+    def messages(self):
+        return self
+
+    def create(self, **kwargs):
+        from anthropic.types import Message
+        self.requests.append(json.loads(json.dumps(kwargs, default=lambda o: o.model_dump())))
+        if self.error:
+            raise self.error
+        if not self.script:
+            raise AssertionError("the fake model ran out of scripted replies")
+        step = self.script.pop(0)
+        body = step(kwargs) if callable(step) else step
+        return Message.model_validate({"id": f"msg_{len(self.requests)}", "type": "message", "role": "assistant",
+                                       "model": kwargs["model"], "stop_sequence": None, **body})
+
+    def sent(self) -> str:
+        """Everything sent to the model, as one JSON string."""
+        return json.dumps(self.requests, ensure_ascii=False)
+
+
+def usage(i=100, o=20, cw=0, cr=0) -> dict:
+    return {"input_tokens": i, "output_tokens": o, "cache_creation_input_tokens": cw, "cache_read_input_tokens": cr}
+
+
+def tool_use(*calls: tuple[str, dict], use: dict | None = None) -> dict:
+    """A model turn calling tools: tool_use(("case_logs", {"limit": 10}), ("iocs", {}))."""
+    return {"content": [{"type": "tool_use", "id": f"tu_{name}_{i}", "name": name, "input": args}
+                        for i, (name, args) in enumerate(calls)],
+            "stop_reason": "tool_use", "usage": use or usage()}
+
+
+def reply(text: str, stop_reason="end_turn", use: dict | None = None) -> dict:
+    return {"content": [{"type": "text", "text": text}], "stop_reason": stop_reason, "usage": use or usage()}
+
+
+PROPOSAL = {"verdict": "tp_resolved", "confidence": 82, "priority": "P2",
+            "reasoning": "Sinkholed lookups of a malicious domain (L-1).",
+            "sources": [{"title": "VirusTotal", "url": "https://vt.example/evil"}],
+            "followups": [{"kind": "domain", "value": "evil-cdn.test", "action": "Block", "why": "Known bad."}],
+            "open_questions": ["Which page loads the domain?"]}
+
+
+def proposal(use: dict | None = None, **changes) -> dict:
+    return tool_use(("submit_proposal", {**PROPOSAL, **changes}), use=use)
+
+
 @pytest.fixture
-def client(tmp_path, http_factory, clock, sleeps):
-    app = create_app(db_path=tmp_path / "test.duckdb", http_factory=http_factory, clock=clock, sleep=sleeps.append)
+def model():
+    return FakeModel()
+
+
+@pytest.fixture
+def client(tmp_path, http_factory, clock, sleeps, model):
+    app = create_app(db_path=tmp_path / "test.duckdb", http_factory=http_factory, clock=clock, sleep=sleeps.append,
+                     llm_factory=model)
     with TestClient(app) as c:
         yield c
 
 
 def upload(client, content: bytes, filename="export.csv", tenant="tenant-a"):
     return client.post("/api/imports", data={"tenant": tenant}, files={"file": (filename, content)})
+
+
+def wait_for_run(client, run_id, tries=500) -> dict:
+    import time
+    for _ in range(tries):
+        run = client.get(f"/api/ai/runs/{run_id}").json()
+        if run["status"] != "running":
+            return run
+        time.sleep(0.02)
+    raise AssertionError("AI run did not finish")
 
 
 def wait_for_enrichment(client, tries=200):

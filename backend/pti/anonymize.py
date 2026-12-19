@@ -68,6 +68,8 @@ class Pseudonymizer:
         self._known: dict[str, str] = {}
         self._cache: dict[tuple[str, str], str] = {}
         self._pattern: re.Pattern | None = None
+        self._originals: dict[str, str] = {}  # alias -> the value it stands for, to map a reply back
+        self._restore_pattern: re.Pattern | None = None
         if tenant:
             self._remember(tenant, "customer")
 
@@ -75,6 +77,12 @@ class Pseudonymizer:
         if value and len(value) >= MIN_LEARNED and value.lower() not in self._known:
             self._known[value.lower()] = alias
             self._pattern = None
+
+    def _original(self, alias: str, value: str) -> str:
+        if alias not in self._originals:
+            self._originals[alias] = value
+            self._restore_pattern = None
+        return alias
 
     def _alias(self, kind: str, value: str) -> str:
         key = (kind, value.lower())
@@ -93,11 +101,11 @@ class Pseudonymizer:
         if m and _is_ip(m.group(1)):
             return self.ip(m.group(1))
         prefix, _, name = value.rpartition("\\")  # drop the AD domain prefix
-        alias = self._alias("user", name)
+        alias = self._original(self._alias("user", name), value)
         self._remember(value, alias)
         self._remember(name, alias)  # the bare name, as written in notes
         if prefix:
-            self._remember(prefix, self._alias("domain", prefix))
+            self._remember(prefix, self._original(self._alias("domain", prefix), prefix))
         return alias
 
     def ip(self, value: str | None) -> str | None:
@@ -105,14 +113,14 @@ class Pseudonymizer:
             return value
         ip = ipaddress.ip_address(value)
         subnet = ipaddress.ip_network(f"{ip}/{24 if ip.version == 4 else 64}", strict=False)
-        alias = f"{self._alias('net', str(subnet))}.{self._alias('h', str(ip))}"
+        alias = self._original(f"{self._alias('net', str(subnet))}.{self._alias('h', str(ip))}", value)
         self._remember(value, alias)
         return alias
 
     def rule(self, value: str | None) -> str | None:
         if not value:
             return value
-        alias = self._alias("rule", value)
+        alias = self._original(self._alias("rule", value), value)
         self._remember(value, alias)
         return alias
 
@@ -122,7 +130,7 @@ class Pseudonymizer:
         if not value or ":" not in value:
             return value
         site, _, region = value.partition(":")
-        alias = self._alias("site", site)
+        alias = self._original(self._alias("site", site), site)
         self._remember(site, alias)
         return f"{alias}:{region}"
 
@@ -156,13 +164,30 @@ class Pseudonymizer:
         value = _USER.sub(lambda m: self.user(m.group(0)), value)
         value = _IPV4.sub(lambda m: self.ip(m.group(0)), value)
         value = _IPV6.sub(lambda m: self.ip(m.group(0)) if _is_ip(m.group(0)) else m.group(0), value)
-        value = _UNC.sub(lambda m: "\\\\" + self._alias("host", m.group(1)) + ".internal", value)
+        value = _UNC.sub(lambda m: "\\\\" + self._original(self._alias("host", m.group(1)) + ".internal", m.group(1)),
+                         value)
         return _HOST.sub(lambda m: self._host(m.group(0)), value)
 
     def _host(self, host: str) -> str:
+        if host in self._originals:  # already an alias (text pseudonymized twice)
+            return host
         if "." in host and self._privacy.internal_host(host):
-            return self._alias("host", host.lower().rstrip(".")) + ".internal"
+            return self._original(self._alias("host", host.lower().rstrip(".")) + ".internal", host)
         return host
+
+    def restore(self, obj):
+        """Map aliases made by this pseudonymizer back to the real values, in a string or inside dicts and lists
+        (e.g. a model's reply). The tenant ("customer") is left as it is: the word is too common."""
+        if isinstance(obj, dict):
+            return {k: self.restore(v) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [self.restore(v) for v in obj]
+        if not isinstance(obj, str) or not obj or not self._originals:
+            return obj
+        if self._restore_pattern is None:
+            aliases = sorted(self._originals, key=len, reverse=True)  # "net-x.h-y" before any shorter alias
+            self._restore_pattern = re.compile(r"(?<![\w-])(" + "|".join(map(re.escape, aliases)) + r")(?![\w-])")
+        return self._restore_pattern.sub(lambda m: self._originals[m.group(0)], obj)
 
     def deep(self, obj):
         """Apply `text` to every string inside dicts and lists."""

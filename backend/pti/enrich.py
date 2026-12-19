@@ -130,6 +130,16 @@ def _ca_bundle(path: str | None) -> str:
     return str(p)
 
 
+def configured_verify(con) -> tuple[ssl.SSLContext | bool, str | None]:
+    """The `verify` value for outbound clients from the TLS setting, and an error when the setting is unusable (e.g.
+    PTI_CA_BUNDLE points to a missing file): then the system trust store is used instead."""
+    cfg = tls_config(con)
+    try:
+        return tls_verify(cfg["mode"], cfg["ca_bundle"]), None
+    except InvalidSetting as e:
+        return tls_verify("system"), f"{e}; using the system trust store instead"
+
+
 def is_certificate_error(e: BaseException) -> bool:
     while e is not None:
         if isinstance(e, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(e):
@@ -249,13 +259,7 @@ class Enricher:
                         "verified": None, "tls_warning": None, "unverified_runs": []}
 
     def _build_http(self, con) -> httpx.Client:
-        cfg = tls_config(con)
-        try:
-            verify = tls_verify(cfg["mode"], cfg["ca_bundle"])
-            self.tls_error = None
-        except InvalidSetting as e:  # e.g. PTI_CA_BUNDLE points to a missing file: verify against the system store
-            verify = tls_verify("system")
-            self.tls_error = f"{e}; using the system trust store instead"
+        verify, self.tls_error = configured_verify(con)
         return self._http_factory(verify)
 
     def reload_tls(self, con) -> None:

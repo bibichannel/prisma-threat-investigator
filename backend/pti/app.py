@@ -24,7 +24,7 @@ STATIC = Path(__file__).parent / "static"
 from .columns import SLS_COLUMNS, db_name
 from .period import InvalidPeriod, Period
 from . import anonymize as anonymizer
-from . import allowlist, cases, db, docs, enrich, followup, gaps, ingest, insights, packets, reports, retention, search, stats, tenants, topology, verdicts
+from . import ai, allowlist, cases, db, docs, enrich, followup, gaps, ingest, insights, packets, reports, retention, search, stats, tenants, topology, verdicts
 
 
 class StatusChange(BaseModel):
@@ -60,6 +60,17 @@ class PseudonymSecret(BaseModel):
     secret: str
 
 
+class AiSettings(BaseModel):
+    base_url: str | None = None
+    token: str | None = None  # None keeps the stored token, "" clears it
+    auth_header: str | None = None
+    models: list[dict] | None = None
+
+
+class AiRunRequest(BaseModel):
+    model: str
+
+
 class EnrichRun(BaseModel):
     tenant: str
 
@@ -80,13 +91,15 @@ class ReportChanges(BaseModel):
 
 def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | bool], httpx.Client] | None = None,
                clock: Callable[[], datetime] | None = None,
-               sleep: Callable[[float], None] | None = None) -> FastAPI:
-    """`http_factory`, `clock` and `sleep` are replaced in tests so that no lookup reaches the internet."""
+               sleep: Callable[[float], None] | None = None, llm_factory: Callable | None = None) -> FastAPI:
+    """`http_factory`, `clock`, `sleep` and `llm_factory` (builds the AI gateway client, see ai.default_llm) are
+    replaced in tests so that no lookup or model call reaches the internet."""
     con = db.connect(db_path)
     packets.index_payloads(con)  # databases from before payload search
     cases.normalize_entities(con)  # databases from before user names were normalised
     lock = threading.Lock()
     enricher = enrich.Enricher(con, http_factory=http_factory, clock=clock, **({"sleep": sleep} if sleep else {}))
+    ai_runner = ai.Runner(con, llm_factory=llm_factory, clock=clock)
 
     likes_cache: dict[str, tuple[tuple, dict]] = {}
 
@@ -113,6 +126,7 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     async def lifespan(_app):
         yield
         enricher.shutdown()
+        ai_runner.shutdown()
 
     app = FastAPI(title="Prisma Threat Investigator", lifespan=lifespan)
 
@@ -271,6 +285,57 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     @app.post("/api/settings/pseudonymization/generate")
     def generate_pseudonym_secret():
         return {"secret": anonymizer.new_secret(con.cursor())}
+
+    @app.get("/api/settings/ai")
+    def get_ai_settings():
+        return ai.settings(con.cursor())
+
+    @app.put("/api/settings/ai")
+    def put_ai_settings(body: AiSettings):
+        c = con.cursor()
+        try:
+            ai.update_settings(c, base_url=body.base_url, token=body.token, auth_header=body.auth_header,
+                               models_=body.models)
+        except ai.InvalidSetting as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        return ai.settings(c)
+
+    @app.post("/api/settings/ai/test")
+    def test_ai_connection():
+        try:
+            return ai.test_connection(con.cursor(), ai_runner.llm_factory)
+        except ai.CannotRun as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+    @app.post("/api/cases/{case_id}/ai/runs", status_code=202)
+    def start_ai_run(case_id: str, body: AiRunRequest):
+        """Start an AI investigation of the case in the background; poll GET /api/ai/runs/{id}."""
+        try:
+            return ai_runner.start(case_id, body.model)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        except ai.CannotRun as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+    @app.get("/api/cases/{case_id}/ai/runs")
+    def list_ai_runs(case_id: str):
+        return ai.list_runs(con.cursor(), case_id)
+
+    @app.get("/api/ai/runs/{run_id}")
+    def get_ai_run(run_id: int):
+        run = ai.get_run(con.cursor(), run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="Run not found")
+        return run
+
+    @app.post("/api/ai/runs/{run_id}/cancel")
+    def cancel_ai_run(run_id: int):
+        run = ai.get_run(con.cursor(), run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="Run not found")
+        if not ai_runner.cancel(run_id):
+            raise HTTPException(status_code=409, detail=f"Run {run_id} is not running")
+        return ai.get_run(con.cursor(), run_id)
 
     def enrichment_settings(c) -> dict:
         s = enrich.settings(c)
