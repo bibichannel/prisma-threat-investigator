@@ -496,6 +496,7 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
             placeholder="https://searx.example" />
         </HStack>
         <Text type="supporting" color="secondary">{SEARCH_HELP[search]}</Text>
+        {usage && <ExportRuns u={usage} models={s.models.map(m => m.name)} />}
         <HStack><Button variant="primary" label="Save AI settings" onClick={save} /></HStack>
       </VStack>
     </Card>
@@ -513,8 +514,60 @@ function UsageTable({u}: {u: AiMonthUsage}) {
           {key: 'runs', header: 'Runs', width: pixel(90), renderCell: (m: AiModelUsage) => fmt(m.runs)},
           {key: 'tokens', header: 'Tokens', width: pixel(130), renderCell: (m: AiModelUsage) => fmt(m.tokens)},
           {key: 'cost', header: 'Cost', width: pixel(110), renderCell: (m: AiModelUsage) => usd(m.cost)},
+          {key: 'decisions', header: 'Accepted / edited / rejected', width: pixel(230), renderCell: (m: AiModelUsage) =>
+            <span title={`${m.proposals} proposals, ${m.undecided} undecided${m.proposals ? ` · ${pct(m.accepted_rate)} accepted, ${pct(m.edited_rate)} edited, ${pct(m.rejected_rate)} rejected` : ''}`}>
+              {m.accepted} / {m.edited} / {m.rejected}</span>},
         ] as any} />
       ) : <Text type="supporting" color="secondary">No run in {u.label} yet.</Text>}
     </VStack>
+  );
+}
+
+const pct = (v: number | null) => v == null ? '—' : `${Math.round(v * 100)}%`;
+const ALL = '__all__';
+
+function monthOptions(current: string) {
+  const [y, m] = current.split('-').map(Number);
+  const out = [{value: ALL, label: 'Every month'}];
+  for (let i = 0; i < 12; i++) {
+    const d = new Date(y, m - 1 - i, 1);
+    out.push({value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
+      label: d.toLocaleString('en-GB', {month: 'long', year: 'numeric'})});
+  }
+  return out;
+}
+
+/** Download the runs and decisions as a pseudonymized JSON Lines file, to analyse outside the company network. */
+function ExportRuns({u, models}: {u: AiMonthUsage; models: string[]}) {
+  const [open, setOpen] = useState(false);
+  const [month, setMonth] = useState(u.month);
+  const [model, setModel] = useState(ALL);
+  const names = [...new Set([...models, ...u.by_model.map(m => m.model)])];
+  const download = () => {
+    window.location.href = api.aiExportUrl(month === ALL ? undefined : month, model === ALL ? undefined : model);
+    setOpen(false);
+  };
+  return (
+    <>
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <Button label="Export runs (pseudonymized)…" onClick={() => setOpen(true)} />
+        <Text type="supporting" color="secondary">Proposals, tool calls, tokens, cost and your decisions, as JSON, for analysis outside the company network.</Text>
+      </HStack>
+      <Dialog isOpen={open} onOpenChange={setOpen} width={520} purpose="form" padding={5}>
+        <VStack gap={4}>
+          <DialogHeader title="Export runs (pseudonymized)" onOpenChange={setOpen} />
+          <Text color="secondary">A JSON Lines file: a summary with accept / edit / reject rates by model, then one line per run.
+            User names, internal addresses and hosts, rules, sites, the tenant and your account are aliases; the
+            pseudonymization secret is not in the file. <Link href={docsHref('ai-investigation')}>File format</Link></Text>
+          <Selector label="Month" value={month} options={monthOptions(u.month)} onChange={v => v && setMonth(v)} width={260} />
+          <Selector label="Model" value={model} options={[{value: ALL, label: 'Every model'}, ...names.map(n => ({value: n, label: n}))]}
+            onChange={v => v && setModel(v)} width={260} />
+          <HStack gap={2} hAlign="end">
+            <Button variant="ghost" label="Cancel" onClick={() => setOpen(false)} />
+            <Button variant="primary" label="Download" onClick={download} />
+          </HStack>
+        </VStack>
+      </Dialog>
+    </>
   );
 }

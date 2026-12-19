@@ -24,7 +24,7 @@ STATIC = Path(__file__).parent / "static"
 from .columns import SLS_COLUMNS, db_name
 from .period import InvalidPeriod, Period
 from . import anonymize as anonymizer
-from . import ai, allowlist, cases, db, docs, enrich, followup, gaps, ingest, insights, packets, reports, retention, search, stats, tenants, topology, verdicts
+from . import ai, ai_export, allowlist, cases, db, docs, enrich, followup, gaps, ingest, insights, packets, reports, retention, search, stats, tenants, topology, verdicts
 
 
 class StatusChange(BaseModel):
@@ -344,6 +344,18 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     @app.get("/api/cases/{case_id}/ai/runs")
     def list_ai_runs(case_id: str):
         return ai.list_runs(con.cursor(), case_id)
+
+    @app.get("/api/ai/runs/export")
+    def export_ai_runs(month: str | None = None, model: str | None = None):
+        """Pseudonymized JSON Lines file of the AI runs and decisions: a summary line, then one line per run.
+        month: YYYY-MM in local time (default: every month); model: one model's runs."""
+        try:
+            body = "".join(ai_export.export_lines(con.cursor(), ai_runner.clock(), month or None, model or None))
+        except ai.InvalidSetting as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        name = ai_export.filename(month or None, model or None)
+        return Response(body, media_type="application/x-ndjson; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.get("/api/ai/runs/{run_id}")
     def get_ai_run(run_id: int):
