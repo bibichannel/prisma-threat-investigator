@@ -26,6 +26,8 @@ LOG_PAGE_MAX = 100
 PAYLOAD_SENT = 500  # characters of a log's packet payload sent to the model
 CACHE_WRITE = 1.25  # cache write and read prices, as multiples of the input price
 CACHE_READ = 0.1
+MONTHLY_BUDGET = 10.0  # USD; new runs are refused once this calendar month's cost reaches it
+TOKEN_CAP = 60_000  # input + output + cache write + cache read tokens of one run
 AUTH_HEADERS = ("bearer", "x-api-key")
 PRIORITIES = ("P1", "P2", "P3")
 
@@ -52,7 +54,17 @@ def settings(con) -> dict:
         "token_from_env": not token and bool(env_token),
         "auth_header": enrich.get_setting(con, "ai_auth_header", "bearer"),
         "models": models(con),
+        "monthly_budget_usd": monthly_budget(con),
+        "token_cap_per_run": token_cap(con),
     }
+
+
+def monthly_budget(con) -> float:
+    return enrich.get_setting(con, "ai_monthly_budget_usd", MONTHLY_BUDGET)
+
+
+def token_cap(con) -> int:
+    return enrich.get_setting(con, "ai_token_cap_per_run", TOKEN_CAP)
 
 
 def models(con) -> list[dict]:
@@ -60,8 +72,13 @@ def models(con) -> list[dict]:
 
 
 def update_settings(con, base_url: str | None = None, token: str | None = None, auth_header: str | None = None,
-                    models_: list[dict] | None = None) -> None:
+                    models_: list[dict] | None = None, monthly_budget_usd: float | None = None,
+                    token_cap_per_run: int | None = None) -> None:
     """None keeps a value; an empty base URL or token clears it (back to the environment)."""
+    if monthly_budget_usd is not None and monthly_budget_usd < 0:
+        raise InvalidSetting("The monthly budget cannot be negative")
+    if token_cap_per_run is not None and token_cap_per_run < 1:
+        raise InvalidSetting("The token cap per run must be at least 1 token")
     if base_url is not None and base_url.strip() and not base_url.strip().startswith(("https://", "http://")):
         raise InvalidSetting("The gateway base URL must start with https:// or http://")
     if auth_header is not None and auth_header not in AUTH_HEADERS:
@@ -77,12 +94,15 @@ def update_settings(con, base_url: str | None = None, token: str | None = None, 
                 raise InvalidSetting(f"Model {name} is listed twice")
             seen.add(name)
             try:
-                price_in, price_out = float(m.get("input") or 0), float(m.get("output") or 0)
+                prices = {"input": float(m.get("input") or 0), "output": float(m.get("output") or 0)}
+                # cache prices are optional: left empty, they are derived from the input price (see cost)
+                prices.update({k: float(m[k]) for k in ("cache_write", "cache_read")
+                               if m.get(k) is not None and str(m[k]).strip() != ""})
             except (TypeError, ValueError) as e:
                 raise InvalidSetting(f"Prices of {name} must be numbers (USD per 1M tokens)") from e
-            if price_in < 0 or price_out < 0:
+            if any(v < 0 for v in prices.values()):
                 raise InvalidSetting(f"Prices of {name} cannot be negative")
-            cleaned.append({"name": name, "input": price_in, "output": price_out})
+            cleaned.append({"name": name, **prices})
     if base_url is not None:
         enrich.put_setting(con, "ai_base_url", base_url.strip().rstrip("/") or None)
     if token is not None:
@@ -91,6 +111,10 @@ def update_settings(con, base_url: str | None = None, token: str | None = None, 
         enrich.put_setting(con, "ai_auth_header", auth_header)
     if cleaned is not None:
         enrich.put_setting(con, "ai_models", cleaned)
+    if monthly_budget_usd is not None:
+        enrich.put_setting(con, "ai_monthly_budget_usd", float(monthly_budget_usd))
+    if token_cap_per_run is not None:
+        enrich.put_setting(con, "ai_token_cap_per_run", int(token_cap_per_run))
 
 
 def connection(con) -> dict:
@@ -154,10 +178,63 @@ def test_connection(con, llm_factory) -> dict:
     return {"ok": bool(out) and all(m["ok"] for m in out), "models": out}
 
 
-def cost(usage: dict, price_in: float, price_out: float) -> float:
-    return (usage["input_tokens"] * price_in + usage["output_tokens"] * price_out
-            + usage["cache_write_tokens"] * price_in * CACHE_WRITE
-            + usage["cache_read_tokens"] * price_in * CACHE_READ) / 1e6
+def cost(usage: dict, price: dict) -> float:
+    """USD for the usage at a model's prices per 1M tokens. Cache write and read are priced at CACHE_WRITE and
+    CACHE_READ times the input price unless the model has its own cache_write / cache_read price."""
+    write = price.get("cache_write", price["input"] * CACHE_WRITE)
+    read = price.get("cache_read", price["input"] * CACHE_READ)
+    return (usage["input_tokens"] * price["input"] + usage["output_tokens"] * price["output"]
+            + usage["cache_write_tokens"] * write + usage["cache_read_tokens"] * read) / 1e6
+
+
+# ---- spend: the calendar month and its usage -----------------------------------------------------
+
+def local_time(t: datetime) -> datetime:
+    """The app clock's time in the machine's time zone (a naive clock value is taken as UTC)."""
+    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).astimezone()
+
+
+def month_range(month: str) -> tuple[datetime, datetime]:
+    """Start and end (exclusive) of a calendar month "YYYY-MM" in local time, as naive UTC like the stored times."""
+    try:
+        year, mon = (int(x) for x in month.split("-"))
+        first = datetime(year, mon, 1)
+    except ValueError as e:
+        raise InvalidSetting("month must be YYYY-MM") from e
+    after = datetime(year + mon // 12, mon % 12 + 1, 1)
+    return tuple(d.astimezone().astimezone(timezone.utc).replace(tzinfo=None) for d in (first, after))
+
+
+def month_usage(con, now: datetime, month: str | None = None) -> dict:
+    """Runs, tokens and cost by model for one calendar month (local time; default: the current one), with the
+    budget. Every run counts, whatever its status: a failed, stopped or cancelled run was paid for too."""
+    current = local_time(now).strftime("%Y-%m")
+    month = month or current
+    start, end = month_range(month)
+    rows = con.execute("""SELECT model, count(*), sum(input_tokens), sum(output_tokens), sum(cache_write_tokens),
+                                 sum(cache_read_tokens), sum(cost)
+                          FROM ai_runs WHERE started_at >= ? AND started_at < ?
+                          GROUP BY model ORDER BY sum(cost) DESC, model""", [start, end]).fetchall()
+    keys = ("model", "runs", "input_tokens", "output_tokens", "cache_write_tokens", "cache_read_tokens", "cost")
+    by_model = []
+    for r in rows:
+        d = dict(zip(keys, r))
+        d["tokens"] = d["input_tokens"] + d["output_tokens"] + d["cache_write_tokens"] + d["cache_read_tokens"]
+        by_model.append(d)
+    spent = sum(m["cost"] for m in by_model)
+    budget = monthly_budget(con)
+    return {"month": month, "label": datetime.strptime(month, "%Y-%m").strftime("%B %Y"), "current": month == current,
+            "budget_usd": budget, "spent_usd": spent, "over_budget": month == current and spent >= budget,
+            "token_cap_per_run": token_cap(con),
+            "runs": sum(m["runs"] for m in by_model), "tokens": sum(m["tokens"] for m in by_model),
+            "by_model": by_model}
+
+
+def check_budget(con, now: datetime) -> None:
+    u = month_usage(con, now)
+    if u["over_budget"]:
+        raise CannotRun(f"This month's AI budget is used up: ${u['spent_usd']:.2f} of ${u['budget_usd']:.2f} spent in "
+                        f"{u['label']}. Raise the monthly budget in Settings or wait for next month.")
 
 
 # ---- what the agent is told and can call ---------------------------------------------------------
@@ -491,6 +568,7 @@ class Runner:
             raise CannotRun(f"Unknown model {model!r}: add it with its prices under AI investigation in Settings.")
         conn = connection(c)
         with self._lock:
+            check_budget(c, self.clock())
             busy = c.execute("SELECT id FROM ai_runs WHERE case_id = ? AND status = 'running'", [case_id]).fetchone()
             if busy and busy[0] in self._threads:
                 raise CannotRun(f"Run {busy[0]} on this case is still going; wait for it or cancel it.")
@@ -528,7 +606,7 @@ class Runner:
 
         def save(**final):
             u = state["usage"]
-            sets = {**u, "cost": cost(u, price["input"], price["output"]), "tool_calls": json.dumps(state["calls"]),
+            sets = {**u, "cost": cost(u, price), "tool_calls": json.dumps(state["calls"]),
                     **final}
             con.execute(f"UPDATE ai_runs SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ?",
                         [*sets.values(), run_id])
@@ -555,9 +633,21 @@ class Runner:
         messages: list[dict] = [{"role": "user", "content": [{"type": "text", "text":
                                  f"Investigate case {case_id}. Use the tools to read it, then call submit_proposal."}]}]
         nudges = 0
+        cap = token_cap(con)
+
+        def capped() -> bool:
+            """Checked before each model call, so a reply that reaches the cap with a valid proposal still counts."""
+            used = sum(state["usage"].values())
+            if used < cap:
+                return False
+            finish("stopped", f"Token cap reached: {used:,} tokens used, the cap is {cap:,} per run.")
+            return True
+
         for _ in range(MAX_STEPS):
             if stop.is_set():
                 return finish("cancelled", "Cancelled by the analyst.")
+            if capped():
+                return
             for m in messages:  # one moving cache breakpoint: the end of the conversation so far
                 for b in m["content"]:
                     b.pop("cache_control", None)
@@ -618,7 +708,8 @@ class Runner:
                                 **({"is_error": True} if is_error else {})})
             messages.append({"role": "user", "content": results})
             save()
-        finish("failed", f"Stopped after {MAX_STEPS} model calls without a proposal.")
+        if not capped():
+            finish("failed", f"Stopped after {MAX_STEPS} model calls without a proposal.")
 
 
 # ---- the analyst's decision ----------------------------------------------------------------------

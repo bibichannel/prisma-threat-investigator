@@ -16,7 +16,12 @@ Settings → **AI investigation**:
   `ANTHROPIC_API_KEY`), whichever the gateway expects.
 - **Models and prices**: the model names as the gateway knows them, with the price you pay per 1M input and output
   tokens. Prices are only used to estimate the cost of a run, to compare with the gateway's own usage page. Cache
-  writes are counted at 1.25× and cache reads at 0.1× the input price.
+  writes are counted at 1.25× and cache reads at 0.1× the input price, unless you enter the model's own cache write
+  and cache read prices.
+- **Monthly budget (USD)**, $10 by default: once the cost of this calendar month's runs reaches it, new runs are
+  refused (the **Investigate with AI** button is disabled and says why). A run already going is not stopped by the
+  budget; the token cap bounds it. Raise the budget, or wait for the next month.
+- **Token cap per run**, 60,000 tokens by default: a run that reaches it stops (see below).
 - **Test connection** sends a one-line request to each model and shows which ones answered.
 
 The TLS verification setting (see [Enrichment](#docs/enrichment)) applies to these calls too, so a proxy that
@@ -28,6 +33,19 @@ Pick a model and click **Investigate with AI**. The run goes on in the backgroun
 back, or cancel it. The agent works in a loop: it calls tools to read the case, then ends by calling
 `submit_proposal`. A run stops with an error when the model refuses, when one reply is cut off, when it stops
 without a proposal, or after 30 model calls.
+
+A run also **stops** when its tokens reach the **Token cap per run**. The count is
+input + output + cache write + cache read tokens, summed over every model call of the run, as the gateway reports them. The cap is checked before
+each model call: a reply that reaches the cap with a valid proposal still ends the run with that proposal; otherwise
+the run ends as **Stopped** ("Token cap reached"), keeps its usage and cost, and has no proposal. Each model call
+resends the conversation so far (mostly as cache reads), so a long investigation uses tokens faster than it seems.
+
+## Spend and usage
+
+Below the budget, Settings shows what this month's runs cost so far and a table by model: runs, tokens and cost.
+Every run counts, whatever its end (done, failed, stopped or cancelled), since the gateway charged for it. The month
+is the calendar month in the local time of the machine running the tool, so the totals can differ a little from a
+gateway dashboard that counts in UTC. `GET /api/ai/usage?month=YYYY-MM` returns the same figures for any month.
 
 The agent's tools, all read-only and limited to the case:
 
