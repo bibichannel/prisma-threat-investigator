@@ -173,3 +173,26 @@ A case lists up to 20 other cases of the tenant that share a signal with it: one
 hash) or the same threat signature. Cases sharing more signals come first. Tick them to close them together: by hand,
 or all open cases sharing every signal you pick. The firewall action is not a signal (nearly every case shares one), so it
 only narrows that tick to cases whose logs all had one of the picked actions.
+
+## Follow-up actions
+
+Each indicator of a case (IP, domain, URL, hash) gets one short action, so the customer can filter the list and group
+the same kind of work. The tool suggests it; open the case to change it for one indicator, or reset it to the
+suggestion. A case shows the strongest action of its indicators, in this order:
+
+| Action | Suggested when |
+| --- | --- |
+| **Block** | The case is TP resolved and the firewall let this indicator through (`alert`/`allow`). Add the target to a block list on Prisma Access. |
+| **Clean host** | The case is TP resolved but the firewall already blocked or sinkholed the indicator. A deny rule adds nothing; the device that reached out may be infected. |
+| **Investigate** | The case is open and the traffic reached its target. Confirm with the user or the application owner; a TP verdict turns it into Block. |
+| **Further review** | The case is open and the firewall blocked the traffic. |
+| **Tune policy** | Proxy/VPN avoidance (`dns-proxy`): fixed by blocking the category and App-IDs (gap G2), not indicator by indicator. |
+| **No action** | The case is closed as false positive, benign or accepted risk, or it is an inbound attack the firewall blocked. |
+
+A threat-intel verdict alone never suggests Block: blocking follows a confirmed verdict. Internal hosts and indicators
+found only in a packet payload get no row, since no log says what the firewall did with them.
+
+**Was the block applied?** A Block is checked against later imports. When the same indicator is still let through after
+the block was recommended (after the newest log seen at the TP verdict, or when the analyst chose Block), the row says
+"Block recommended 2026-11, still allowed (N logs since)", and the report lists it under *Blocks not yet in effect*.
+

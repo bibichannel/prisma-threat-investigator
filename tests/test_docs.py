@@ -92,3 +92,11 @@ def test_every_verdict_is_documented_with_a_closing_guide(client):
         assert f"| {label} |" in text, f"verdict {status} missing from the status table"
     assert "## How to close a case" in text
     assert "Benign" in page(client, "glossary")
+
+
+def test_every_follow_up_action_is_documented(client):
+    from pti import followup
+    text = page(client, "triage-rules")
+    assert "## Follow-up actions" in text
+    for action in followup.ACTIONS:
+        assert f"**{action}**" in text, action

@@ -24,6 +24,7 @@ import {AllowlistDialog} from './Allowlist';
 import {FollowUpBadges, ScorePill, STATUS, STATUS_OPTIONS, StatusBadge, TierBadge, TIER} from './ui';
 import {StatusEditor} from './StatusEditor';
 import {Iocs} from './Iocs';
+import {ActionBadge, FollowUpSection} from './FollowUp';
 import {Packets} from './Packets';
 import {TrafficFlow, type FlowPick} from './Flow';
 
@@ -66,6 +67,7 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
           {c.inbound && <Badge variant="purple" label="Inbound" />}
           <StatusBadge status={c.status} />
           <FollowUpBadges recurring={c.recurring} newSince={c.new_since_verdict} />
+          <ActionBadge action={c.followup.action} prefix="Follow-up: " />
         </HStack>
         <Heading level={3} accessibilityLevel={2}>{c.threat}</Heading>
         <Text color="secondary">{c.entity} · {fmt(c.log_count)} logs over {c.days} days · {day(c.first_ts)} → {day(c.last_ts)}</Text>
@@ -75,6 +77,7 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
       {c.lookalike && ['new', 'investigating'].includes(c.status) &&
         <LookalikeBanner caseId={c.id} like={c.lookalike} onOpen={setId} onSaved={u => { setC(u); onChanged?.(); }} />}
       <StatusEditor key={`status-${c.id}-${c.events.length}`} c={c} onSaved={u => { setC(u); onChanged?.(); }} />
+      <FollowUpSection c={c} onSaved={u => { setC(u); onChanged?.(); }} />
       <HStack gap={2} vAlign="center" wrap="wrap">
         <Button size="sm" label="Allowlist…" onClick={() => setAllowing(true)} />
         <Text type="supporting" color="secondary">Harmless? Close this and every case with the same signals (threat + indicator) at once.</Text>

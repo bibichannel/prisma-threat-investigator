@@ -5,7 +5,7 @@ export type Case = {
   id: string; tenant: string; entity: string; category: string; threat: string; inbound: boolean;
   tier: Tier; score: number; reason: string; log_count: number; days: number; top_severity: string;
   actions: string[]; first_ts: string; last_ts: string; mitre: string; mitre_name: string;
-  status: Status; new_since_verdict: number; recurring: boolean;
+  status: Status; new_since_verdict: number; recurring: boolean; followup_action: Action;
   lookalike?: Lookalike | null;
 };
 /** A closed case that an open case shares two or more signals with: false positive or benign ("not_a_threat",
@@ -19,7 +19,14 @@ export type Flow = {columns: string[]; nodes: FlowNode[]; links: {source: number
   rules: {name: string; logs: number}[]; total: number};
 export type DomainSummary = {distinct: number; base_distinct: number; top: {domain: string; hosts: number; logs: number}[]};
 export type Evidence = Record<string, string | null> & {flow?: string[]};
+/** Follow-up action of an indicator, strongest first (backend/pti/followup.py ACTIONS). */
+export const ACTIONS = ['Block', 'Clean host', 'Investigate', 'Further review', 'Tune policy', 'No action'] as const;
+export type Action = typeof ACTIONS[number];
+export type FollowupRow = {type: IocType; target: string; action: Action; suggested: Action; overridden: boolean;
+  already_blocked: boolean; allowed_logs: number; logs: number; reason: string;
+  still_allowed: {since: string; logs: number} | null};
 export type CaseDetail = Case & {
+  followup: {action: Action; rows: FollowupRow[]};
   evidence: Evidence[];
   flow: Flow;
   domains: DomainSummary;
@@ -173,6 +180,8 @@ export const api = {
   setStatus: (id: string, status: Status | null, note: string | null) =>
     post<CaseDetail>(`cases/${encodeURIComponent(id)}/status`, {status, note}),
   bulkStatus: (ids: string[], status: Status, note: string | null) => post<{updated: number}>('cases/status', {ids, status, note}),
+  setFollowup: (id: string, type: string, target: string, action: Action | null) =>
+    send<CaseDetail>('PUT', `cases/${encodeURIComponent(id)}/followup`, {type, target, action}),
   caseDetail: (id: string) => get<CaseDetail>(`cases/${encodeURIComponent(id)}`),
   caseTopology: (id: string) => get<Topology>(`cases/${encodeURIComponent(id)}/topology`),
   search: (p: {q: string; tenant?: string; tier?: string; action?: string; date_from?: string; date_to?: string}) =>

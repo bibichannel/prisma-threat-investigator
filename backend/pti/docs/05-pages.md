@@ -119,9 +119,9 @@ download:
 
 - **Word report** (English): cover; 1 executive summary (assessment, KPIs, key findings, top risks, priority
   actions); 2 threat landscape (trend, categories, severity, MITRE, what is rising this month); 3 notable
-  incidents; 4 exposure (locations, users, systems attacked from the internet, countries); 5 recommendations with effort and expected effect;
-  6 follow-up on last month's policy gaps; appendices (IOCs, methodology, glossary).
-- **Excel**: Cases, IOCs, Policy changes, Statistics, Trend, Locations, Countries.
+  incidents with the follow-up actions table; 4 exposure (locations, users, systems attacked from the internet, countries); 5 recommendations with effort and expected effect;
+  6 follow-up on last month's policy gaps and blocks not yet in effect; appendices (IOCs, methodology, glossary).
+- **Excel**: Actions (one row per indicator with its follow-up action, filterable), Cases, IOCs, Policy changes, Statistics, Trend, Locations, Countries.
 - **Anonymised Word / Excel**: the same with users, internal addresses, host names, rule and site names replaced by
   stable aliases. Use these whenever the file leaves the team.
 

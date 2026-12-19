@@ -11,7 +11,7 @@ import json
 import re
 from datetime import date
 
-from . import cases, countries, enrich, gaps, insights, stats, verdicts
+from . import cases, countries, enrich, followup, gaps, insights, stats, verdicts
 from .period import Period
 
 PRESELECT_TIERS = ("P1", "P2")
@@ -229,6 +229,12 @@ def to_xlsx(c: dict) -> bytes:
             STATUS_LABEL.get(k["status"], k["status"]), k["last_note"], k["reason"], "\n".join(k["playbook"])]
            for k in c["cases"]],
           [13, 9, 26, 34, 18, 10, 14, 8, 17, 17, 17, 10, 30, 18, 30, 40, 60])
+    acts = wb.create_sheet("Actions", 0)  # first: the sheet the customer's operations team works from
+    sheet(acts, ACTION_COLUMNS,
+          [[a["action"], a["type"], a["target"], a["case"], "Yes" if a["already_blocked"] else "No", a["reason"],
+            a["follow_up"], a["tier"], a["entity"], a["threat"]] for a in action_rows(c)],
+          [14, 11, 40, 13, 14, 60, 40, 9, 26, 34])
+    acts.auto_filter.ref = acts.dimensions  # filter by action, the point of the sheet
     sheet(wb.create_sheet("IOCs"), ["Case", "Type", "Indicator", "Verdict", "Flagged by", "Details"],
           [[k["id"], i["type"], i["value"], _verdict(i), ", ".join((i.get("enrichment") or {}).get("flagged_by", [])),
             _sources_text(i)] for k in c["cases"] for i in k["iocs"]],
@@ -293,6 +299,23 @@ def _busiest_hours(week: list[list[int]], top: int = 10) -> list[tuple[str, int,
 
 def _day(value) -> str:
     return value[:16].replace("T", " ") if isinstance(value, str) else (value.strftime("%Y-%m-%d %H:%M") if value else "")
+
+
+ACTION_COLUMNS = ["Action", "Target type", "Target", "Case", "Already blocked", "Reason", "Follow-up", "Priority",
+                  "User / host", "Threat"]
+
+
+def _still_allowed(r: dict) -> str:
+    s = r.get("still_allowed")
+    return f"Block recommended {s['since']}, still allowed ({s['logs']:,} logs since)" if s else ""
+
+
+def action_rows(c: dict) -> list[dict]:
+    """Follow-up action of every indicator of the report's cases, strongest action first, then by priority."""
+    out = [{**r, "case": x["id"], "tier": x["tier"], "entity": x["entity"], "threat": x["threat"],
+            "follow_up": _still_allowed(r)} for x in c["cases"] for r in x["followup"]["rows"]]
+    tiers = {"P1": 0, "P2": 1, "P3": 2}
+    return sorted(out, key=lambda a: (followup.ACTIONS.index(a["action"]), tiers.get(a["tier"], 3), a["case"]))
 
 
 def _verdict(ioc: dict) -> str:
@@ -569,6 +592,16 @@ def to_docx(c: dict) -> bytes:
         if x["mitre"]:
             para(f"{x['mitre']} {x['mitre_name']}", bold_lead="MITRE ATT&CK: ", size=9)
 
+    actions = [a for a in action_rows(c) if a["action"] != "No action"]
+    if actions:
+        doc.add_heading("Follow-up actions", level=2)
+        para("One row per indicator. Block: add the target to a block list on Prisma Access. Clean host: the firewall "
+             "already stopped the traffic, so check and clean the device. Investigate / Further review: confirm "
+             "before acting. Tune policy: see section 5. The Excel workbook has the same list with filters.", size=9)
+        table(["Action", "Target", "Case", "Already blocked"],
+              [[a["action"], a["target"], a["case"], "Yes" if a["already_blocked"] else "No"] for a in actions],
+              widths=[2.8, 8.5, 2.7, 3])
+
     # -- 4. exposure ----------------------------------------------------------------------------
     doc.add_heading("4. Exposure", level=1)
     if c["locations"]:
@@ -629,6 +662,12 @@ def to_docx(c: dict) -> bytes:
               widths=[1.5, 10, 5.5])
         para("\"No longer seen\" means the pattern did not appear in this month's logs: the policy was changed or the "
              "traffic stopped. Confirm with the firewall team which one.", size=9, italic=True)
+
+    late = [a for a in action_rows(c) if a["still_allowed"]]
+    if late:
+        doc.add_heading("Blocks not yet in effect", level=2)
+        table(["Target", "Case", "Follow-up"], [[a["target"], a["case"], a["follow_up"]] for a in late],
+              widths=[7, 2.7, 7.3])
 
     # -- appendices --------------------------------------------------------------------------------
     doc.add_heading("Appendix A. Indicators of compromise", level=1)

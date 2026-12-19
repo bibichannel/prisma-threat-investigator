@@ -15,7 +15,7 @@ import re
 
 import duckdb
 
-from . import flow, packets, playbooks, verdicts
+from . import flow, followup, packets, playbooks, verdicts
 from .domains import base_domain, host_of
 
 SEV_WEIGHT = {"Critical": 40, "High": 30, "Medium": 15, "Low": 6, "Informational": 2}
@@ -284,6 +284,10 @@ def _rename_case(con, case_id: str, tenant: str, entity: str, category: str, thr
     if count is not None:
         count += (k_logs if take_drop else d_logs) or 0
     con.execute("UPDATE case_events SET case_id = ? WHERE case_id = ?", [keep, drop])
+    # follow-up actions chosen by hand move too; where both cases had one for an indicator, the kept case's wins
+    con.execute("""DELETE FROM followups f WHERE case_id = ? AND EXISTS (SELECT 1 FROM followups k
+                   WHERE k.case_id = ? AND k.kind = f.kind AND k.value = f.value)""", [drop, keep])
+    con.execute("UPDATE followups SET case_id = ? WHERE case_id = ?", [keep, drop])
     con.execute("DELETE FROM cases WHERE id = ?", [drop])
     con.execute("UPDATE cases SET entity = ?, case_key = ?, status = ?, verdict_log_count = ? WHERE id = ?",
                 [entity, key, status, count, keep])
@@ -309,6 +313,7 @@ CASE_FIELDS = ["id", "tenant", "entity", "category", "threat", "inbound", "tier"
 def _case_dict(row) -> dict:
     d = dict(zip(CASE_FIELDS, row))
     d["actions"] = d["actions"].split(",") if d["actions"] else []
+    d["followup_action"] = followup.case_action(d)
     d.update(verdicts.follow_up(d["status"], d["log_count"], d.pop("verdict_log_count")))
     return d
 
@@ -334,7 +339,24 @@ def list_cases(con, tenant=None, tier=None, status=None, category=None, action=N
     if where:
         sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY score DESC, log_count DESC, id LIMIT ?"
-    return [_case_dict(r) for r in con.execute(sql, params + [limit]).fetchall()]
+    found = [_case_dict(r) for r in con.execute(sql, params + [limit]).fetchall()]
+    # the case-level suggestion needs no indicator lookups; only cases the analyst changed by hand are worked out fully
+    edited = followup.cases_with_overrides(con, [c["id"] for c in found])
+    for c in found:
+        if c["id"] in edited:
+            c["followup_action"] = case_followup(con, c["id"])["action"]
+    return found
+
+
+def case_followup(con, case_id: str, case: dict | None = None) -> dict:
+    """Follow-up rows of a case and its strongest action (see followup.rows)."""
+    from .enrich import attach  # enrich imports this module
+    row = con.execute(f"SELECT {', '.join(CASE_FIELDS)}, case_key FROM cases WHERE id = ?", [case_id]).fetchone()
+    base = dict(zip(CASE_FIELDS, row[:-1]))
+    base["actions"] = base["actions"].split(",") if base["actions"] else []
+    tenant, entity, category, threat = json.loads(row[-1])
+    iocs = case["iocs"] if case else case_iocs(con, case_id)
+    return followup.rows(con, base, (tenant, entity, category, threat), attach(con, [dict(i) for i in iocs]))
 
 
 
@@ -384,6 +406,8 @@ def get_case(con, case_id: str) -> dict | None:
     case["related"] = related_cases(con, case["id"], tenant, case["iocs"],
                                     None if category == "dns-proxy" else case["threat"])
     case["lookalike"] = lookalikes(con, tenant, case["id"]).get(case["id"])
+    case["followup"] = case_followup(con, case["id"], case)
+    case["followup_action"] = case["followup"]["action"]
     case["playbook"] = playbooks.for_case(category=category, inbound=case["inbound"],
                                           has_file=not is_dns and any(e.get("file_name") for e in evidence))
     return case

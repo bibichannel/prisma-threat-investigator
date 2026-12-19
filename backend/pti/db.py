@@ -77,6 +77,13 @@ CREATE TABLE IF NOT EXISTS allowlist (
     tenant VARCHAR NOT NULL, conditions VARCHAR NOT NULL, note VARCHAR,
     created_at TIMESTAMP, created_by VARCHAR
 );
+-- the analyst's follow-up action for one indicator of a case (the tool's suggestion when absent); basis_ts is the
+-- newest log time when it was set, so a Block can be checked against the logs that came after
+CREATE TABLE IF NOT EXISTS followups (
+    case_id VARCHAR NOT NULL, kind VARCHAR NOT NULL, value VARCHAR NOT NULL,
+    action VARCHAR NOT NULL, basis_ts TIMESTAMP, set_at TIMESTAMP, set_by VARCHAR,
+    PRIMARY KEY (case_id, kind, value)
+);
 CREATE TABLE IF NOT EXISTS settings (name VARCHAR PRIMARY KEY, value VARCHAR);
 CREATE TABLE IF NOT EXISTS enrichment (
     kind VARCHAR, value VARCHAR, source VARCHAR,
