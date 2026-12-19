@@ -43,21 +43,46 @@ class CannotRun(ValueError):
 
 # ---- settings ------------------------------------------------------------------------------------
 
+CLAUDE_MODEL_VARS = ("ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL")
+
+
+def claude_code_env() -> dict[str, str]:
+    """The "env" block of the Claude Code user settings file (~/.claude/settings.json, or PTI_CLAUDE_SETTINGS), where
+    Claude CLI users usually keep their gateway values. Those are not process environment variables, so they are
+    read here. A missing or malformed file gives {}."""
+    path = os.environ.get("PTI_CLAUDE_SETTINGS") or os.path.join(os.path.expanduser("~"), ".claude", "settings.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            block = json.load(f).get("env") or {}
+        return {str(k): str(v) for k, v in block.items() if v is not None} if isinstance(block, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def env(name: str) -> str | None:
+    """A gateway variable from the process environment, else from the Claude Code settings file."""
+    return os.environ.get(name) or claude_code_env().get(name) or None
+
+
 def settings(con) -> dict:
     """AI settings as shown in Settings; the token itself is never returned."""
     base = enrich.get_setting(con, "ai_base_url")
     token = enrich.get_setting(con, "ai_token")
-    env_token = os.environ.get("ANTHROPIC_AUTH_TOKEN") or os.environ.get("ANTHROPIC_API_KEY")
+    env_token = env("ANTHROPIC_AUTH_TOKEN") or env("ANTHROPIC_API_KEY")
     return {
         "base_url": base or "",
-        "env_base_url": os.environ.get("ANTHROPIC_BASE_URL") or None,
+        "env_base_url": env("ANTHROPIC_BASE_URL") or None,
         "token_set": bool(token),
         "token_from_env": not token and bool(env_token),
         "auth_header": enrich.get_setting(con, "ai_auth_header", "bearer"),
         "custom_header_names": list(custom_headers(con)),
         "custom_headers_from_env": not enrich.get_setting(con, "ai_custom_headers")
-                                   and bool(os.environ.get("ANTHROPIC_CUSTOM_HEADERS")),
+                                   and bool(env("ANTHROPIC_CUSTOM_HEADERS")),
         "models": models(con),
+        "claude_code_settings": bool(claude_code_env()),
+        "claude_code_models": list(dict.fromkeys(m for v in CLAUDE_MODEL_VARS if (m := claude_code_env().get(v)))),
+        "claude_code_tls_off": claude_code_env().get("NODE_TLS_REJECT_UNAUTHORIZED") == "0"
+                               and enrich.configured_verify(con)[0] is not False,
         "monthly_budget_usd": monthly_budget(con),
         "token_cap_per_run": token_cap(con),
         "web_search": web_search(con),
@@ -86,7 +111,7 @@ def parse_headers(text: str) -> dict[str, str]:
 
 def custom_headers(con) -> dict[str, str]:
     """Extra headers for every gateway call: Settings, else ANTHROPIC_CUSTOM_HEADERS. Values may be secrets."""
-    text = enrich.get_setting(con, "ai_custom_headers") or os.environ.get("ANTHROPIC_CUSTOM_HEADERS") or ""
+    text = enrich.get_setting(con, "ai_custom_headers") or env("ANTHROPIC_CUSTOM_HEADERS") or ""
     try:
         return parse_headers(text)
     except InvalidSetting:
@@ -174,14 +199,14 @@ def update_settings(con, base_url: str | None = None, token: str | None = None, 
 def connection(con) -> dict:
     """Where and how to call: the stored values, else ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_API_KEY,
     as Claude Code reads them. Raises CannotRun without a token."""
-    base = enrich.get_setting(con, "ai_base_url") or os.environ.get("ANTHROPIC_BASE_URL") or None
+    base = enrich.get_setting(con, "ai_base_url") or env("ANTHROPIC_BASE_URL") or None
     token = enrich.get_setting(con, "ai_token")
     header = enrich.get_setting(con, "ai_auth_header", "bearer")
     if not token:
-        if os.environ.get("ANTHROPIC_AUTH_TOKEN"):
-            token, header = os.environ["ANTHROPIC_AUTH_TOKEN"], "bearer"
-        elif os.environ.get("ANTHROPIC_API_KEY"):
-            token, header = os.environ["ANTHROPIC_API_KEY"], "x-api-key"
+        if env("ANTHROPIC_AUTH_TOKEN"):
+            token, header = env("ANTHROPIC_AUTH_TOKEN"), "bearer"
+        elif env("ANTHROPIC_API_KEY"):
+            token, header = env("ANTHROPIC_API_KEY"), "x-api-key"
     if not token:
         raise CannotRun("No AI gateway configured: enter the gateway base URL and auth token in Settings, or set "
                         "ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN (or ANTHROPIC_API_KEY).")

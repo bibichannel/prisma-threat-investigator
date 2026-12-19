@@ -61,6 +61,7 @@ export type Packet = {
 export type AiModel = {name: string; input: number; output: number; cache_write?: number; cache_read?: number};
 export type AiSettings = {base_url: string; env_base_url: string | null; token_set: boolean; token_from_env: boolean;
   custom_header_names: string[]; custom_headers_from_env: boolean;
+  claude_code_settings: boolean; claude_code_models: string[]; claude_code_tls_off: boolean;
   auth_header: 'bearer' | 'x-api-key'; models: AiModel[]; monthly_budget_usd: number; token_cap_per_run: number;
   web_search: AiWebSearch; web_search_options: AiWebSearch[]; searxng_url: string};
 export type AiWebSearch = 'gateway' | 'ddgs' | 'searxng' | 'none';

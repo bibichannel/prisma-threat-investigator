@@ -135,3 +135,8 @@ def test_ai_investigation_page_explains_web_search_providers_and_the_gateway_sea
 def test_the_ai_page_documents_custom_gateway_headers(client):
     text = page(client, "ai-investigation")
     assert "ANTHROPIC_CUSTOM_HEADERS" in text and "Custom headers" in text
+
+
+def test_the_ai_page_documents_the_claude_code_settings_fallback(client):
+    text = page(client, "ai-investigation")
+    assert "~/.claude/settings.json" in text and "PTI_CLAUDE_SETTINGS" in text and "NODE_TLS_REJECT_UNAUTHORIZED" in text

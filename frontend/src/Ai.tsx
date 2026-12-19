@@ -443,6 +443,11 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
         <Text color="secondary">The agent calls an Anthropic-format endpoint, such as the company AI gateway. Left empty, the tool uses
           ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN (or ANTHROPIC_API_KEY) from the environment, like Claude Code. The TLS
           verification setting below applies to these calls too. <Link href={docsHref('ai-investigation')}>How it works</Link></Text>
+        {s.claude_code_settings && <Text type="supporting" color="secondary">Claude Code settings file found
+          (~/.claude/settings.json): its ANTHROPIC_* values are used for any field left empty here and not set in the
+          environment.</Text>}
+        {s.claude_code_tls_off && <Banner status="warning" title="Claude Code skips TLS verification here"
+          description="Its settings set NODE_TLS_REJECT_UNAUTHORIZED=0, probably for the company's TLS inspection. The tool still verifies certificates: set TLS verification below to off, or better, point it to the company CA bundle." />}
         <HStack gap={3} vAlign="end" wrap="wrap">
           <TextInput label="Gateway base URL" width={380} value={base} onChange={setBase}
             placeholder={s.env_base_url ? `${s.env_base_url} (from ANTHROPIC_BASE_URL)` : 'https://ai-gateway.example'} />
@@ -454,6 +459,9 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
         <HStack gap={3} vAlign="end" wrap="wrap">
           <Selector label="Send the token as" value={header} options={AUTH_OPTIONS} onChange={v => v && setHeader(v)} width={380} />
           <Button label="Test connection" isLoading={testing} onClick={runTest} />
+          {s.claude_code_models.filter(m => !rows.some(r => r.name.trim() === m)).length > 0 && <Button variant="ghost" label="Add models from Claude Code"
+            onClick={() => setRows([...rows, ...s.claude_code_models.filter(m => !rows.some(r => r.name.trim() === m)).map(m =>
+              ({name: m, input: '', output: '', cache_write: '', cache_read: ''}))])} />}
         </HStack>
         <HStack gap={3} vAlign="end" wrap="wrap">
           <div style={{width: 652}}>

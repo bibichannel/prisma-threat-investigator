@@ -17,6 +17,13 @@ Settings → **AI investigation**:
 - **Custom headers**: extra HTTP headers the gateway needs on every call, one `Name: Value` per line, the same
   format as Claude Code's `ANTHROPIC_CUSTOM_HEADERS`. Left empty, the tool uses `ANTHROPIC_CUSTOM_HEADERS` from the
   environment. Values may be secrets: they stay in the local database and Settings shows only the header names.
+- **Where empty fields come from**: a value entered in Settings wins; else the process environment
+  (`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_API_KEY`, `ANTHROPIC_CUSTOM_HEADERS`); else the `"env"`
+  block of the **Claude Code settings file** `~/.claude/settings.json` (another path with `PTI_CLAUDE_SETTINGS`), where
+  Claude CLI users usually keep them. The model names in its `ANTHROPIC_DEFAULT_*_MODEL` can be added with **Add
+  models from Claude Code** (prices are still yours to enter). If that file sets `NODE_TLS_REJECT_UNAUTHORIZED=0`,
+  Settings warns that the tool still verifies certificates: set TLS verification to off or, better, to the company CA
+  bundle. The tool never turns TLS verification off by itself.
 - **Models and prices**: the model names as the gateway knows them, with the price you pay per 1M input and output
   tokens. Prices are only used to estimate the cost of a run, to compare with the gateway's own usage page. Cache
   writes are counted at 1.25× and cache reads at 0.1× the input price, unless you enter the model's own cache write
