@@ -19,9 +19,11 @@ import {ChatToolCalls, type ChatToolCallItem} from '@astryxdesign/core/Chat';
 import {List, ListItem} from '@astryxdesign/core/List';
 import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
-import {api, fmt, type AiConnectionTest, type AiModel, type AiProposal, type AiRun, type AiRunStatus,
-  type AiRunSummary, type AiSettings, type CaseDetail} from './api';
-import {StatusBadge, TierBadge} from './ui';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {TextArea} from '@astryxdesign/core/TextArea';
+import {ACTIONS, api, fmt, type Action, type AiConnectionTest, type AiDecision, type AiEdits, type AiModel, type AiProposal,
+  type AiRun, type AiRunStatus, type AiRunSummary, type AiSettings, type CaseDetail, type Status} from './api';
+import {STATUS_OPTIONS, StatusBadge, TierBadge} from './ui';
 import {ActionBadge} from './FollowUp';
 import {docsHref} from './Docs';
 
@@ -34,11 +36,15 @@ const price = (m: {input: number; output: number}) => `$${m.input} / $${m.output
 const tokens = (u: AiRunSummary['usage']) => u.input_tokens + u.output_tokens + u.cache_write_tokens + u.cache_read_tokens;
 const when = (iso: string | null) => iso ? new Date(iso + 'Z').toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '—';
 const duration = (s: number | null) => s == null ? '—' : s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+const DECISION: Record<AiDecision['kind'], {label: string; badge: 'success' | 'info' | 'neutral'}> = {
+  accepted: {label: 'Accepted', badge: 'success'}, edited: {label: 'Edited', badge: 'info'}, rejected: {label: 'Rejected', badge: 'neutral'},
+};
 const ms = (v?: number) => v == null ? undefined : v < 1000 ? `${v}ms` : `${(v / 1000).toFixed(1)}s`;
 type Names = 'real' | 'alias';
 
 /** The case panel tab: start a run (left, with the case's runs below), the selected run (right). */
-export function AiTab({c, onRunning}: {c: CaseDetail; onRunning?: (running: boolean, count: number) => void}) {
+export function AiTab({c, onRunning, onCaseChanged}: {c: CaseDetail; onRunning?: (running: boolean, count: number) => void;
+  onCaseChanged?: () => void}) {
   const [settings, setSettings] = useState<AiSettings | null>(null);
   const [model, setModel] = useState<string | null>(null);
   const [runs, setRuns] = useState<AiRunSummary[]>([]);
@@ -106,9 +112,10 @@ export function AiTab({c, onRunning}: {c: CaseDetail; onRunning?: (running: bool
               {runs.map(r => (
                 <ListItem key={r.id} isSelected={r.id === sel} onClick={() => setSel(r.id)}
                   label={`Run ${number(r.id)} · ${r.model}`}
-                  description={`${when(r.started_at)} · ${usd(r.cost)} · ${r.tool_call_count} tool${r.tool_call_count === 1 ? "" : "s"}`}
+                  description={`#${r.id} · ${when(r.started_at)} · ${usd(r.cost)} · ${r.tool_call_count} tool${r.tool_call_count === 1 ? "" : "s"}`}
                   endContent={<VStack gap={0.5} hAlign="end">
                     {r.verdict && <StatusBadge status={r.verdict} />}
+                    {r.decision && <Badge variant={DECISION[r.decision.kind].badge} label={DECISION[r.decision.kind].label} />}
                     {r.status !== 'done' && <Badge variant={RUN_STATUS[r.status].badge} label={RUN_STATUS[r.status].label} />}
                   </VStack>} />
               ))}
@@ -118,13 +125,16 @@ export function AiTab({c, onRunning}: {c: CaseDetail; onRunning?: (running: bool
         </VStack>
       </div>
       <div style={{flex: 1, minWidth: 0}}>
-        {run ? <RunDetail run={run} n={number(run.id)} c={c} onCancelled={setRun} /> : sel != null ? <Spinner /> : null}
+        {run ? <RunDetail run={run} n={number(run.id)} c={c} onCancelled={setRun}
+          onDecided={r => { setRun(r); loadRuns(); if (r.decision?.kind !== 'rejected') onCaseChanged?.(); }} />
+          : sel != null ? <Spinner /> : null}
       </div>
     </HStack>
   );
 }
 
-function RunDetail({run, n, c, onCancelled}: {run: AiRun; n: number; c: CaseDetail; onCancelled: (r: AiRun) => void}) {
+function RunDetail({run, n, c, onCancelled, onDecided}: {run: AiRun; n: number; c: CaseDetail; onCancelled: (r: AiRun) => void;
+  onDecided: (r: AiRun) => void}) {
   const [names, setNames] = useState<Names>('real');
   const [cancelling, setCancelling] = useState(false);
   useEffect(() => setCancelling(false), [run.id]);
@@ -161,7 +171,8 @@ function RunDetail({run, n, c, onCancelled}: {run: AiRun; n: number; c: CaseDeta
       {run.status === 'failed' && <Banner status="error" collapsible={false} title="The run failed" description={run.error ?? undefined} />}
       {run.status === 'cancelled' && <Banner status="warning" collapsible={false} title="The run was cancelled" description="Its usage so far is kept below." />}
       {proposal && <Proposal p={proposal} c={c} />}
-      {proposal && <Text type="supporting" color="secondary">The proposal is read-only: to act on it, set the status and follow-up actions on the Case tab.</Text>}
+      {run.decision ? <DecisionView d={run.decision} />
+        : run.status === 'done' && run.proposal && <Decide run={run} p={run.proposal} onDecided={onDecided} />}
       <Divider />
       <Text weight="semibold">Usage</Text>
       <MetadataList columns={3}>
@@ -178,6 +189,116 @@ function RunDetail({run, n, c, onCancelled}: {run: AiRun; n: number; c: CaseDeta
       {calls.length > 0 && <ChatToolCalls calls={run.status === 'running' ? [...calls, {key: 'next', name: 'model', target: 'thinking…', status: 'running'}] : calls}
         label={`${calls.length} tool call${calls.length === 1 ? '' : 's'}`} defaultIsExpanded />}
     </VStack>
+  );
+}
+
+/** Accept / Edit… / Reject… under a proposal that is not decided yet. */
+function Decide({run, p, onDecided}: {run: AiRun; p: AiProposal; onDecided: (r: AiRun) => void}) {
+  const [dialog, setDialog] = useState<'edit' | 'reject' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { setDialog(null); setErr(null); }, [run.id]);
+  const decide = async (body: Parameters<typeof api.decideAiRun>[1]) => {
+    setBusy(true); setErr(null);
+    try { const r = await api.decideAiRun(run.id, {...body, confirm: run.case_changed}); setDialog(null); onDecided(r); }
+    catch (e: any) { setErr(String(e.message ?? e)); }
+    finally { setBusy(false); }
+  };
+  return (
+    <VStack gap={2}>
+      {run.case_changed && <Banner status="warning" collapsible={false} title="The case changed since this run started"
+        description="Someone set a status or wrote a note after the agent read the case. Check the Case tab before you accept." />}
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <Button variant="primary" label={run.case_changed ? 'Accept anyway' : 'Accept'} isLoading={busy && !dialog}
+          onClick={() => decide({decision: 'accept'})} />
+        <Button label="Edit…" onClick={() => setDialog('edit')} />
+        <Button variant="ghost" label="Reject…" onClick={() => setDialog('reject')} />
+        <Text type="supporting" color="secondary">Accept sets the status and follow-up actions, marked AI-assisted.</Text>
+      </HStack>
+      {err && !dialog && <Banner status="error" title="Could not decide" description={err} />}
+      <EditDialog key={`edit-${run.id}`} p={p} isOpen={dialog === 'edit'} busy={busy} err={err} onClose={() => setDialog(null)}
+        onSave={edits => decide({decision: 'edit', edits})} />
+      <RejectDialog key={`reject-${run.id}`} isOpen={dialog === 'reject'} busy={busy} err={err} onClose={() => setDialog(null)}
+        onSave={reason => decide({decision: 'reject', reason})} />
+    </VStack>
+  );
+}
+
+const SKIP = 'skip';
+const FOLLOWUP_OPTIONS = [...ACTIONS.map(value => ({value, label: value})), {value: SKIP, label: "Don't set"}];
+
+/** Change the proposal's verdict, note and follow-up actions, then accept the edited version. */
+function EditDialog({p, isOpen, busy, err, onClose, onSave}: {p: AiProposal; isOpen: boolean; busy: boolean; err: string | null;
+  onClose: () => void; onSave: (edits: AiEdits) => void}) {
+  const [verdict, setVerdict] = useState<Status>(p.verdict);
+  const [note, setNote] = useState(p.reasoning);
+  const [actions, setActions] = useState<string[]>(p.followups.map(f => f.action));
+  const save = () => onSave({verdict, note,
+    followups: p.followups.flatMap((f, i) => actions[i] === SKIP ? [] : [{kind: f.kind, value: f.value, action: actions[i] as Action}])});
+  return (
+    <Dialog isOpen={isOpen} onOpenChange={o => !o && onClose()} width={640} purpose="form" padding={5}>
+      <VStack gap={4}>
+        <DialogHeader title="Edit the proposal" onOpenChange={o => !o && onClose()}
+          subtitle="Saving applies your version to the case, marked AI-assisted; the run keeps which fields you changed." />
+        <Selector label="Verdict" value={verdict} options={STATUS_OPTIONS} onChange={v => v && setVerdict(v as Status)} width={260} />
+        <TextArea label="Note (the agent's reasoning)" value={note} onChange={setNote} />
+        {p.followups.length > 0 && <VStack gap={2}>
+          <Text weight="semibold">Follow-up per indicator</Text>
+          {p.followups.map((f, i) => (
+            <HStack key={i} gap={2} vAlign="center" wrap="wrap">
+              <Selector label={`Action for ${f.value}`} isLabelHidden value={actions[i]} options={FOLLOWUP_OPTIONS} width={170}
+                onChange={v => v && setActions(actions.map((a, j) => j === i ? v : a))} />
+              <Token size="sm" label={`${f.kind ? `${f.kind}: ` : ''}${f.value}`} />
+            </HStack>
+          ))}
+        </VStack>}
+        {err && <Banner status="error" collapsible={false} title="Could not save" description={err} />}
+        <HStack gap={2} hAlign="end">
+          <Button variant="ghost" label="Cancel" onClick={onClose} />
+          <Button variant="primary" label="Accept edited version" isLoading={busy} onClick={save} />
+        </HStack>
+      </VStack>
+    </Dialog>
+  );
+}
+
+function RejectDialog({isOpen, busy, err, onClose, onSave}: {isOpen: boolean; busy: boolean; err: string | null;
+  onClose: () => void; onSave: (reason: string) => void}) {
+  const [reason, setReason] = useState('');
+  return (
+    <Dialog isOpen={isOpen} onOpenChange={o => !o && onClose()} width={520} purpose="form" padding={5}>
+      <VStack gap={4}>
+        <DialogHeader title="Reject the proposal" onOpenChange={o => !o && onClose()} subtitle="The case stays as it is." />
+        <TextArea label="Why?" value={reason} onChange={setReason} placeholder="e.g. The domain is the customer's own CDN" />
+        {err && <Banner status="error" collapsible={false} title="Could not save" description={err} />}
+        <HStack gap={2} hAlign="end">
+          <Button variant="ghost" label="Cancel" onClick={onClose} />
+          <Button variant="primary" label="Reject" isLoading={busy} isDisabled={!reason.trim()} onClick={() => onSave(reason)} />
+        </HStack>
+      </VStack>
+    </Dialog>
+  );
+}
+
+/** The decision taken on a run. */
+function DecisionView({d}: {d: AiDecision}) {
+  const e = d.edits;
+  return (
+    <Card padding={3}>
+      <VStack gap={2}>
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <Badge variant={DECISION[d.kind].badge} label={DECISION[d.kind].label} />
+          <Text type="supporting" color="secondary">{d.by} · {when(d.at)}</Text>
+        </HStack>
+        {d.reason && <Text type="supporting">Reason: {d.reason}</Text>}
+        {e?.verdict && <HStack gap={2} vAlign="center" wrap="wrap"><Text type="supporting">Verdict changed:</Text>
+          <StatusBadge status={e.verdict.from as Status} /><Text type="supporting">→</Text><StatusBadge status={e.verdict.to as Status} /></HStack>}
+        {e?.note && <Text type="supporting">Note changed: {e.note.to || '(empty)'}</Text>}
+        {e?.followups?.map(f => <Text key={f.value} type="supporting">Follow-up {f.value}: {f.from ?? 'not set'} → {f.to ?? 'not set'}</Text>)}
+        {d.applied && d.applied.skipped.length > 0 && <Text type="supporting" color="secondary">
+          Not applied (no such indicator in the case): {d.applied.skipped.map(f => `${f.value} (${f.action})`).join(', ')}</Text>}
+      </VStack>
+    </Card>
   );
 }
 

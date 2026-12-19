@@ -8,6 +8,7 @@ import {Banner} from '@astryxdesign/core/Banner';
 import {Selector} from '@astryxdesign/core/Selector';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {Link} from '@astryxdesign/core/Link';
+import {Badge} from '@astryxdesign/core/Badge';
 import {api, day, type CaseDetail, type Status} from './api';
 import {STATUS_OPTIONS, StatusBadge} from './ui';
 
@@ -57,6 +58,7 @@ export function StatusEditor({c, onSaved}: {c: CaseDetail; onSaved: (c: CaseDeta
             <HStack key={i} gap={2} vAlign="start" wrap="wrap">
               <Text type="supporting" color="secondary">{day(e.at)}{e.by ? ` · ${e.by}` : ''}</Text>
               {e.status && <StatusBadge status={e.status} />}
+              {e.ai_run != null && <Badge variant="purple" label={`AI-assisted · run #${e.ai_run}`} />}
               {e.note && <Text type="supporting">{e.note}</Text>}
             </HStack>
           ))}

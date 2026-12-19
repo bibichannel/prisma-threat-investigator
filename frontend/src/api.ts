@@ -12,7 +12,7 @@ export type Case = {
  * offered as a one-click close) or a resolved true positive ("threat", flagged and raised to P1). */
 export type Lookalike = {id: string; status: Status; kind: 'not_a_threat' | 'threat'; note: string | null; shared: string[]};
 export type Status = 'new' | 'investigating' | 'tp_resolved' | 'benign' | 'false_positive' | 'risk_accepted';
-export type CaseEvent = {at: string; status: Status | null; note: string | null; by: string | null};
+export type CaseEvent = {at: string; status: Status | null; note: string | null; by: string | null; ai_run: number | null};
 export type FlowNode = {name: string; column: number; kind?: 'allowed' | 'sinkhole' | 'blocked'; locations?: string[];
   ioc?: {type: string; value: string}};
 export type Flow = {columns: string[]; nodes: FlowNode[]; links: {source: number; target: number; value: number}[];
@@ -71,8 +71,17 @@ export type AiToolCall = {name: string; input: Record<string, unknown>; input_re
   summary: string; is_error: boolean; ms?: number};
 export type AiRunSummary = {id: number; case_id: string; model: string; status: AiRunStatus; error: string | null;
   started_at: string | null; finished_at: string | null; duration_s: number | null; started_by: string | null;
-  usage: AiUsage; price: {input: number; output: number}; cost: number; tool_call_count: number; verdict: Status | null};
-export type AiRun = AiRunSummary & {tool_calls: AiToolCall[]; proposal: AiProposal | null; proposal_sent: AiProposal | null};
+  usage: AiUsage; price: {input: number; output: number}; cost: number; tool_call_count: number; verdict: Status | null;
+  decision: AiDecision | null};
+export type AiRun = AiRunSummary & {tool_calls: AiToolCall[]; proposal: AiProposal | null; proposal_sent: AiProposal | null;
+  case_changed: boolean};
+type AiFollowupSet = {kind: string; value: string; action: Action};
+export type AiEdits = {verdict?: Status; note?: string; followups?: AiFollowupSet[]};
+/** The analyst's decision on a proposal; edits is the diff of an edited one. */
+export type AiDecision = {kind: 'accepted' | 'edited' | 'rejected'; at: string; by: string; reason: string | null;
+  edits: {verdict?: {from: string; to: string}; note?: {from: string; to: string};
+    followups?: {value: string; from: Action | null; to: Action | null}[]} | null;
+  applied: {status: Status; note: string | null; followups: AiFollowupSet[]; skipped: AiFollowupSet[]} | null};
 export type SpecialIoc = Ioc & {hosts: number; logs: number; tier: Tier; source: string};
 export type Impact = {
   compromised_hosts: number; high_allowed: number; high_blocked: number;
@@ -217,6 +226,8 @@ export const api = {
   startAiRun: (caseId: string, model: string) => post<AiRun>(`cases/${encodeURIComponent(caseId)}/ai/runs`, {model}),
   aiRun: (id: number) => get<AiRun>(`ai/runs/${id}`),
   cancelAiRun: (id: number) => post<AiRun>(`ai/runs/${id}/cancel`, {}),
+  decideAiRun: (id: number, body: {decision: 'accept' | 'edit' | 'reject'; reason?: string; edits?: AiEdits; confirm?: boolean}) =>
+    post<AiRun>(`ai/runs/${id}/decision`, body),
   enrichRun: (tenant: string) => post<EnrichStatus>('enrich/run', {tenant}),
   enrichStatus: () => get<EnrichStatus>('enrich/status'),
   gaps: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Gap[]>('gaps', {tenant, date_from, date_to, location}),
