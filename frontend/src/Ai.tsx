@@ -416,8 +416,9 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
   const [usage, setUsage] = useState<AiMonthUsage | null>(null);
   const [search, setSearch] = useState<AiWebSearch>('gateway');
   const [searx, setSearx] = useState('');
+  const [headers, setHeaders] = useState('');
   const fail = (e: any) => onMessage({ok: false, text: String(e.message ?? e)});
-  const load = (x: AiSettings) => { setS(x); setBase(x.base_url); setToken(''); setHeader(x.auth_header);
+  const load = (x: AiSettings) => { setS(x); setBase(x.base_url); setToken(''); setHeaders(''); setHeader(x.auth_header);
     setBudget(String(x.monthly_budget_usd)); setCap(String(x.token_cap_per_run));
     setSearch(x.web_search); setSearx(x.searxng_url);
     setRows(x.models.map(m => ({name: m.name, input: String(m.input), output: String(m.output),
@@ -430,7 +431,7 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
   const limits = {...(budget.trim() ? {monthly_budget_usd: Number(budget)} : {}),
     ...(cap.trim() ? {token_cap_per_run: Number(cap.replace(/[,\s]/g, ''))} : {})};
   const save = () => api.saveAiSettings({base_url: base, auth_header: header, models, ...limits, web_search: search,
-    searxng_url: searx, ...(token ? {token} : {})})
+    searxng_url: searx, ...(token ? {token} : {}), ...(headers.trim() ? {custom_headers: headers} : {})})
     .then(x => { load(x); onMessage({ok: true, text: 'AI settings saved'}); }).catch(fail);
   const runTest = () => { setTesting(true); setTest(null);
     api.testAi().then(setTest).catch(e => setTest({error: String(e.message ?? e)})).finally(() => setTesting(false)); };
@@ -454,6 +455,18 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
           <Selector label="Send the token as" value={header} options={AUTH_OPTIONS} onChange={v => v && setHeader(v)} width={380} />
           <Button label="Test connection" isLoading={testing} onClick={runTest} />
         </HStack>
+        <HStack gap={3} vAlign="end" wrap="wrap">
+          <div style={{width: 652}}>
+            <TextArea label="Custom headers" value={headers} onChange={setHeaders}
+              placeholder={s.custom_header_names.length
+                ? `${s.custom_header_names.join(', ')} (${s.custom_headers_from_env ? 'from ANTHROPIC_CUSTOM_HEADERS' : 'saved'}); type to replace`
+                : 'One "Name: Value" per line, like ANTHROPIC_CUSTOM_HEADERS'} />
+          </div>
+          {s.custom_header_names.length > 0 && !s.custom_headers_from_env && <Button variant="ghost" label="Remove headers"
+            onClick={() => api.saveAiSettings({custom_headers: ''}).then(load).catch(fail)} />}
+        </HStack>
+        <Text type="supporting" color="secondary">Sent with every gateway call. Values are kept locally and never shown
+          again, only the header names.</Text>
         {test && ('error' in test
           ? <Banner status="error" title="Could not test" description={test.error} />
           : <VStack gap={1}>

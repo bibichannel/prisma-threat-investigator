@@ -69,6 +69,7 @@ class AiSettings(BaseModel):
     token_cap_per_run: int | None = None
     web_search: str | None = None  # gateway, ddgs, searxng or none
     searxng_url: str | None = None
+    custom_headers: str | None = None  # "Name: Value" per line; None keeps the stored ones, "" clears them
 
 
 class AiRunRequest(BaseModel):
@@ -311,7 +312,7 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
             ai.update_settings(c, base_url=body.base_url, token=body.token, auth_header=body.auth_header,
                                models_=body.models, monthly_budget_usd=body.monthly_budget_usd,
                                token_cap_per_run=body.token_cap_per_run, web_search_=body.web_search,
-                               searxng_url=body.searxng_url)
+                               searxng_url=body.searxng_url, custom_headers_=body.custom_headers)
         except ai.InvalidSetting as e:
             raise HTTPException(status_code=422, detail=str(e))
         return ai.settings(c)
