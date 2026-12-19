@@ -121,3 +121,12 @@ def test_ai_investigation_page_explains_what_is_sent_and_the_limits(client):
     assert f"{ai.CACHE_WRITE}×" in text and f"{ai.CACHE_READ}×" in text
     assert "## What is sent out" in text and "## What the agent cannot do" in text
     assert "untrusted" in text
+
+
+def test_ai_investigation_page_explains_web_search_providers_and_the_gateway_search_limit(client):
+    from pti import ai, outside
+    text = page(client, "ai-investigation")
+    for provider in outside.WEB_SEARCH:
+        assert f"`{provider}`" in text, provider
+    assert "## Outside knowledge" in text and "privacy warning" in text
+    assert f"{ai.MAX_SEARCHES} searches" in text and "pti[search]" in text

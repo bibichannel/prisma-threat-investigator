@@ -24,7 +24,7 @@ import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/Segment
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {ACTIONS, api, fmt, type Action, type AiConnectionTest, type AiDecision, type AiEdits, type AiModel, type AiProposal,
-  type AiRun, type AiRunStatus, type AiRunSummary, type AiSettings, type AiMonthUsage, type AiModelUsage, type CaseDetail,
+  type AiRun, type AiRunStatus, type AiRunSummary, type AiSettings, type AiWebSearch, type AiMonthUsage, type AiModelUsage, type CaseDetail,
   type Status} from './api';
 import {STATUS_OPTIONS, StatusBadge, TierBadge} from './ui';
 import {ActionBadge} from './FollowUp';
@@ -163,7 +163,8 @@ function RunDetail({run, n, c, onCancelled, onDecided}: {run: AiRun; n: number; 
   const [cancelling, setCancelling] = useState(false);
   useEffect(() => setCancelling(false), [run.id]);
   const calls: ChatToolCallItem[] = run.tool_calls.map((t, i) => ({
-    key: String(i), name: t.name, target: target(t, names), duration: ms(t.ms), stats: t.summary && !t.is_error ? t.summary : undefined,
+    key: String(i), name: t.server ? `${t.name} (gateway)` : t.name, target: target(t, names), duration: ms(t.ms ?? undefined),
+    stats: t.summary && !t.is_error ? t.summary + (t.results?.length ? ` · ${t.results.map(r => r.url).slice(0, 3).join(', ')}` : '') : undefined,
     status: t.is_error ? 'error' : 'complete', errorMessage: t.is_error ? t.summary : undefined,
   }));
   const proposal = names === 'real' ? run.proposal : run.proposal_sent;
@@ -196,6 +197,8 @@ function RunDetail({run, n, c, onCancelled, onDecided}: {run: AiRun; n: number; 
       {run.status === 'stopped' && <Banner status="warning" collapsible={false} title="Token cap reached"
         description={`${run.error ?? ''} Its usage is kept below; raise the token cap per run in Settings to let runs go further.`} />}
       {run.status === 'cancelled' && <Banner status="warning" collapsible={false} title="The run was cancelled" description="Its usage so far is kept below." />}
+      {run.warnings?.length > 0 && <Banner status="warning" collapsible={false} title="Warning"
+        description={run.warnings.join(' ')} />}
       {proposal && <Proposal p={proposal} c={c} />}
       {run.decision ? <DecisionView d={run.decision} />
         : run.status === 'done' && run.proposal && <Decide run={run} p={run.proposal} onDecided={onDecided} />}
@@ -211,6 +214,7 @@ function RunDetail({run, n, c, onCancelled, onDecided}: {run: AiRun; n: number; 
         <MetadataListItem label="Cache read">{fmt(run.usage.cache_read_tokens)}</MetadataListItem>
         <MetadataListItem label="Cache write">{fmt(run.usage.cache_write_tokens)}</MetadataListItem>
         <MetadataListItem label="Price used">{price(run.price)} per 1M</MetadataListItem>
+        {run.web_searches > 0 && <MetadataListItem label="Gateway web searches">{run.web_searches} (billed by the provider, not in the cost)</MetadataListItem>}
       </MetadataList>
       {calls.length > 0 && <ChatToolCalls calls={run.status === 'running' ? [...calls, {key: 'next', name: 'model', target: 'thinking…', status: 'running'}] : calls}
         label={`${calls.length} tool call${calls.length === 1 ? '' : 's'}`} defaultIsExpanded />}
@@ -381,6 +385,19 @@ const AUTH_OPTIONS = [
   {value: 'bearer', label: 'Authorization: Bearer (ANTHROPIC_AUTH_TOKEN)'},
   {value: 'x-api-key', label: 'x-api-key (ANTHROPIC_API_KEY)'},
 ];
+const SEARCH_OPTIONS: {value: AiWebSearch; label: string}[] = [
+  {value: 'gateway', label: 'Gateway web search tool (Claude models)'},
+  {value: 'ddgs', label: 'DuckDuckGo metasearch via the system proxy (ddgs)'},
+  {value: 'searxng', label: 'SearXNG instance'},
+  {value: 'none', label: 'No web search'},
+];
+const REFUSED = 'Only public indicators (internet IPs, external domains, URLs, hashes) and threat names are searched; queries with internal values are refused before anything is sent.';
+const SEARCH_HELP: Record<AiWebSearch, string> = {
+  gateway: 'The search runs on the provider side, so queries cannot be checked before they are sent: a query with an internal value or alias adds a privacy warning to the run. Pick another provider if that is not acceptable.',
+  ddgs: `${REFUSED} Needs the optional ddgs package (pip install 'pti[search]').`,
+  searxng: `${REFUSED} The instance must allow format=json.`,
+  none: 'The agent gets no web search; community context and enrichment still work.',
+};
 type ModelRow = {name: string; input: string; output: string; cache_write: string; cache_read: string};
 const optional = (v: string) => v.trim() === '' ? undefined : Number(v) || 0;
 const derived = (input: string, times: number) => input.trim() && Number(input) >= 0 ? `${+(Number(input) * times).toFixed(4)}` : '';
@@ -397,9 +414,12 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
   const [budget, setBudget] = useState('');
   const [cap, setCap] = useState('');
   const [usage, setUsage] = useState<AiMonthUsage | null>(null);
+  const [search, setSearch] = useState<AiWebSearch>('gateway');
+  const [searx, setSearx] = useState('');
   const fail = (e: any) => onMessage({ok: false, text: String(e.message ?? e)});
   const load = (x: AiSettings) => { setS(x); setBase(x.base_url); setToken(''); setHeader(x.auth_header);
     setBudget(String(x.monthly_budget_usd)); setCap(String(x.token_cap_per_run));
+    setSearch(x.web_search); setSearx(x.searxng_url);
     setRows(x.models.map(m => ({name: m.name, input: String(m.input), output: String(m.output),
       cache_write: m.cache_write == null ? '' : String(m.cache_write), cache_read: m.cache_read == null ? '' : String(m.cache_read)})));
     api.aiUsage().then(setUsage).catch(() => {}); };
@@ -409,7 +429,8 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
     output: Number(r.output) || 0, cache_write: optional(r.cache_write), cache_read: optional(r.cache_read)}));
   const limits = {...(budget.trim() ? {monthly_budget_usd: Number(budget)} : {}),
     ...(cap.trim() ? {token_cap_per_run: Number(cap.replace(/[,\s]/g, ''))} : {})};
-  const save = () => api.saveAiSettings({base_url: base, auth_header: header, models, ...limits, ...(token ? {token} : {})})
+  const save = () => api.saveAiSettings({base_url: base, auth_header: header, models, ...limits, web_search: search,
+    searxng_url: searx, ...(token ? {token} : {})})
     .then(x => { load(x); onMessage({ok: true, text: 'AI settings saved'}); }).catch(fail);
   const runTest = () => { setTesting(true); setTest(null);
     api.testAi().then(setTest).catch(e => setTest({error: String(e.message ?? e)})).finally(() => setTesting(false)); };
@@ -468,6 +489,13 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
         </HStack>
         {usage && <SpendBar u={usage} label={`Spent in ${usage.label.split(' ')[0]}`} />}
         {usage && <UsageTable u={usage} />}
+        <HStack gap={3} vAlign="end" wrap="wrap">
+          <Selector label="Web search" value={search} options={SEARCH_OPTIONS} width={380}
+            onChange={v => v && setSearch(v as AiWebSearch)} />
+          <TextInput label="SearXNG URL" width={300} value={searx} onChange={setSearx} isDisabled={search !== 'searxng'}
+            placeholder="https://searx.example" />
+        </HStack>
+        <Text type="supporting" color="secondary">{SEARCH_HELP[search]}</Text>
         <HStack><Button variant="primary" label="Save AI settings" onClick={save} /></HStack>
       </VStack>
     </Card>

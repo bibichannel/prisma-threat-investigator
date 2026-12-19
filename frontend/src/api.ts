@@ -60,7 +60,9 @@ export type Packet = {
 /** AI investigation (backend/pti/ai.py). */
 export type AiModel = {name: string; input: number; output: number; cache_write?: number; cache_read?: number};
 export type AiSettings = {base_url: string; env_base_url: string | null; token_set: boolean; token_from_env: boolean;
-  auth_header: 'bearer' | 'x-api-key'; models: AiModel[]; monthly_budget_usd: number; token_cap_per_run: number};
+  auth_header: 'bearer' | 'x-api-key'; models: AiModel[]; monthly_budget_usd: number; token_cap_per_run: number;
+  web_search: AiWebSearch; web_search_options: AiWebSearch[]; searxng_url: string};
+export type AiWebSearch = 'gateway' | 'ddgs' | 'searxng' | 'none';
 export type AiModelUsage = {model: string; runs: number; tokens: number; input_tokens: number; output_tokens: number;
   cache_write_tokens: number; cache_read_tokens: number; cost: number};
 export type AiMonthUsage = {month: string; label: string; current: boolean; budget_usd: number; spent_usd: number;
@@ -72,13 +74,13 @@ export type AiFollowup = {kind: string; value: string; action: Action; why: stri
 export type AiProposal = {verdict: Status; confidence: number; priority: Tier; reasoning: string;
   sources: {title: string; url: string}[]; followups: AiFollowup[]; open_questions: string[]};
 export type AiToolCall = {name: string; input: Record<string, unknown>; input_real: Record<string, unknown>;
-  summary: string; is_error: boolean; ms?: number};
+  summary: string; is_error: boolean; ms?: number | null; server?: boolean; results?: {title: string; url: string}[]};
 export type AiRunSummary = {id: number; case_id: string; model: string; status: AiRunStatus; error: string | null;
   started_at: string | null; finished_at: string | null; duration_s: number | null; started_by: string | null;
   usage: AiUsage; price: {input: number; output: number}; cost: number; tool_call_count: number; verdict: Status | null;
-  decision: AiDecision | null};
+  decision: AiDecision | null; web_searches: number};
 export type AiRun = AiRunSummary & {tool_calls: AiToolCall[]; proposal: AiProposal | null; proposal_sent: AiProposal | null;
-  case_changed: boolean};
+  case_changed: boolean; warnings: string[]};
 type AiFollowupSet = {kind: string; value: string; action: Action};
 export type AiEdits = {verdict?: Status; note?: string; followups?: AiFollowupSet[]};
 /** The analyst's decision on a proposal; edits is the diff of an edited one. */
@@ -224,7 +226,7 @@ export const api = {
   generatePseudonymSecret: () => post<{secret: string}>('settings/pseudonymization/generate', {}),
   aiSettings: () => get<AiSettings>('settings/ai'),
   saveAiSettings: (body: {base_url?: string; token?: string; auth_header?: string; models?: AiModel[];
-    monthly_budget_usd?: number; token_cap_per_run?: number}) => send<AiSettings>('PUT', 'settings/ai', body),
+    monthly_budget_usd?: number; token_cap_per_run?: number; web_search?: AiWebSearch; searxng_url?: string}) => send<AiSettings>('PUT', 'settings/ai', body),
   aiUsage: (month?: string) => get<AiMonthUsage>('ai/usage', month ? {month} : undefined),
   testAi: () => post<AiConnectionTest>('settings/ai/test', {}),
   aiRuns: (caseId: string) => get<AiRunSummary[]>(`cases/${encodeURIComponent(caseId)}/ai/runs`),

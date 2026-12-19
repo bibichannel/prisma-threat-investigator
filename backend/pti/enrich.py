@@ -278,8 +278,9 @@ class Enricher:
     # -- lookups --
 
     def enrich(self, con, iocs: list[dict], force=False, throttle=False, skip: set[str] | None = None,
-               errors: dict | None = None) -> None:
-        """Look up each shareable IOC in every usable source, unless a fresh cached answer exists."""
+               errors: dict | None = None, share: float = BACKGROUND_SHARE) -> None:
+        """Look up each shareable IOC in every usable source, unless a fresh cached answer exists. With `throttle`,
+        lookups keep to `share` of each source's daily quota and to its free-tier pacing."""
         priv = privacy(con)
         for ioc in iocs:
             if self._stop.is_set():
@@ -293,13 +294,14 @@ class Enricher:
                 key = api_key(con, src.key)
                 if src.key_required and not key:
                     continue
-                if throttle and not self._within_quota(con, src.name):
+                if throttle and not self._within_quota(con, src.name, share):
                     if skip is not None:
                         skip.add(src.name)
                     if errors is not None:
+                        whose = "background runs" if share == BACKGROUND_SHARE else "lookups"
                         with self._lock:
-                            errors[src.name] = (f"daily quota for background runs used "
-                                                f"({self._quota(src.name)}); the rest waits for tomorrow")
+                            errors[src.name] = (f"daily quota for {whose} used "
+                                                f"({self._quota(src.name, share)}); the rest waits for tomorrow")
                     continue
                 if throttle and src.min_interval:
                     wait = src.min_interval - (time.monotonic() - self._last_call.get(src.name, -1e9))
@@ -342,18 +344,27 @@ class Enricher:
                 with self._lock:
                     errors[src.name] = f"not saved ({type(e).__name__})"
 
-    def _quota(self, source: str) -> int | None:
+    def _quota(self, source: str, share: float = BACKGROUND_SHARE) -> int | None:
         limit = DAILY_LIMITS.get(source)
-        return None if limit is None else int(limit * BACKGROUND_SHARE)
+        return None if limit is None else int(limit * share)
 
-    def _within_quota(self, con, source: str) -> bool:
-        quota = self._quota(source)
+    def _within_quota(self, con, source: str, share: float = BACKGROUND_SHARE) -> bool:
+        quota = self._quota(source, share)
         if quota is None:
             return True
         day_start = self._now().replace(hour=0, minute=0, second=0, microsecond=0)
         used = con.execute("SELECT count(*) FROM enrichment WHERE source = ? AND fetched_at >= ?",
                            [source, day_start]).fetchone()[0]
         return used < quota
+
+    def missing(self, con, ioc: dict) -> list[str]:
+        """Usable sources (key set or not needed) with no fresh answer for a shareable IOC: what `enrich` would look
+        up now."""
+        if not privacy(con).shareable(ioc["type"], ioc["value"]):
+            return []
+        fresh = self._fresh(con, ioc["type"], ioc["value"])
+        return [s.name for s in SOURCES if ioc["type"] in s.types and s.name not in fresh
+                and (api_key(con, s.key) or not s.key_required)]
 
     def _fresh(self, con, kind, value) -> set[str]:
         rows = con.execute("""SELECT source FROM enrichment
