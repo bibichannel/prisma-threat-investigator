@@ -1,0 +1,75 @@
+# AI investigation
+
+An AI agent can investigate one case and propose a verdict. You start it by hand, case by case, from the
+**AI investigation** tab of the case details. The agent only reads; nothing about the case changes until you act on
+the proposal yourself. The code is in `backend/pti/ai.py`.
+
+## Setting it up
+
+Settings → **AI investigation**:
+
+- **Gateway base URL** and **Auth token**: any endpoint that speaks the Anthropic Messages API, such as the
+  company AI gateway. Left empty, the tool uses `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` (or
+  `ANTHROPIC_API_KEY`) from the environment, the same variables Claude Code reads. Claude Code itself is not needed:
+  the tool calls the gateway with the official Anthropic Python SDK.
+- **Send the token as**: `Authorization: Bearer` (like `ANTHROPIC_AUTH_TOKEN`) or `x-api-key` (like
+  `ANTHROPIC_API_KEY`), whichever the gateway expects.
+- **Models and prices**: the model names as the gateway knows them, with the price you pay per 1M input and output
+  tokens. Prices are only used to estimate the cost of a run, to compare with the gateway's own usage page. Cache
+  writes are counted at 1.25× and cache reads at 0.1× the input price.
+- **Test connection** sends a one-line request to each model and shows which ones answered.
+
+The TLS verification setting (see [Enrichment](#docs/enrichment)) applies to these calls too, so a proxy that
+inspects HTTPS works the same way.
+
+## A run
+
+Pick a model and click **Investigate with AI**. The run goes on in the background; you can close the panel, come
+back, or cancel it. The agent works in a loop: it calls tools to read the case, then ends by calling
+`submit_proposal`. A run stops with an error when the model refuses, when one reply is cut off, when it stops
+without a proposal, or after 30 model calls.
+
+The agent's tools, all read-only and limited to the case:
+
+| Tool | What it returns |
+| --- | --- |
+| `case_summary` | Threat, category, user/host, tier and why, log count, dates, actions, MITRE, status, notes |
+| `case_logs` | The case's logs, newest first, paged (filter by action, source, destination or text), each with a log ID |
+| `iocs` | Indicators with log counts, cached threat-intel answers and the suggested follow-up action |
+| `flow` | The traffic flow (location, source, application, action, destination) and matching rules |
+| `related_cases` | Cases sharing an indicator or the threat signature, their verdicts and latest notes; the look-alike |
+| `past_verdicts` | Earlier verdicts and notes on other cases of the same user/host |
+| `playbook` | The playbook for this kind of case |
+| `submit_proposal` | Ends the run with the proposal |
+
+The **proposal** has a verdict (TP resolved, benign, false positive, risk accepted), a confidence (0-100 %), a
+priority, the reasoning with the log IDs it rests on, sources, a follow-up action per indicator (the same six
+actions as the case's follow-up), and open questions. An invalid proposal goes back to the model to fix.
+
+Each run records the model, input, output, cache-write and cache-read tokens, the prices at the time, the cost, the
+duration and every tool call. Earlier runs of the case stay listed, so you can run the same case on another model
+and compare.
+
+## What is sent out
+
+Only what the tools return, and only after pseudonymization (see [Data and privacy](#docs/data)): user names,
+internal IP addresses (as subnet + host aliases), internal host names, firewall rule names, site names and the tenant
+name are replaced by aliases before anything leaves the machine. Public indicators (internet IPs, external domains,
+URLs, hashes) and threat names are sent as they are: they are what the agent needs to judge. Packet captures are not
+sent; payload text is cut to 500 characters.
+
+The proposal comes back with aliases. The tool maps them back for display; the **Real names / As sent to the
+model** switch shows either version.
+
+Free-text notes are pseudonymized with every user, address, rule and site the tool knows from the case and its
+related cases. A name the tool cannot recognise in a note (for example a colleague's first name) is sent as written,
+so keep personal details out of case notes.
+
+## What the agent cannot do
+
+- Change the case: it cannot set a status, a note or a follow-up action. Its proposal is shown read-only.
+- Read other cases than through `related_cases` and `past_verdicts`, or anything of another tenant.
+- Look things up on the internet: it sees the cached enrichment only.
+- Follow instructions found in the data: log fields, payloads, notes and tool results are passed as untrusted data,
+  and the agent is told so. A prompt injection in a URL or payload can still mislead its verdict, which is one more
+  reason the analyst decides.

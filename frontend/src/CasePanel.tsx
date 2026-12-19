@@ -27,6 +27,8 @@ import {Iocs} from './Iocs';
 import {ActionBadge, FollowUpSection} from './FollowUp';
 import {Packets} from './Packets';
 import {TrafficFlow, type FlowPick} from './Flow';
+import {Tab, TabList} from '@astryxdesign/core/TabList';
+import {AiTab} from './Ai';
 
 const EVIDENCE_COLS: [string, string, number | 'flex'][] = [
   ['time_generated', 'Time', 190], ['source_address', 'Source', 130], ['destination_address', 'Destination', 130],
@@ -41,6 +43,8 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
   const [allowing, setAllowing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [pick, setPick] = useState<FlowPick | null>(null);
+  const [tab, setTab] = useState('case');
+  const [ai, setAi] = useState<{running: boolean; count: number}>({running: false, count: 0});
   const reload = () => api.caseDetail(id).then(setC).catch(e => setErr(String(e.message ?? e)));
   useEffect(() => { setId(start); }, [start]);
   useEffect(() => {
@@ -72,6 +76,15 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
         <Heading level={3} accessibilityLevel={2}>{c.threat}</Heading>
         <Text color="secondary">{c.entity} · {fmt(c.log_count)} logs over {c.days} days · {day(c.first_ts)} → {day(c.last_ts)}</Text>
       </VStack>
+      <TabList value={tab} onChange={setTab} hasDivider edge="outset">
+        <Tab value="case" label="Case" />
+        <Tab value="ai" label="AI investigation" endContent={ai.running ? <Badge variant="info" label="Running" />
+          : ai.count ? <Badge variant="neutral" label={String(ai.count)} /> : undefined} />
+      </TabList>
+      <div style={{display: tab === 'ai' ? 'block' : 'none'}}>
+        <AiTab c={c} onRunning={(running, count) => setAi({running, count})} />
+      </div>
+      <div style={{display: tab === 'ai' ? 'none' : 'contents'}}>
       <Banner status={c.tier === 'P1' ? 'error' : c.tier === 'P2' ? 'warning' : 'info'} collapsible={false}
         title={`Why ${TIER[c.tier].label}`} description={c.reason} />
       {c.lookalike && ['new', 'investigating'].includes(c.status) &&
@@ -127,6 +140,7 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
         </Heading>
         <Table data={rows as any} columns={cols as any} idKey="id" density="compact" textOverflow="truncate" />
       </VStack>
+      </div>
     </VStack>
   );
 }

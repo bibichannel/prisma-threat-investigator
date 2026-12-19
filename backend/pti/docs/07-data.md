@@ -7,6 +7,10 @@ The tool handles customer logs, so where data lives and what leaves the machine 
 Everything is in one local DuckDB file (default `~/.pti/`, change with `pti --db`). There is no server, no login and
 no cloud copy. Back up that file to keep verdicts and history.
 
+Two features send data out, both only when you use them: enrichment sends public indicators to threat-intel
+sources ([Enrichment](#docs/enrichment)), and an AI investigation sends the pseudonymized case to the configured AI
+gateway ([AI investigation](#docs/ai-investigation)).
+
 ## Retention
 
 | Data | Kept |

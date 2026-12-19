@@ -108,3 +108,16 @@ def test_pseudonymization_alias_form_and_secret_are_documented(client):
     assert "net-" in text and ".h-" in text and "/24" in text and "/64" in text
     assert "internal-" not in text                                    # the old alias form is gone
     assert "Pseudonymization secret" in text and f"{anonymize.MIN_SECRET} characters" in text
+
+
+def test_ai_investigation_page_explains_what_is_sent_and_the_limits(client):
+    from pti import ai
+    text = page(client, "ai-investigation")
+    for tool in ai.TOOLS:
+        assert f"`{tool['name']}`" in text, tool["name"]
+    for var in ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"):
+        assert var in text
+    assert f"{ai.MAX_STEPS} model calls" in text
+    assert f"{ai.CACHE_WRITE}×" in text and f"{ai.CACHE_READ}×" in text
+    assert "## What is sent out" in text and "## What the agent cannot do" in text
+    assert "untrusted" in text

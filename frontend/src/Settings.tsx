@@ -16,6 +16,7 @@ import {Spinner} from '@astryxdesign/core/Spinner';
 import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {AllowlistSettings} from './Allowlist';
+import {AiSettingsCard} from './Ai';
 import {api, type EnrichSettings, type EnrichStatus, type TlsMode} from './api';
 import {PageHeader} from './ui';
 
@@ -57,8 +58,9 @@ export function Settings({tenant}: {tenant: string | null}) {
 
   return (
     <VStack gap={5}>
-      <PageHeader title="Settings" help="enrichment" sub="Threat-intel sources used to enrich IOCs. Keys are stored only in the local database file." />
+      <PageHeader title="Settings" help="enrichment" sub="AI gateway and threat-intel sources. Tokens and keys are stored only in the local database file." />
       {msg && <Banner status={msg.ok ? 'success' : 'error'} title={msg.text} />}
+      <AiSettingsCard onMessage={setMsg} />
       <Card>
         <VStack gap={4}>
           <Heading level={4} accessibilityLevel={2}>API keys</Heading>
@@ -138,7 +140,7 @@ export function Settings({tenant}: {tenant: string | null}) {
 }
 
 const MIN_SECRET = 20;
-const SECRET_WARNING = 'Earlier exports will no longer match new ones.';
+const SECRET_WARNING = 'Earlier runs and exports will no longer match new ones.';
 
 function PseudonymSecretCard({onMessage}: {onMessage: (m: {ok: boolean; text: string}) => void}) {
   const [secret, setSecret] = useState<string | null>(null);
@@ -152,7 +154,7 @@ function PseudonymSecretCard({onMessage}: {onMessage: (m: {ok: boolean; text: st
     <Card>
       <VStack gap={3}>
         <Heading level={4} accessibilityLevel={2}>Pseudonymization secret</Heading>
-        <Text color="secondary">Turns user names, internal IPs, host, rule and site names into stable aliases in anonymised exports. Use the same secret on every machine so aliases match across exports.</Text>
+        <Text color="secondary">Turns user names, internal IPs, host, rule and site names into stable aliases in anonymised exports and in everything sent to the AI model. Use the same secret on every machine so aliases match across cases, runs and exports.</Text>
         <HStack gap={3} vAlign="end" wrap="wrap">
           <TextInput type="password" width={420} label="Secret" value={secret ?? ''} isReadOnly />
           <Button label="Copy" isDisabled={!secret} onClick={copy} />

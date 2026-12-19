@@ -88,7 +88,7 @@ export function Overview({tenant, go}: {tenant: string; go: (p: string) => void}
       )}
       {triage ? <OverviewHead t={triage} impact={ov.impact} /> : <Spinner />}
       {triage && <OldestOpen t={triage} cases={ov.cases} onOpen={setOpen} go={go} />}
-      <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={900} padding={6}>
+      <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={1180} padding={6}>
         {open && <CasePanel id={open} />}
       </Drawer>
     </VStack>
@@ -262,7 +262,7 @@ export function Queue({tenant}: {tenant: string}) {
           </VStack>
         </>
       )}
-      <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={900} padding={6}>
+      <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={1180} padding={6}>
         {open && <CasePanel id={open} onChanged={reload} />}
       </Drawer>
     </VStack>
