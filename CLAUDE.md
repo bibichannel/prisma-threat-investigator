@@ -10,6 +10,8 @@
 - Every change starts from a GitHub issue, also bugs and fixes the user reports in chat while using the tool:
   file the issue first (see "Every change goes through an issue" in `docs/agents/issue-tracker.md`), then open a
   PR whose body says `Closes #<n>`. The issue, not the chat, is the spec: record decisions there.
+  Enforced by code: CI job `pr-issue` fails a PR without a closing reference, and the Claude Code hook in
+  `.claude/settings.json` (`scripts/claude_pr_hook.py`) blocks creating one.
 
 ## Agent skills
 

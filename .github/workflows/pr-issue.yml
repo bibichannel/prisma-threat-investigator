@@ -1,0 +1,16 @@
+name: pr-issue
+# Every change starts from an issue: the PR body must close one (docs/agents/issue-tracker.md, #42).
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+jobs:
+  closes-issue:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: python scripts/check_pr_issue.py
+        env:
+          # Passed through env, never inlined into the shell, so a PR body cannot inject commands.
+          PR_BODY: ${{ github.event.pull_request.body }}
