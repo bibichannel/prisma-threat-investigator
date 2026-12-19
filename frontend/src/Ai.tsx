@@ -58,7 +58,7 @@ function SpendBar({u, label}: {u: AiMonthUsage; label: string}) {
   );
 }
 
-/** The case panel tab: start a run (left, with the case's runs below), the selected run (right). */
+/** The case panel tab, top to bottom: start a run, the case's runs, the selected run. */
 export function AiTab({c, onRunning, onCaseChanged}: {c: CaseDetail; onRunning?: (running: boolean, count: number) => void;
   onCaseChanged?: () => void}) {
   const [settings, setSettings] = useState<AiSettings | null>(null);
@@ -111,49 +111,50 @@ export function AiTab({c, onRunning, onCaseChanged}: {c: CaseDetail; onRunning?:
   const configured = settings && (settings.token_set || settings.token_from_env);
   const number = (id: number) => runs.length - runs.findIndex(r => r.id === id);
   return (
-    <HStack gap={5} vAlign="start">
-      <div style={{width: 340, flexShrink: 0}}>
-        <VStack gap={3}>
-          <Card padding={3}>
-            <VStack gap={2}>
-              <Text weight="semibold">New run</Text>
-              {settings && !options.length
-                ? <Text type="supporting" color="secondary">Add the gateway's models and their prices under AI investigation in <Link href="#settings">Settings</Link>.</Text>
-                : <Selector label="Model" value={model} options={options} onChange={setModel} width="100%" />}
-              {settings && !configured && <Text type="supporting" color="secondary">No gateway configured yet: set it in <Link href="#settings">Settings</Link>.</Text>}
-              <Button variant="primary" label="Investigate with AI" isLoading={busy} isDisabled={!model || going || !!usage?.over_budget} onClick={start} />
-              {usage && <SpendBar u={usage} label="Spent this month" />}
-              {usage?.over_budget && <Text type="supporting" color="secondary">This month's budget is used up: raise
-                the monthly budget in <Link href="#settings">Settings</Link> or wait for next month.</Text>}
-              <Text type="supporting" color="secondary">The agent reads this case with names replaced by aliases and proposes a
-                verdict. Nothing changes on the case. <Link href={docsHref('ai-investigation')}>What is sent out</Link></Text>
-            </VStack>
-          </Card>
-          {err && <Banner status="error" title="AI investigation" description={err} />}
-          <Text weight="semibold">Runs of this case ({runs.length})</Text>
-          {runs.length > 0 ? (
-            <List hasDividers density="compact">
-              {runs.map(r => (
-                <ListItem key={r.id} isSelected={r.id === sel} onClick={() => setSel(r.id)}
-                  label={`Run ${number(r.id)} · ${r.model}`}
-                  description={`#${r.id} · ${when(r.started_at)} · ${usd(r.cost)} · ${r.tool_call_count} tool${r.tool_call_count === 1 ? "" : "s"}`}
-                  endContent={<VStack gap={0.5} hAlign="end">
-                    {r.verdict && <StatusBadge status={r.verdict} />}
-                    {r.decision && <Badge variant={DECISION[r.decision.kind].badge} label={DECISION[r.decision.kind].label} />}
-                    {r.status !== 'done' && <Badge variant={RUN_STATUS[r.status].badge} label={RUN_STATUS[r.status].label} />}
-                  </VStack>} />
-              ))}
-            </List>
-          ) : <Text type="supporting" color="secondary">No run yet.</Text>}
-          {runs.length > 0 && <Text type="supporting" color="secondary">Run the same case on another model to compare verdicts and cost.</Text>}
+    <VStack gap={4}>
+      <Card padding={3}>
+        <VStack gap={2}>
+          <Text weight="semibold">New run</Text>
+          {settings && !options.length
+            ? <Text type="supporting" color="secondary">Add the gateway's models and their prices under AI investigation in <Link href="#settings">Settings</Link>.</Text>
+            : (
+              <HStack gap={2} vAlign="end" wrap="wrap">
+                <Selector label="Model" value={model} options={options} onChange={setModel} width={360} />
+                <Button variant="primary" label="Investigate with AI" isLoading={busy} isDisabled={!model || going || !!usage?.over_budget} onClick={start} />
+              </HStack>
+            )}
+          {settings && !configured && <Text type="supporting" color="secondary">No gateway configured yet: set it in <Link href="#settings">Settings</Link>.</Text>}
+          {usage && <div style={{maxWidth: 480}}><SpendBar u={usage} label="Spent this month" /></div>}
+          {usage?.over_budget && <Text type="supporting" color="secondary">This month's budget is used up: raise
+            the monthly budget in <Link href="#settings">Settings</Link> or wait for next month.</Text>}
+          <Text type="supporting" color="secondary">The agent reads this case with names replaced by aliases and proposes a
+            verdict. Nothing changes on the case. <Link href={docsHref('ai-investigation')}>What is sent out</Link></Text>
         </VStack>
-      </div>
-      <div style={{flex: 1, minWidth: 0}}>
-        {run ? <RunDetail run={run} n={number(run.id)} c={c} onCancelled={setRun}
-          onDecided={r => { setRun(r); loadRuns(); if (r.decision?.kind !== 'rejected') onCaseChanged?.(); }} />
-          : sel != null ? <Spinner /> : null}
-      </div>
-    </HStack>
+      </Card>
+      {err && <Banner status="error" title="AI investigation" description={err} />}
+      <VStack gap={2}>
+        <Text weight="semibold">Runs of this case ({runs.length})</Text>
+        {runs.length > 0 ? (
+          <List hasDividers density="compact">
+            {runs.map(r => (
+              <ListItem key={r.id} isSelected={r.id === sel} onClick={() => setSel(r.id)}
+                label={`Run ${number(r.id)} · ${r.model}`}
+                description={`#${r.id} · ${when(r.started_at)} · ${usd(r.cost)} · ${r.tool_call_count} tool${r.tool_call_count === 1 ? "" : "s"}`}
+                endContent={<HStack gap={1} vAlign="center">
+                  {r.verdict && <StatusBadge status={r.verdict} />}
+                  {r.decision && <Badge variant={DECISION[r.decision.kind].badge} label={DECISION[r.decision.kind].label} />}
+                  {r.status !== 'done' && <Badge variant={RUN_STATUS[r.status].badge} label={RUN_STATUS[r.status].label} />}
+                </HStack>} />
+            ))}
+          </List>
+        ) : <Text type="supporting" color="secondary">No run yet.</Text>}
+        {runs.length > 0 && <Text type="supporting" color="secondary">Run the same case on another model to compare verdicts and cost.</Text>}
+      </VStack>
+      {(run || sel != null) && <Divider />}
+      {run ? <RunDetail run={run} n={number(run.id)} c={c} onCancelled={setRun}
+        onDecided={r => { setRun(r); loadRuns(); if (r.decision?.kind !== 'rejected') onCaseChanged?.(); }} />
+        : sel != null ? <Spinner /> : null}
+    </VStack>
   );
 }
 
