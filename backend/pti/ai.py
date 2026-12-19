@@ -23,6 +23,7 @@ MAX_NUDGES = 2  # times the model is reminded to call submit_proposal after it s
 MAX_TOKENS = 8000  # per model reply
 LOG_PAGE = 50
 LOG_PAGE_MAX = 100
+PAYLOAD_SENT = 500  # characters of a log's packet payload sent to the model
 CACHE_WRITE = 1.25  # cache write and read prices, as multiples of the input price
 CACHE_READ = 0.1
 AUTH_HEADERS = ("bearer", "x-api-key")
@@ -112,10 +113,22 @@ def connection(con) -> dict:
 
 
 def default_llm(*, base_url, auth_token, api_key, verify):
-    """The real client: the official SDK, with the app's TLS verification setting."""
+    """The real client: the official SDK, with the app's TLS verification setting. Exactly one credential goes to
+    the gateway, in the chosen header: the SDK would otherwise fill the unused one from ANTHROPIC_API_KEY /
+    ANTHROPIC_AUTH_TOKEN (or send an API key as a bearer token, depending on its version)."""
     import anthropic
-    return anthropic.Anthropic(base_url=base_url, auth_token=auth_token, api_key=api_key, timeout=180.0,
-                               http_client=anthropic.DefaultHttpxClient(verify=verify))
+
+    header = {"Authorization": f"Bearer {auth_token}"} if auth_token else {"X-Api-Key": api_key}
+
+    class GatewayClient(anthropic.Anthropic):
+        @property
+        def auth_headers(self) -> dict[str, str]:
+            return header
+
+    client = GatewayClient(base_url=base_url, auth_token=auth_token or None, api_key=None if auth_token else api_key,
+                           timeout=180.0, http_client=anthropic.DefaultHttpxClient(verify=verify))
+    client.api_key, client.auth_token = (None, auth_token) if auth_token else (api_key, None)
+    return client
 
 
 def error_text(e: Exception) -> str:
@@ -296,7 +309,8 @@ class CaseTools:
                 "top_severity", "actions", "first_ts", "last_ts", "mitre", "mitre_name", "status")
         out = {k: c[k] for k in keys}
         out["daily_logs"] = c["timeline"]
-        out["history"] = c["events"]
+        # who gave a verdict is the analyst's OS account: it is not sent out
+        out["history"] = [{"at": e["at"], "status": e["status"], "note": e["note"]} for e in c["events"]]
         return out
 
     def t_case_logs(self, offset: int = 0, limit: int = LOG_PAGE, action: str | None = None,
@@ -324,7 +338,8 @@ class CaseTools:
             d = {k: v for k, v in zip(cols, r) if v not in (None, "")}
             d = {"id": log_id(d.pop("dedup_key", None)), **d}
             if d.get("payload_text"):
-                d["payload_text"] = d["payload_text"][:500]
+                # aliased before the cut, so a cut cannot leave part of an internal name or address unrecognised
+                d["payload_text"] = self.p.text(d["payload_text"])[:PAYLOAD_SENT]
             for f, kind in (("source_user", "user"), ("source_address", "ip"), ("destination_address", "ip"),
                             ("rule", "rule"), ("prisma_access_location", "location")):
                 if d.get(f):

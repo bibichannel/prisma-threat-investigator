@@ -169,6 +169,8 @@ class Pseudonymizer:
         return _HOST.sub(lambda m: self._host(m.group(0)), value)
 
     def _host(self, host: str) -> str:
+        if host in self._originals:  # already an alias (text pseudonymized twice)
+            return host
         if "." in host and self._privacy.internal_host(host):
             return self._original(self._alias("host", host.lower().rstrip(".")) + ".internal", host)
         return host

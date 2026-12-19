@@ -106,6 +106,33 @@ def test_cases_from_before_normalisation_are_merged_keeping_the_verdict(tmp_path
         assert c.get(f"/api/reports/{rid}").json()["case_ids"] == [case["id"]]
 
 
+def test_ai_runs_of_a_merged_case_move_to_the_kept_case(tmp_path, web, clock):
+    from conftest import FakeModel, proposal, wait_for_run
+    path, model = tmp_path / "old.duckdb", FakeModel()
+    app = create_app(db_path=path, clock=clock, llm_factory=model,
+                     http_factory=lambda _verify: httpx.Client(transport=httpx.MockTransport(web)))
+    with TestClient(app) as c:
+        upload(c, to_csv(malware_dns(user="corp\\bob", n=2)))
+        [case] = cases_of(c)
+        c.put("/api/settings/ai", json={"base_url": "https://gateway.test", "token": "tok",
+                                        "models": [{"name": "model-a", "input": 1, "output": 1}]})
+        model.script = [proposal()]
+        run = wait_for_run(c, c.post(f"/api/cases/{case['id']}/ai/runs", json={"model": "model-a"}).json()["id"])
+        assert run["status"] == "done", run
+    twin = f"CASE-9{case['id'][-5:]}"
+    _as_before_normalisation(path, [
+        ("UPDATE cases SET entity = 'CORP\\Bob' WHERE id = ?", [case["id"]]),
+        ("UPDATE logs SET source_user = 'CORP\\Bob'", []),
+        _legacy_twin(case["id"], "bob@corp.example.test"),
+        ("UPDATE ai_runs SET case_id = ?", [twin]),  # the run was made on the case under the old spelling
+    ])
+    with _app(path, web, clock) as c:
+        [merged] = cases_of(c)
+        assert merged["id"] == case["id"]
+        assert [r["id"] for r in c.get(f"/api/cases/{merged['id']}/ai/runs").json()] == [run["id"]]
+        assert c.get(f"/api/ai/runs/{run['id']}").json()["case_id"] == merged["id"]
+
+
 def test_merged_verdict_does_not_count_the_other_cases_logs_as_new(tmp_path, web, clock):
     path = tmp_path / "old.duckdb"
     with _app(path, web, clock) as c:

@@ -288,6 +288,7 @@ def _rename_case(con, case_id: str, tenant: str, entity: str, category: str, thr
     con.execute("""DELETE FROM followups f WHERE case_id = ? AND EXISTS (SELECT 1 FROM followups k
                    WHERE k.case_id = ? AND k.kind = f.kind AND k.value = f.value)""", [drop, keep])
     con.execute("UPDATE followups SET case_id = ? WHERE case_id = ?", [keep, drop])
+    con.execute("UPDATE ai_runs SET case_id = ? WHERE case_id = ?", [keep, drop])
     con.execute("DELETE FROM cases WHERE id = ?", [drop])
     con.execute("UPDATE cases SET entity = ?, case_key = ?, status = ?, verdict_log_count = ? WHERE id = ?",
                 [entity, key, status, count, keep])

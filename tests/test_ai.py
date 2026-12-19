@@ -75,9 +75,13 @@ def every_tool(model, then):
                              ("related_cases", {}), ("past_verdicts", {}), ("playbook", {})), *then]
 
 
-def test_nothing_sent_to_the_model_carries_a_real_user_internal_address_host_rule_or_site(client, model):
+def test_nothing_sent_to_the_model_carries_a_real_user_internal_address_host_rule_or_site(client, model,
+                                                                                         monkeypatch):
+    from pti import verdicts
+    monkeypatch.setattr(verdicts, "analyst", lambda: "analyst-zed")  # the OS account recorded on the history
     configure(client)
     case_id = sensitive_case(client)
+    assert any(e["by"] == "analyst-zed" for e in client.get(f"/api/cases/{case_id}").json()["events"])
     every_tool(model, [proposal()])
     run = run_to_end(client, case_id)
     assert run["status"] == "done", run
@@ -85,8 +89,45 @@ def test_nothing_sent_to_the_model_carries_a_real_user_internal_address_host_rul
     sent = model.sent().lower()
     assert "evil-cdn.test" in sent  # public indicators are kept
     assert "user-" in sent and "net-" in sent and "rule-" in sent and "site-" in sent and ".internal" in sent
-    for value in REAL_VALUES:
+    for value in [*REAL_VALUES, "analyst-zed"]:
         assert value not in sent, value
+
+
+def test_an_internal_host_cut_by_the_payload_preview_limit_is_still_replaced(client, model):
+    from fakelog import pan_packet
+    from pti import ai
+    configure(client)
+    host = b"intranet-portal.corp"
+    payload = b"GET /x HTTP/1.1\r\nX: " + b"a" * (ai.PAYLOAD_SENT - 30) + b" " + host + b"/login"
+    start_at = payload.index(host)
+    assert start_at < ai.PAYLOAD_SENT < start_at + len(host)  # the cut falls inside the host name
+    event = Event(category="info-leak", threat="Scan", severity="High", user="corp\\bob", src="10.1.0.60",
+                  packet=pan_packet("10.1.0.60", "198.51.100.20", payload))
+    case_id = a_case(client, [event])
+    model.script = [tool_use(("case_logs", {})), proposal()]
+    run = run_to_end(client, case_id)
+    assert run["status"] == "done", run
+    sent = model.sent().lower()
+    assert "aaaa" in sent and ".internal" in sent  # the payload went, with the host aliased
+    assert "intranet-portal" not in sent
+
+
+def test_the_gateway_client_sends_only_the_chosen_credential(monkeypatch):
+    from pti import ai
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "env-key")
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "env-token")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://env-gateway.test")
+
+    def auth(client) -> dict:
+        h = {k.lower(): v for k, v in client.default_headers.items() if isinstance(v, str)}
+        return {k: h[k] for k in ("authorization", "x-api-key") if k in h}
+
+    bearer = ai.default_llm(base_url="https://gateway.test", auth_token="tok", api_key=None, verify=True)
+    assert auth(bearer) == {"authorization": "Bearer tok"}
+    assert str(bearer.base_url).startswith("https://gateway.test")
+    key = ai.default_llm(base_url="https://gateway.test", auth_token=None, api_key="tok", verify=True)
+    assert auth(key) == {"x-api-key": "tok"}
+    assert "env-" not in str(bearer.default_headers) + str(key.default_headers)
 
 
 def test_the_proposal_is_shown_with_real_names_and_as_sent_to_the_model(client, model):

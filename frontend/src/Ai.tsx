@@ -52,6 +52,13 @@ export function AiTab({c, onRunning}: {c: CaseDetail; onRunning?: (running: bool
     setSel(null); setRun(null); loadRuns().catch(e => setErr(String(e.message ?? e)));
   }, [c.id]);
   useEffect(() => { onRunning?.(runs.some(r => r.status === 'running'), runs.length); }, [runs]);
+  // the runs list, polled while any run is going (not only the selected one), so badges and the button follow
+  const anyRunning = runs.some(r => r.status === 'running');
+  useEffect(() => {
+    if (!anyRunning) return;
+    const timer = setInterval(() => { loadRuns().catch(() => {}); }, 2000);
+    return () => clearInterval(timer);
+  }, [anyRunning, c.id]);
   // the selected run, polled while it is going
   useEffect(() => {
     if (sel == null) { setRun(null); return; }
