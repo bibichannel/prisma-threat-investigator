@@ -33,6 +33,8 @@ ABOUT = {
     "decision": "The analyst's decision: accepted, edited (edits: field -> from/to) or rejected (reason); null when "
                 "undecided. Rates are shares of the runs that ended with a proposal.",
     "case": "The case as it is at export time (tier, score, counts may have changed since the run).",
+    "search": "Gateway web search requests (issue #72): the search model, its tokens and cost. Already counted in "
+              "usage, tokens and cost_usd; null when the run made none.",
     "times": "UTC.",
 }
 
@@ -100,6 +102,8 @@ def _run(p: Pseudonymizer, case: dict | None, tenant: str | None, run: dict, sen
         "case": _case(p, case),
         # whether web search ran, and why not (a gateway that refused it); warnings can quote an internal value
         "web_searches": run["web_searches"], "warnings": [p.text(w) for w in run["warnings"]],
+        # the gateway web search requests' model, tokens and cost, already counted in usage and cost_usd
+        "search": run["search"],
         # inputs and the proposal are what the model sent: already aliased, never the restored real values
         "tool_calls": [{"name": t["name"], "input": t.get("input"), "ms": t.get("ms"), "is_error": t.get("is_error"),
                         "summary": t.get("summary"),

@@ -70,6 +70,11 @@ class AiSettings(BaseModel):
     web_search: str | None = None  # gateway, ddgs, searxng or none
     searxng_url: str | None = None
     custom_headers: str | None = None  # "Name: Value" per line; None keeps the stored ones, "" clears them
+    search_model: str | None = None  # the model that runs gateway web searches; "" back to the default
+
+
+class AiSearchTest(BaseModel):
+    query: str
 
 
 class AiRunRequest(BaseModel):
@@ -312,7 +317,8 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
             ai.update_settings(c, base_url=body.base_url, token=body.token, auth_header=body.auth_header,
                                models_=body.models, monthly_budget_usd=body.monthly_budget_usd,
                                token_cap_per_run=body.token_cap_per_run, web_search_=body.web_search,
-                               searxng_url=body.searxng_url, custom_headers_=body.custom_headers)
+                               searxng_url=body.searxng_url, custom_headers_=body.custom_headers,
+                               search_model_=body.search_model)
         except ai.InvalidSetting as e:
             raise HTTPException(status_code=422, detail=str(e))
         return ai.settings(c)
@@ -321,6 +327,14 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     def test_ai_connection():
         try:
             return ai.test_connection(con.cursor(), ai_runner.llm_factory)
+        except ai.CannotRun as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+    @app.post("/api/settings/ai/test-search")
+    def test_ai_search(body: AiSearchTest):
+        """One web search through the gateway on the search model, with the saved settings."""
+        try:
+            return ai.test_search(con.cursor(), body.query, llm_factory=ai_runner.llm_factory)
         except ai.CannotRun as e:
             raise HTTPException(status_code=422, detail=str(e))
 
