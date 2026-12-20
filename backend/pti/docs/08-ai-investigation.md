@@ -181,7 +181,10 @@ about **public indicators** (internet IPs, external domains, URLs, file hashes):
     `web_search_20260318` if the gateway answers HTTP 400. The agent gets back the result titles, URLs and page
     ages and the search model's short answer. If the request brings back no search result (the model answered
     without searching, or the search failed on the provider's side), the tool call is an error,
-    "No search result came back", shown in the run and the export: a run never searches nothing silently. The search request's tokens
+    "No search result came back", shown in the run and the export: a run never searches nothing silently. After
+    that error the search model is known not to search through this gateway, so later searches in the same run
+    are refused at once, without a request ("Web search is unavailable for this run"); a provider-side error or
+    an empty result does not stop later searches. The search request's tokens
     are added to the run and its cost is priced at the search model's prices.
   - `ddgs`: keyless metasearch with the `ddgs` Python package, through the system proxy (`HTTPS_PROXY`). It is an
     optional dependency: install it with `pip install 'pti[search]'`.
