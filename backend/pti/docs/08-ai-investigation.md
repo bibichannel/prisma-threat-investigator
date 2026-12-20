@@ -34,9 +34,10 @@ Settings → **AI investigation**:
 - **Token cap per run**, 60,000 tokens by default: a run that reaches it stops (see below).
 - **Web search**: how the agent searches the web, see Outside knowledge below: `gateway` (default),
   `ddgs`, `searxng` (with the **SearXNG URL** of the instance) or `none`.
-- **Search model** (with `gateway`): the model that runs the web searches, a Claude model on the gateway. By default
-  the first model in the list whose name starts with `claude`, else the run's own model. **Test web search** runs one
-  search with the saved settings and shows how many results came back and their titles, or the error.
+- **Search model** (with `gateway`): the model that runs the web searches. By default the investigating model
+  itself, as Claude Code does with its own web search; pick another model only if that one cannot search.
+  **Test web search** runs one search with the saved settings (the chosen search model, else the first model in the list)
+  and shows how many results came back and their titles, or the error.
 - **Test connection** sends a one-line request to each model and shows which ones answered.
 
 The TLS verification setting (see [Enrichment](#docs/enrichment)) applies to these calls too, so a proxy that

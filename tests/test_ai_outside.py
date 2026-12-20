@@ -227,7 +227,7 @@ def search_requests(model) -> list[dict]:
 
 
 def test_gateway_web_search_is_a_client_tool_that_asks_the_search_model_to_search(client, model):
-    configure(client, models=[*MODELS, CLAUDE])  # gateway is the default provider
+    configure(client, models=[*MODELS, CLAUDE], search_model="claude-search-test")  # gateway is the default provider
     case_id = a_case(client)
     model.script = [
         tool_use(("web_search", {"query": "evil-cdn.test supply chain attack"})),
@@ -271,7 +271,7 @@ def refuse_tool_type(kind, answer):
 
 
 def test_a_gateway_that_refuses_the_older_search_type_is_asked_once_more_with_the_newer(client, model):
-    configure(client, models=[*MODELS, CLAUDE])
+    configure(client, models=[*MODELS, CLAUDE], search_model="claude-search-test")
     found = search_reply("evil-cdn.test", [("Report", "https://news.example/r")], answer="Reported in 2025.")
     model.script = [tool_use(("web_search", {"query": "evil-cdn.test"})),
                     refuse_tool_type("web_search_20250305", found), refuse_tool_type("web_search_20250305", found),
@@ -284,7 +284,7 @@ def test_a_gateway_that_refuses_the_older_search_type_is_asked_once_more_with_th
 
 
 def test_a_search_that_brings_back_no_result_is_a_tool_error_not_a_silent_zero(client, model):
-    configure(client, models=[*MODELS, CLAUDE])
+    configure(client, models=[*MODELS, CLAUDE], search_model="claude-search-test")
     model.script = [tool_use(("web_search", {"query": "evil-cdn.test"})),
                     search_reply("evil-cdn.test", searched=False, answer="I cannot browse the web."),
                     tool_use(("web_search", {"query": "evil-cdn.test malware"})),
@@ -303,7 +303,7 @@ def test_a_search_that_brings_back_no_result_is_a_tool_error_not_a_silent_zero(c
 
 def test_search_tokens_and_cost_count_in_the_run_and_the_export_at_the_search_model_prices(client, model):
     from test_ai_export import export, runs_of
-    configure(client, models=[*MODELS, CLAUDE])  # model-a: $3 / $15, the search model $1 / $5 per 1M tokens
+    configure(client, models=[*MODELS, CLAUDE], search_model="claude-search-test")  # model-a: $3 / $15, the search model $1 / $5 per 1M tokens
     model.script = [tool_use(("web_search", {"query": "evil-cdn.test"}), use=usage(100, 20)),
                     search_reply("evil-cdn.test", [("Report", "https://news.example/r")], use=usage(1000, 200)),
                     proposal(use=usage(100, 20))]
@@ -323,7 +323,7 @@ def test_search_tokens_and_cost_count_in_the_run_and_the_export_at_the_search_mo
 
 
 def test_gateway_searches_are_limited_per_run(client, model):
-    configure(client, models=[*MODELS, CLAUDE])
+    configure(client, models=[*MODELS, CLAUDE], search_model="claude-search-test")
     found = lambda i: search_reply(f"evil-cdn.test {i}", [("Report", f"https://news.example/{i}")])  # noqa: E731
     model.script = [tool_use(*[("web_search", {"query": f"evil-cdn.test {i}"}) for i in range(3)]),
                     *[found(i) for i in range(3)],
@@ -337,16 +337,15 @@ def test_gateway_searches_are_limited_per_run(client, model):
     assert "limit of 5" in calls[-1]["summary"]
 
 
-def test_the_search_model_is_a_setting_defaulting_to_the_first_claude_model_else_the_runs_model(client, model):
-    s = configure(client)
-    assert s["search_model"] == "" and s["search_model_default"] is None  # no claude- model: the run's own
+def test_the_search_model_is_a_setting_defaulting_to_the_runs_own_model(client, model):
+    s = configure(client, models=[*MODELS, CLAUDE])
+    assert s["search_model"] == ""  # the run's own model, even with a claude- model in the list
     found = search_reply("evil-cdn.test", [("Report", "https://news.example/r")])
     model.script = [tool_use(("web_search", {"query": "evil-cdn.test"})), found, proposal()]
     run_to_end(client, a_case(client), model="model-b")
     assert search_requests(model)[-1]["model"] == "model-b"
 
-    s = configure(client, models=[*MODELS, CLAUDE, {**CLAUDE, "name": "claude-other-test"}])
-    assert s["search_model"] == "" and s["search_model_default"] == "claude-search-test"
+    configure(client, models=[*MODELS, CLAUDE, {**CLAUDE, "name": "claude-other-test"}])
     r = client.put("/api/settings/ai", json={"search_model": "not-listed"})
     assert r.status_code == 422 and "not-listed" in r.json()["detail"]
     s = client.put("/api/settings/ai", json={"search_model": "claude-other-test"}).json()
@@ -358,7 +357,7 @@ def test_the_search_model_is_a_setting_defaulting_to_the_first_claude_model_else
 
 
 def test_settings_can_test_the_gateway_web_search_with_one_query(client, model):
-    configure(client, models=[*MODELS, CLAUDE])
+    configure(client, models=[*MODELS, CLAUDE], search_model="claude-search-test")
     model.script = [search_reply("evil-cdn.test", [("Report one", "https://news.example/1"),
                                                    ("Report two", "https://news.example/2")], answer="Reported.")]
     r = client.post("/api/settings/ai/test-search", json={"query": "evil-cdn.test"})

@@ -88,9 +88,8 @@ def settings(con) -> dict:
         "web_search": web_search(con),
         "web_search_options": list(outside.WEB_SEARCH),
         "searxng_url": enrich.get_setting(con, "ai_searxng_url") or "",
-        # the model that runs gateway web searches: "" is the default, search_model_default (None: the run's model)
+        # the model that runs gateway web searches: "" is the default, the run's own model (as Claude Code does)
         "search_model": chosen_search_model(con) or "",
-        "search_model_default": first_claude_model(con),
     }
 
 
@@ -522,14 +521,10 @@ def chosen_search_model(con) -> str | None:
     return chosen if chosen in [m["name"] for m in models(con)] else None
 
 
-def first_claude_model(con) -> str | None:
-    return next((m["name"] for m in models(con) if m["name"].lower().startswith("claude")), None)
-
-
 def search_model(con, run_model: str | None = None) -> str | None:
-    """The model that runs gateway web searches: the one chosen in Settings, else the first model whose name starts
-    with "claude", else the run's own model."""
-    return chosen_search_model(con) or first_claude_model(con) or run_model
+    """The model that runs gateway web searches: the one chosen in Settings, else the run's own model (the way
+    Claude Code runs its web search: a separate request to the same model with only the search tool)."""
+    return chosen_search_model(con) or run_model
 
 
 def gateway_search(client, model: str, query: str) -> dict:

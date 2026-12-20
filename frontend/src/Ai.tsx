@@ -395,7 +395,7 @@ const SEARCH_OPTIONS: {value: AiWebSearch; label: string}[] = [
 ];
 const REFUSED = 'Only public indicators (internet IPs, external domains, URLs, hashes) and threat names are searched; queries with internal values are refused before anything is sent.';
 const SEARCH_HELP: Record<AiWebSearch, string> = {
-  gateway: `${REFUSED} Every model can search: each search is a separate gateway request to the search model (a Claude model) with the server-side search tool; its tokens and cost count in the run.`,
+  gateway: `${REFUSED} Every model can search: each search is a separate gateway request to the search model (by default the investigating model itself, as Claude Code does) with only the server-side search tool; its tokens and cost count in the run.`,
   ddgs: `${REFUSED} Needs the optional ddgs package (pip install 'pti[search]').`,
   searxng: `${REFUSED} The instance must allow format=json.`,
   none: 'The agent gets no web search; community context and enrichment still work.',
@@ -444,7 +444,7 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
     api.testAi().then(setTest).catch(e => setTest({error: String(e.message ?? e)})).finally(() => setTesting(false)); };
   const runSearchTest = () => { setSearching(true); setSearchTest(null);
     api.testAiSearch(query).then(setSearchTest).catch(e => setSearchTest({failed: String(e.message ?? e)})).finally(() => setSearching(false)); };
-  const searchModels = [{value: DEFAULT_SEARCH_MODEL, label: `Default: ${s.search_model_default ?? "the run's model"}`},
+  const searchModels = [{value: DEFAULT_SEARCH_MODEL, label: 'Same as the investigating model'},
     ...models.map(m => ({value: m.name, label: m.name}))];
   const set = (i: number, k: keyof ModelRow, v: string) => setRows(rows.map((r, j) => j === i ? {...r, [k]: v} : r));
   return (

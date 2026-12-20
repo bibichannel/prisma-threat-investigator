@@ -64,7 +64,7 @@ export type AiSettings = {base_url: string; env_base_url: string | null; token_s
   claude_code_settings: boolean; claude_code_models: string[]; claude_code_tls_off: boolean;
   auth_header: 'bearer' | 'x-api-key'; models: AiModel[]; monthly_budget_usd: number; token_cap_per_run: number;
   web_search: AiWebSearch; web_search_options: AiWebSearch[]; searxng_url: string;
-  search_model: string; search_model_default: string | null};
+  search_model: string};
 export type AiWebSearch = 'gateway' | 'ddgs' | 'searxng' | 'none';
 export type AiModelUsage = {model: string; runs: number; tokens: number; input_tokens: number; output_tokens: number;
   cache_write_tokens: number; cache_read_tokens: number; cost: number;
