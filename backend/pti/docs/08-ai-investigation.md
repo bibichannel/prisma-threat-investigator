@@ -160,9 +160,10 @@ The proposed priority is shown for comparison only; the case's priority still co
 A proposed follow-up for something that is not an indicator of the case (for example a host name) is not applied;
 the decision lists it as not applied.
 
-After you accept or edit, the case panel shows **From the AI investigation** under Follow-up actions: every
-proposed follow-up with the model's reason, including those on hosts and users that are not in the report's Action
-column, and the open questions. It shows the run you accepted last.
+After you accept or edit, each indicator row under Follow-up actions whose action came from the run also shows the
+model's reason for it. Below, **From the AI investigation** shows what that table cannot hold: actions on hosts and
+users (they are not indicators, so they are not in the report's Action column) and the open questions. Both come
+from the run you accepted last.
 
 The model also grades its own confidence (0-100 %). The tool keeps that number but does not show it: a model's
 grade of itself is not evidence.

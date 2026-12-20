@@ -53,6 +53,13 @@ export function ActionPicker({c, row, onSaved}: {c: CaseDetail; row: FollowupRow
   );
 }
 
+/** The AI's reason for a row's action, when the action came from the accepted AI run and is still in place. */
+function aiWhy(c: CaseDetail, row: FollowupRow): string | null {
+  const r = c.ai_result;
+  const f = r?.followups.find(f => f.applied && f.value === row.target && f.action === row.action);
+  return r && f?.why && row.overridden ? `AI run #${r.run}: ${f.why}` : null;
+}
+
 /** Variant A: a section of its own, one row per indicator. */
 export function FollowUpSection({c, onSaved}: {c: CaseDetail; onSaved: (c: CaseDetail) => void}) {
   return (
@@ -76,6 +83,7 @@ export function FollowUpSection({c, onSaved}: {c: CaseDetail; onSaved: (c: CaseD
             <Token size="sm" label={`${r.type}: ${r.target}`} />
             <FirewallFacts row={r} />
           </HStack>
+          {aiWhy(c, r) && <Text type="supporting">{aiWhy(c, r)}</Text>}
           <Text type="supporting" color="secondary">{r.reason}</Text>
         </VStack>
       ))}
@@ -83,25 +91,29 @@ export function FollowUpSection({c, onSaved}: {c: CaseDetail; onSaved: (c: CaseD
   );
 }
 
-/** The follow-ups and open questions of the AI run the analyst accepted last, with each follow-up's why. Host and
- * user follow-ups have no row in the table above, so they are only shown here (issue #79). */
+/** What the accepted AI run said that the follow-up table above cannot hold: actions on hosts and users (they are not
+ * indicators, so they have no row and are not in the report) and the open questions (issue #79). The AI's reason
+ * for an indicator's action is shown on that indicator's row instead. */
 export function AiResultSection({c}: {c: CaseDetail}) {
   const r = c.ai_result;
-  if (!r || (!r.followups.length && !r.open_questions.length)) return null;
+  const others = r?.followups.filter(f => !f.applied) ?? [];
+  if (!r || (!others.length && !r.open_questions.length)) return null;
   return (
     <VStack gap={2}>
       <HStack gap={2} vAlign="center" wrap="wrap">
         <Heading level={4} accessibilityLevel={3}>From the AI investigation</Heading>
         <Badge variant="purple" label={`${r.kind === 'edited' ? 'Edited' : 'Accepted'} · run #${r.run}`} />
       </HStack>
-      {r.followups.length > 0 && <VStack gap={2}>
-        <Text weight="semibold">Follow-up per indicator</Text>
-        {r.followups.map((f, i) => (
+      {others.length > 0 && <VStack gap={2}>
+        <VStack gap={0.5}>
+          <Text weight="semibold">Hosts and users</Text>
+          <Text type="supporting" color="secondary">For the analyst; not indicators, so not in the report's Action column.</Text>
+        </VStack>
+        {others.map((f, i) => (
           <VStack key={i} gap={0.5}>
             <HStack gap={2} vAlign="center" wrap="wrap">
               <ActionBadge action={f.action} />
               <Token size="sm" label={`${f.kind ? `${f.kind}: ` : ''}${f.value}`} />
-              {!f.applied && <Text type="supporting" color="secondary">not in the report's Action column</Text>}
             </HStack>
             {f.why && <Text type="supporting" color="secondary">{f.why}</Text>}
           </VStack>
