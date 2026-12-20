@@ -136,21 +136,25 @@ def reply(text: str, stop_reason="end_turn", use: dict | None = None) -> dict:
     return {"content": [{"type": "text", "text": text}], "stop_reason": stop_reason, "usage": use or usage()}
 
 
-def gateway_search(query: str, results: list[tuple[str, str]] | None = None, error_code: str | None = None,
-                   n: int = 0) -> list[dict]:
-    """The blocks of a reply in which the gateway ran its server-side web search, built with the SDK's own types:
-    a server_tool_use block and its web_search_tool_result (results as (title, url), or an error object)."""
+def search_reply(query: str, results: list[tuple] | None = None, answer: str = "", error_code: str | None = None,
+                 use: dict | None = None, searched: bool = True) -> dict:
+    """The search model's reply to one gateway web search request, built with the SDK's own types: the
+    server_tool_use block and its web_search_tool_result (results as (title, url) or (title, url, page_age), or an
+    error object), then the model's short answer. searched=False: the model answered without searching."""
     from anthropic.types import (ServerToolUseBlock, WebSearchResultBlock, WebSearchToolResultBlock,
                                  WebSearchToolResultErrorObject)
-    use_id = f"srvtoolu_{n}"
     content = (WebSearchToolResultErrorObject(type="web_search_tool_result_error", error_code=error_code)
-               if error_code else [WebSearchResultBlock(type="web_search_result", title=t, url=u,
-                                                        encrypted_content=f"enc-{i}", page_age=None)
-                                   for i, (t, u) in enumerate(results or [])])
-    return [ServerToolUseBlock(type="server_tool_use", id=use_id, name="web_search", input={"query": query})
-            .model_dump(exclude_none=True),
-            WebSearchToolResultBlock(type="web_search_tool_result", tool_use_id=use_id, content=content)
-            .model_dump(exclude_none=True)]
+               if error_code else [WebSearchResultBlock(type="web_search_result", title=r[0], url=r[1],
+                                                        encrypted_content=f"enc-{i}",
+                                                        page_age=r[2] if len(r) > 2 else None)
+                                   for i, r in enumerate(results or [])])
+    blocks = [ServerToolUseBlock(type="server_tool_use", id="srvtoolu_1", name="web_search", input={"query": query})
+              .model_dump(exclude_none=True),
+              WebSearchToolResultBlock(type="web_search_tool_result", tool_use_id="srvtoolu_1", content=content)
+              .model_dump(exclude_none=True)] if searched else []
+    if answer:
+        blocks.append({"type": "text", "text": answer})
+    return {"content": blocks, "stop_reason": "end_turn", "usage": use or usage()}
 
 
 PROPOSAL = {"verdict": "tp_resolved", "confidence": 82, "priority": "P2",

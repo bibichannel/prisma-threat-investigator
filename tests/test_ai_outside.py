@@ -3,11 +3,12 @@ comments, OTX pulses) and web search through a chosen provider. Public indicator
 
 The model is the scripted FakeModel and the internet is FakeWeb, both from conftest."""
 import base64
+import json
 
-from conftest import (gateway_search, proposal, reply, tool_use, upload, usage, wait_for_enrichment,
+from conftest import (proposal, reply, search_reply, tool_use, upload, usage, wait_for_enrichment,
                       wait_for_run)
 from fakelog import Event, high_allowed, malware_dns, to_csv
-from test_ai import a_case, configure, run_to_end, sensitive_case
+from test_ai import MODELS, a_case, configure, run_to_end, sensitive_case
 
 VT = "https://www.virustotal.com/api/v3"
 OTX = "https://otx.alienvault.com/api/v1/indicators"
@@ -182,8 +183,8 @@ def test_a_web_search_with_an_internal_user_address_or_host_is_refused_and_nothi
     from pti import outside
     searched = []
     monkeypatch.setattr(outside, "ddgs_search", lambda q, **kw: searched.append(q) or [])
-    for provider in ("ddgs", "searxng"):
-        configure(client, web_search=provider, searxng_url="https://searx.test")
+    for provider in ("ddgs", "searxng", "gateway"):
+        configure(client, web_search=provider, searxng_url="https://searx.test", models=[*MODELS, CLAUDE])
         case_id = sensitive_case(client)
         model.script = [tool_use(("case_summary", {})), proposal()]
         run_to_end(client, case_id)
@@ -191,12 +192,13 @@ def test_a_web_search_with_an_internal_user_address_or_host_is_refused_and_nothi
         web.calls.clear()
         queries = [f"{user_alias} phishing", "bob phishing", "10.1.0.20 malware", "wiki.corp breach",
                    "corp\\zed login", "net-1a2b3c.h-4d5e6f scan", "Allow-Engineering-Web bypass"]
+        model.requests.clear()
         model.script = [tool_use(*[("web_search", {"query": q}) for q in queries]), proposal()]
         run = run_to_end(client, case_id)
         calls = [t for t in run["tool_calls"] if t["name"] == "web_search"]
         assert len(calls) == len(queries)
         assert all(t["is_error"] and "Refused, nothing was sent" in t["summary"] for t in calls), calls
-        assert web.calls == [] and searched == []
+        assert web.calls == [] and searched == [] and search_requests(model) == []
 
 
 def test_ddgs_search_goes_through_the_system_proxy(client, model, monkeypatch):
@@ -213,49 +215,169 @@ def test_ddgs_search_goes_through_the_system_proxy(client, model, monkeypatch):
     assert call["summary"] == "ddgs · 1 result"
 
 
-def test_gateway_search_is_declared_as_the_server_tool_and_its_blocks_are_handled(client, model):
-    configure(client)  # gateway is the default
+# ---- web search through the gateway (#72) -----------------------------------------------------------
+
+CLAUDE = {"name": "claude-search-test", "input": 1.0, "output": 5.0}
+SEARCH_TOOL_TYPES = ("web_search_20250305", "web_search_20260318")
+
+
+def search_requests(model) -> list[dict]:
+    """The separate requests that ran a web search on the search model."""
+    return [r for r in model.requests if any(t.get("type") in SEARCH_TOOL_TYPES for t in r.get("tools", []))]
+
+
+def test_gateway_web_search_is_a_client_tool_that_asks_the_search_model_to_search(client, model):
+    configure(client, models=[*MODELS, CLAUDE], search_model="claude-search-test")  # gateway is the default provider
     case_id = a_case(client)
-    source = {"title": "CDN compromise report", "url": "https://news.example/cdn"}
     model.script = [
-        {"content": [{"type": "text", "text": "Searching."}, *gateway_search("evil-cdn.test compromise",
-                                                                             [(source["title"], source["url"])])],
-         "stop_reason": "pause_turn", "usage": usage(), "container": {"id": "cont_1", "expires_at":
-                                                                       "2026-12-12T01:00:00Z"}},
-        {"content": [*gateway_search("evil-cdn.test", error_code="too_many_requests", n=1),
-                     {"type": "tool_use", "id": "tu_p", "name": "submit_proposal",
-                      "input": {**proposal()["content"][0]["input"], "sources": [source]}}],
-         "stop_reason": "tool_use", "usage": usage()}]
+        tool_use(("web_search", {"query": "evil-cdn.test supply chain attack"})),
+        search_reply("evil-cdn.test supply chain attack",
+                     [("evil-cdn.test compromised in 2024", "https://news.example/cdn", "March 2, 2024"),
+                      ("CDN supply chain report", "https://blog.example/cdn")],
+                     answer="Reports from 2024 say the CDN served a malicious script."),
+        proposal()]
     run = run_to_end(client, case_id)
     assert run["status"] == "done", run
-    assert {"type": "web_search_20260318", "name": "web_search", "max_uses": 5} in model.requests[0]["tools"]
-    assert not any(t["name"] == "web_search" and "input_schema" in t for t in model.requests[0]["tools"])
-    # the paused reply goes back unchanged, with the server blocks, and the container is kept
-    replayed = model.requests[1]["messages"][-1]
-    assert replayed["role"] == "assistant"
-    assert [b["type"] for b in replayed["content"]] == ["text", "server_tool_use", "web_search_tool_result"]
-    assert replayed["content"][2]["content"][0]["encrypted_content"] == "enc-0"
-    assert model.requests[1]["container"] == "cont_1"
-    searches = [t for t in run["tool_calls"] if t["name"] == "web_search"]
-    assert [(t["summary"], t["is_error"]) for t in searches] == [("gateway · 1 result", False),
-                                                                  ("gateway · error: too_many_requests", True)]
-    assert searches[0]["results"] == [source] and searches[0]["server"] is True
-    assert run["proposal"]["sources"] == [source]
-    assert run["warnings"] == []
+    main = model.requests[0]
+    search = next(t for t in main["tools"] if t["name"] == "web_search")
+    assert "type" not in search and search["input_schema"]["required"] == ["query"]  # a normal client tool
+    assert not any(t.get("type") in SEARCH_TOOL_TYPES for t in main["tools"])
+    [sent] = search_requests(model)
+    assert sent["model"] == "claude-search-test"
+    assert sent["tools"] == [{"type": "web_search_20250305", "name": "web_search", "max_uses": 1}]
+    assert "evil-cdn.test supply chain attack" in json.dumps(sent["messages"])
+    assert len(model.clients) == 1  # the same gateway client: base URL, token, custom headers, TLS
+    result = tool_result(model, "web_search")["content"]
+    assert "https://news.example/cdn" in result and "March 2, 2024" in result and "malicious script" in result
+    assert "untrusted" in result
+    call = next(t for t in run["tool_calls"] if t["name"] == "web_search")
+    assert call["summary"] == "gateway · 2 results" and not call["is_error"]
+    assert call["results"] == [{"title": "evil-cdn.test compromised in 2024", "url": "https://news.example/cdn"},
+                               {"title": "CDN supply chain report", "url": "https://blog.example/cdn"}]
+    assert run["web_searches"] == 1
 
 
-def test_a_gateway_search_with_an_internal_value_adds_a_privacy_warning(client, model):
-    configure(client)
-    case_id = sensitive_case(client)
-    model.script = [tool_use(("case_summary", {})), proposal()]
-    run_to_end(client, case_id)
-    user_alias = next(a for a in model.sent().split('"') if a.startswith("user-"))
-    model.script = [{"content": gateway_search(f"{user_alias} phishing", []), "stop_reason": "pause_turn",
-                     "usage": usage()}, proposal()]
-    run = run_to_end(client, case_id)
+def refuse_tool_type(kind, answer):
+    """A gateway that answers HTTP 400 to a request declaring the search tool `kind`, else `answer`."""
+    import anthropic
+    import httpx
+
+    def reply_(kwargs):
+        if any(t.get("type") == kind for t in kwargs.get("tools", [])):
+            response = httpx.Response(400, request=httpx.Request("POST", "https://gateway.test/v1/messages"))
+            raise anthropic.BadRequestError("tools.0: unknown tool type", response=response, body=None)
+        return answer
+    return reply_
+
+
+def test_a_gateway_that_refuses_the_older_search_type_is_asked_once_more_with_the_newer(client, model):
+    configure(client, models=[*MODELS, CLAUDE], search_model="claude-search-test")
+    found = search_reply("evil-cdn.test", [("Report", "https://news.example/r")], answer="Reported in 2025.")
+    model.script = [tool_use(("web_search", {"query": "evil-cdn.test"})),
+                    refuse_tool_type("web_search_20250305", found), refuse_tool_type("web_search_20250305", found),
+                    proposal()]
+    run = run_to_end(client, a_case(client))
     assert run["status"] == "done", run
-    assert len(run["warnings"]) == 1 and user_alias in run["warnings"][0]
-    assert "internal value" in run["warnings"][0]
+    assert [t["type"] for r in search_requests(model) for t in r["tools"]] == list(SEARCH_TOOL_TYPES)
+    call = next(t for t in run["tool_calls"] if t["name"] == "web_search")
+    assert call["summary"] == "gateway · 1 result" and not call["is_error"]
+
+
+def test_a_search_that_brings_back_no_result_is_a_tool_error_not_a_silent_zero(client, model):
+    configure(client, models=[*MODELS, CLAUDE], search_model="claude-search-test")
+    model.script = [tool_use(("web_search", {"query": "evil-cdn.test"})),
+                    search_reply("evil-cdn.test", searched=False, answer="I cannot browse the web."),
+                    tool_use(("web_search", {"query": "evil-cdn.test malware"})),
+                    search_reply("evil-cdn.test malware", error_code="too_many_requests"),
+                    proposal()]
+    run = run_to_end(client, a_case(client))
+    assert run["status"] == "done", run
+    first, second = [t for t in run["tool_calls"] if t["name"] == "web_search"]
+    assert first["is_error"] and "No search result came back" in first["summary"]
+    assert "claude-search-test" in first["summary"]
+    assert second["is_error"] and "too_many_requests" in second["summary"]
+    sent = tool_result(model, "web_search")
+    assert sent.get("is_error") and "No search result came back" in sent["content"]
+    assert run["web_searches"] == 1  # the search that ran and failed on the provider's side
+
+
+def test_search_tokens_and_cost_count_in_the_run_and_the_export_at_the_search_model_prices(client, model):
+    from test_ai_export import export, runs_of
+    configure(client, models=[*MODELS, CLAUDE], search_model="claude-search-test")  # model-a: $3 / $15, the search model $1 / $5 per 1M tokens
+    model.script = [tool_use(("web_search", {"query": "evil-cdn.test"}), use=usage(100, 20)),
+                    search_reply("evil-cdn.test", [("Report", "https://news.example/r")], use=usage(1000, 200)),
+                    proposal(use=usage(100, 20))]
+    run = run_to_end(client, a_case(client))
+    assert run["status"] == "done", run
+    assert run["usage"]["input_tokens"] == 1200 and run["usage"]["output_tokens"] == 240
+    # (200 × 3 + 40 × 15) / 1M for the run's model, (1000 × 1 + 200 × 5) / 1M for the search
+    assert abs(run["cost"] - 0.0032) < 1e-9
+    search = {"model": "claude-search-test", "cost": 0.002,
+              "usage": {"input_tokens": 1000, "output_tokens": 200, "cache_write_tokens": 0, "cache_read_tokens": 0}}
+    assert run["search"]["model"] == search["model"] and run["search"]["usage"] == search["usage"]
+    assert abs(run["search"]["cost"] - 0.002) < 1e-9
+    _, lines = export(client)
+    exported = runs_of(lines)[0]
+    assert exported["search"]["model"] == "claude-search-test" and exported["search"]["usage"] == search["usage"]
+    assert exported["tokens"] == 1440 and abs(exported["cost_usd"] - 0.0032) < 1e-9
+
+
+def test_gateway_searches_are_limited_per_run(client, model):
+    configure(client, models=[*MODELS, CLAUDE], search_model="claude-search-test")
+    found = lambda i: search_reply(f"evil-cdn.test {i}", [("Report", f"https://news.example/{i}")])  # noqa: E731
+    model.script = [tool_use(*[("web_search", {"query": f"evil-cdn.test {i}"}) for i in range(3)]),
+                    *[found(i) for i in range(3)],
+                    tool_use(*[("web_search", {"query": f"evil-cdn.test {i}"}) for i in range(3, 6)]),
+                    *[found(i) for i in range(3, 5)], proposal()]
+    run = run_to_end(client, a_case(client))
+    assert run["status"] == "done", run
+    assert len(search_requests(model)) == 5 and run["web_searches"] == 5
+    calls = [t for t in run["tool_calls"] if t["name"] == "web_search"]
+    assert [t["is_error"] for t in calls] == [False] * 5 + [True]
+    assert "limit of 5" in calls[-1]["summary"]
+
+
+def test_the_search_model_is_a_setting_defaulting_to_the_runs_own_model(client, model):
+    s = configure(client, models=[*MODELS, CLAUDE])
+    assert s["search_model"] == ""  # the run's own model, even with a claude- model in the list
+    found = search_reply("evil-cdn.test", [("Report", "https://news.example/r")])
+    model.script = [tool_use(("web_search", {"query": "evil-cdn.test"})), found, proposal()]
+    run_to_end(client, a_case(client), model="model-b")
+    assert search_requests(model)[-1]["model"] == "model-b"
+
+    configure(client, models=[*MODELS, CLAUDE, {**CLAUDE, "name": "claude-other-test"}])
+    r = client.put("/api/settings/ai", json={"search_model": "not-listed"})
+    assert r.status_code == 422 and "not-listed" in r.json()["detail"]
+    s = client.put("/api/settings/ai", json={"search_model": "claude-other-test"}).json()
+    assert s["search_model"] == "claude-other-test"
+    model.script = [tool_use(("web_search", {"query": "evil-cdn.test"})), found, proposal()]
+    run_to_end(client, a_case(client))
+    assert search_requests(model)[-1]["model"] == "claude-other-test"
+    assert client.put("/api/settings/ai", json={"search_model": ""}).json()["search_model"] == ""
+
+
+def test_settings_can_test_the_gateway_web_search_with_one_query(client, model):
+    configure(client, models=[*MODELS, CLAUDE], search_model="claude-search-test")
+    model.script = [search_reply("evil-cdn.test", [("Report one", "https://news.example/1"),
+                                                   ("Report two", "https://news.example/2")], answer="Reported.")]
+    r = client.post("/api/settings/ai/test-search", json={"query": "evil-cdn.test"})
+    assert r.status_code == 200, r.text
+    t = r.json()
+    assert t["ok"] is True and t["model"] == "claude-search-test" and t["count"] == 2
+    assert t["titles"] == ["Report one", "Report two"] and t["error"] is None
+    assert search_requests(model)[-1]["model"] == "claude-search-test"
+
+    model.script = [search_reply("evil-cdn.test", searched=False, answer="I cannot browse.")]
+    t = client.post("/api/settings/ai/test-search", json={"query": "evil-cdn.test"}).json()
+    assert t["ok"] is False and t["count"] == 0 and "No search result came back" in t["error"]
+
+    sent = len(model.requests)
+    t = client.post("/api/settings/ai/test-search", json={"query": "10.1.0.20 malware"}).json()
+    assert t["ok"] is False and "Refused, nothing was sent" in t["error"] and len(model.requests) == sent
+
+    model.script = [refuse_tool_type("web_search_20250305", None), refuse_tool_type("web_search_20260318", None)]
+    t = client.post("/api/settings/ai/test-search", json={"query": "evil-cdn.test"}).json()
+    assert t["ok"] is False and "400" in t["error"]
 
 
 # ---- review fixes ----------------------------------------------------------------------------------
@@ -276,8 +398,8 @@ def test_a_query_with_the_alias_of_a_unc_host_is_refused_and_the_real_name_never
     from pti import outside
     searched = []
     monkeypatch.setattr(outside, "ddgs_search", lambda q, **kw: searched.append(q) or [])
-    for provider in ("ddgs", "searxng"):
-        configure(client, web_search=provider, searxng_url="https://searx.test")
+    for provider in ("ddgs", "searxng", "gateway"):
+        configure(client, web_search=provider, searxng_url="https://searx.test", models=[*MODELS, CLAUDE])
         case_id = unc_case(client)
         model.requests.clear()
         model.script = [tool_use(("case_logs", {})), proposal()]
@@ -292,79 +414,7 @@ def test_a_query_with_the_alias_of_a_unc_host_is_refused_and_the_real_name_never
         run = run_to_end(client, case_id)
         calls = [t for t in run["tool_calls"] if t["name"] in ("web_search", "community_context")]
         assert len(calls) == 3 and all(t["is_error"] and "Refused" in t["summary"] for t in calls), calls
-        assert web.calls == [] and searched == []
-
-
-def test_gateway_searches_are_limited_per_run_not_per_request_and_counted_on_the_run(client, model):
-    configure(client)
-    case_id = a_case(client)
-    with_searches = lambda n: {**usage(), "server_tool_use": {"web_search_requests": n, "web_fetch_requests": 0}}  # noqa: E731
-    model.script = [
-        {"content": [b for i in range(3) for b in gateway_search(f"evil-cdn.test {i}", [], n=i)],
-         "stop_reason": "pause_turn", "usage": with_searches(3)},
-        {"content": [b for i in range(3, 5) for b in gateway_search(f"evil-cdn.test {i}", [], n=i)],
-         "stop_reason": "pause_turn", "usage": with_searches(2)},
-        proposal()]
-    run = run_to_end(client, case_id)
-    assert run["status"] == "done", run["error"]
-    search_tools = [[t for t in r["tools"] if t.get("type", "").startswith("web_search_")] for r in model.requests]
-    assert [t[0]["max_uses"] if t else None for t in search_tools] == [5, 2, None]
-    assert run["web_searches"] == 5
-    assert len([t for t in run["tool_calls"] if t["name"] == "web_search"]) == 5
-
-
-def test_a_gateway_that_rejects_server_side_search_runs_on_without_it_and_warns(client, model):
-    import anthropic
-    import httpx
-    configure(client)
-    case_id = a_case(client)
-
-    def reject_search(kwargs):
-        if any(t.get("type", "").startswith("web_search_") for t in kwargs["tools"]):
-            response = httpx.Response(400, request=httpx.Request("POST", "https://gateway.test/v1/messages"))
-            raise anthropic.BadRequestError("tools.9: unknown tool type", response=response, body=None)
-        return tool_use(("case_summary", {}))
-
-    model.script = [reject_search, reject_search, reject_search, tool_use(("iocs", {})), proposal()]
-    run = run_to_end(client, case_id)
-    assert run["status"] == "done", run
-    # the newer search type, the older one, a retry without, and two more requests without the server tool
-    assert len(model.requests) == 5
-    assert [t["type"] for r in model.requests[:2] for t in r["tools"] if t.get("type", "").startswith("web_search_")] \
-        == ["web_search_20260318", "web_search_20250305"]
-    for r in model.requests[2:]:
-        assert not any(t.get("type", "").startswith("web_search_") for t in r["tools"])
-        assert "container" not in r and "Web search" not in r["system"][0]["text"]
-    assert [w for w in run["warnings"] if "rejected server-side web search" in w] == [run["warnings"][0]]
-    assert len(run["warnings"]) == 1
-
-
-def test_a_gateway_that_knows_only_the_older_search_type_gets_searches_with_it(client, model):
-    """Claude Haiku 4.5, and gateways that emulate search for other models the way Claude Code uses it, know only
-    web_search_20250305."""
-    import anthropic
-    import httpx
-    configure(client)
-    case_id = a_case(client)
-
-    def only_old_search(answer):
-        def reply_(kwargs):
-            if any(t.get("type") == "web_search_20260318" for t in kwargs["tools"]):
-                response = httpx.Response(400, request=httpx.Request("POST", "https://gateway.test/v1/messages"))
-                raise anthropic.BadRequestError("tools.9: unknown tool type", response=response, body=None)
-            return answer
-        return reply_
-
-    searched = {"content": gateway_search("evil-cdn.test compromise", [("CDN report", "https://news.example/cdn")]),
-                "stop_reason": "pause_turn", "usage": usage()}
-    model.script = [only_old_search(searched), only_old_search(searched), only_old_search(proposal())]
-    run = run_to_end(client, case_id)
-    assert run["status"] == "done", run
-    types = [[t["type"] for t in r["tools"] if t.get("type", "").startswith("web_search_")] for r in model.requests]
-    assert types == [["web_search_20260318"], ["web_search_20250305"], ["web_search_20250305"]]
-    assert "Web search" in model.requests[2]["system"][0]["text"]
-    assert run["web_searches"] == 1 and run["warnings"] == []
-    assert [t["summary"] for t in run["tool_calls"] if t["name"] == "web_search"] == ["gateway · 1 result"]
+        assert web.calls == [] and searched == [] and search_requests(model) == []
 
 
 def test_a_request_rejected_without_server_search_still_fails_the_run(client, model):

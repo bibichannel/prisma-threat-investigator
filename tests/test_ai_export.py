@@ -203,21 +203,15 @@ def test_the_export_stays_pseudonymized_after_the_logs_are_purged_and_the_case_i
 
 
 def test_the_export_says_whether_web_search_ran_and_why_not(client, model):
-    import anthropic
-    import httpx
+    from conftest import search_reply
     from test_ai import a_case, configure, run_to_end
     configure(client)
-    case_id = a_case(client)
-
-    def reject_search(kwargs):
-        if any(t.get("type", "").startswith("web_search_") for t in kwargs["tools"]):
-            response = httpx.Response(400, request=httpx.Request("POST", "https://gateway.test/v1/messages"))
-            raise anthropic.BadRequestError("tools.9: unknown tool type", response=response, body=None)
-        return proposal()
-
-    model.script = [reject_search, reject_search, reject_search]
-    assert run_to_end(client, case_id)["status"] == "done"
+    model.script = [tool_use(("web_search", {"query": "evil-cdn.test"})),
+                    search_reply("evil-cdn.test", searched=False, answer="I cannot browse."), proposal()]
+    assert run_to_end(client, a_case(client))["status"] == "done"
     lines = [json.loads(line) for line in client.get("/api/ai/runs/export").text.splitlines()]
     run = lines[1]
     assert run["web_searches"] == 0
-    assert len(run["warnings"]) == 1 and "rejected server-side web search" in run["warnings"][0]
+    [search] = [t for t in run["tool_calls"] if t["name"] == "web_search"]
+    assert search["is_error"] and "No search result came back" in search["summary"]
+    assert run["search"]["model"] == "model-a"  # no claude- model configured: the run's own model searched

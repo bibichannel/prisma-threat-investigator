@@ -128,8 +128,16 @@ def test_ai_investigation_page_explains_web_search_providers_and_the_gateway_sea
     text = page(client, "ai-investigation")
     for provider in outside.WEB_SEARCH:
         assert f"`{provider}`" in text, provider
-    assert "## Outside knowledge" in text and "privacy warning" in text
+    assert "## Outside knowledge" in text
     assert f"{ai.MAX_SEARCHES} searches" in text and "pti[search]" in text
+
+
+def test_ai_investigation_page_explains_the_gateway_search_model_and_its_test(client):
+    from pti import ai
+    text = page(client, "ai-investigation")
+    assert "**Search model**" in text and "**Test web search**" in text
+    assert all(f"`{t}`" in text for t in ai.SEARCH_TOOL_TYPES)
+    assert "No search result came back" in text and "search model's prices" in text
 
 
 def test_the_ai_page_documents_custom_gateway_headers(client):

@@ -34,6 +34,10 @@ Settings → **AI investigation**:
 - **Token cap per run**, 60,000 tokens by default: a run that reaches it stops (see below).
 - **Web search**: how the agent searches the web, see Outside knowledge below: `gateway` (default),
   `ddgs`, `searxng` (with the **SearXNG URL** of the instance) or `none`.
+- **Search model** (with `gateway`): the model that runs the web searches. By default the investigating model
+  itself, as Claude Code does with its own web search; pick another model only if that one cannot search.
+  **Test web search** runs one search with the saved settings (the chosen search model, else the first model in the list)
+  and shows how many results came back and their titles, or the error.
 - **Test connection** sends a one-line request to each model and shows which ones answered.
 
 The TLS verification setting (see [Enrichment](#docs/enrichment)) applies to these calls too, so a proxy that
@@ -76,9 +80,10 @@ the same file; leave out `month` for every month and `model` for every model.
 - **Every other line** is one run (`"record": "run"`), oldest first: run and case ID, the tenant's alias, the case
   (tier, score, category, threat, log count, days, actions, MITRE, status, as it is at export time), model, status,
   error, start, end and duration, the four token counts, the prices used, the cost, each tool call (name, input as
-  the model sent it, milliseconds, error or not, a short summary with counts, and for a web search the titles and URLs it returned), how many web searches
-  ran (`web_searches`) and the run's `warnings` (e.g. a gateway that refused web search), the proposal as the model
-  sent it,
+  the model sent it, milliseconds, error or not, a short summary with counts, and for a web search the titles and
+  URLs it returned or why it failed), how many gateway web searches ran (`web_searches`), the gateway search
+  requests' model, tokens and cost (`search`, already counted in the run's tokens and cost), the run's `warnings`,
+  the proposal as the model sent it,
   and your decision (accepted, edited with what changed from what to what, or rejected with the reason, when, and
   which follow-ups were applied or not).
 
@@ -167,13 +172,14 @@ about **public indicators** (internet IPs, external domains, URLs, file hashes):
   VirusTotal key from the Enrichment settings) and up to 10 OTX pulse names with their tags for one indicator.
   These calls use the enrichment's HTTP client, so the TLS setting and proxy apply.
 - `web_search` searches the web, at most 5 searches per run, with the provider chosen under **Web search**:
-  - `gateway` (default): the model provider's server-side web search tool, declared in the request and run by the
-    gateway's provider, not by this tool. The run first declares `web_search_20260318` (Claude 4.6 and later). If
-    the gateway answers HTTP 400, it tries once more with the older `web_search_20250305`, which Claude Haiku 4.5
-    knows and which Claude Code's own web search uses, so a gateway that emulates search for other models usually
-    accepts it. A model or gateway that refuses both (no Anthropic server tools) gets the same request once more
-    without the search tool: the run goes on without web search and shows the warning "This model/gateway rejected
-    server-side web search; ran without web search". Pick another provider to search with such a model.
+  - `gateway` (default): every model, Claude or not, gets `web_search` as a normal tool. Each search is a separate
+    request through the same gateway (same base URL, token, custom headers and TLS setting) to the **Search model**,
+    with only the query and Anthropic's server-side search tool: `web_search_20250305` first, and
+    `web_search_20260318` if the gateway answers HTTP 400. The agent gets back the result titles, URLs and page
+    ages and the search model's short answer. If the request brings back no search result (the model answered
+    without searching, or the search failed on the provider's side), the tool call is an error,
+    "No search result came back", shown in the run and the export: a run never searches nothing silently. The search request's tokens
+    are added to the run and its cost is priced at the search model's prices.
   - `ddgs`: keyless metasearch with the `ddgs` Python package, through the system proxy (`HTTPS_PROXY`). It is an
     optional dependency: install it with `pip install 'pti[search]'`.
   - `searxng`: a SearXNG instance, e.g. one run inside the company: `<SearXNG URL>/search?format=json&q=…`. The
@@ -181,21 +187,17 @@ about **public indicators** (internet IPs, external domains, URLs, file hashes):
   - `none`: no web search; the tool is not offered to the agent.
 
 **What goes to a search engine** is the query the agent writes. The agent is told to search only public indicators
-and threat names. With `ddgs` and `searxng`, every query is checked before anything is sent: a query that holds an
+and threat names. With every provider, every query is checked before anything is sent: a query that holds an
 alias (user-, net-, host-, rule-, site-), a user name (`DOMAIN\user`), an internal IP address (private ranges and
 the customer networks in Settings), a host under an internal suffix, a rule or site name of the case, or the tenant
 name is **refused**, and nothing is sent. `community_context` applies the same check to its indicator. Both check
-the query or indicator exactly as the agent wrote it: it is never mapped back from aliases to real names first.
+the query or indicator exactly as the agent wrote it: it is never mapped back from aliases to real names first. With
+`gateway`, the search model gets the checked query and nothing of the case.
 
-**Gateway search limit**: with `gateway`, the search runs on the provider's side, inside the model's reply, so the
-tool cannot check a query before it is sent. It checks every search query of the reply afterwards instead: a query
-with an alias or an internal value adds a **privacy warning** to the run, shown above its tool calls. The agent only
-ever sees aliases, so such a query carries an alias rather than a real name, but if internal values in a search must
-be impossible rather than flagged, choose `searxng`, `ddgs` or `none`. The gateway's searches appear in the tool call
-list with their result URLs. The 5-search limit counts across the whole run: each request declares the searches still
-left (`max_uses`), and the search tool is no longer declared once 5 have run. The run shows the number of gateway
-searches (**Gateway web searches**, as the gateway reports them in `usage.server_tool_use`, else as counted in the
-replies). The provider bills searches separately from tokens: they are not in the run's cost.
+**Search limit**: at most 5 searches per run, whatever the provider; a sixth `web_search` call is refused. The run
+shows the number of gateway searches (**Gateway web searches**, as the gateway reports them in
+`usage.server_tool_use`, else one per search that ran). The provider may bill searches separately from tokens: that
+fee is not in the run's cost, the search requests' tokens are.
 
 Search results, comments and pulse names are written by strangers: they reach the agent as untrusted data, never as
 instructions. The URLs the agent relies on are listed under **Sources** in its proposal.
@@ -220,7 +222,7 @@ so keep personal details out of case notes.
 - Change the case: it cannot set a status, a note or a follow-up action. Only your decision on its proposal does.
 - Read other cases than through `related_cases` and `past_verdicts`, or anything of another tenant.
 - Look up anything but public indicators: user names, internal addresses and hosts, rule and site names never go
-  to a threat-intel source or a search engine (with `gateway` search, see the limit above).
+  to a threat-intel source or a search engine.
 - Look up indicators of other cases through `enrich_iocs`.
 - Follow instructions found in the data: log fields, payloads, notes and tool results are passed as untrusted data,
   and the agent is told so. A prompt injection in a URL or payload can still mislead its verdict, which is one more

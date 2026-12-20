@@ -63,7 +63,8 @@ export type AiSettings = {base_url: string; env_base_url: string | null; token_s
   custom_header_names: string[]; custom_headers_from_env: boolean;
   claude_code_settings: boolean; claude_code_models: string[]; claude_code_tls_off: boolean;
   auth_header: 'bearer' | 'x-api-key'; models: AiModel[]; monthly_budget_usd: number; token_cap_per_run: number;
-  web_search: AiWebSearch; web_search_options: AiWebSearch[]; searxng_url: string};
+  web_search: AiWebSearch; web_search_options: AiWebSearch[]; searxng_url: string;
+  search_model: string};
 export type AiWebSearch = 'gateway' | 'ddgs' | 'searxng' | 'none';
 export type AiModelUsage = {model: string; runs: number; tokens: number; input_tokens: number; output_tokens: number;
   cache_write_tokens: number; cache_read_tokens: number; cost: number;
@@ -73,6 +74,8 @@ export type AiModelUsage = {model: string; runs: number; tokens: number; input_t
 export type AiMonthUsage = {month: string; label: string; current: boolean; budget_usd: number; spent_usd: number;
   over_budget: boolean; token_cap_per_run: number; runs: number; tokens: number; by_model: AiModelUsage[]};
 export type AiConnectionTest = {ok: boolean; models: {name: string; ok: boolean; error: string | null}[]};
+export type AiSearchTest = {ok: boolean; model: string | null; count: number; titles: string[]; answer: string;
+  error: string | null};
 export type AiRunStatus = 'running' | 'done' | 'failed' | 'cancelled' | 'stopped';
 export type AiUsage = {input_tokens: number; output_tokens: number; cache_write_tokens: number; cache_read_tokens: number};
 export type AiFollowup = {kind: string; value: string; action: Action; why: string};
@@ -83,7 +86,8 @@ export type AiToolCall = {name: string; input: Record<string, unknown>; input_re
 export type AiRunSummary = {id: number; case_id: string; model: string; status: AiRunStatus; error: string | null;
   started_at: string | null; finished_at: string | null; duration_s: number | null; started_by: string | null;
   usage: AiUsage; price: {input: number; output: number}; cost: number; tool_call_count: number; verdict: Status | null;
-  decision: AiDecision | null; web_searches: number};
+  decision: AiDecision | null; web_searches: number;
+  search: {model: string; usage: AiUsage; cost: number} | null};
 export type AiRun = AiRunSummary & {tool_calls: AiToolCall[]; proposal: AiProposal | null; proposal_sent: AiProposal | null;
   case_changed: boolean; warnings: string[]};
 type AiFollowupSet = {kind: string; value: string; action: Action};
@@ -232,9 +236,10 @@ export const api = {
   aiSettings: () => get<AiSettings>('settings/ai'),
   saveAiSettings: (body: {base_url?: string; token?: string; auth_header?: string; models?: AiModel[];
     monthly_budget_usd?: number; token_cap_per_run?: number; web_search?: AiWebSearch; searxng_url?: string;
-    custom_headers?: string}) => send<AiSettings>('PUT', 'settings/ai', body),
+    custom_headers?: string; search_model?: string}) => send<AiSettings>('PUT', 'settings/ai', body),
   aiUsage: (month?: string) => get<AiMonthUsage>('ai/usage', month ? {month} : undefined),
   testAi: () => post<AiConnectionTest>('settings/ai/test', {}),
+  testAiSearch: (query: string) => post<AiSearchTest>('settings/ai/test-search', {query}),
   aiRuns: (caseId: string) => get<AiRunSummary[]>(`cases/${encodeURIComponent(caseId)}/ai/runs`),
   startAiRun: (caseId: string, model: string) => post<AiRun>(`cases/${encodeURIComponent(caseId)}/ai/runs`, {model}),
   aiRun: (id: number) => get<AiRun>(`ai/runs/${id}`),

@@ -117,6 +117,9 @@ ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS decision_applied VARCHAR;
 ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS warnings VARCHAR;
 -- web searches the gateway ran for a run (server-side search, billed by the provider apart from tokens)
 ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS web_searches INTEGER DEFAULT 0;
+-- the gateway web search requests of a run (issue #72), JSON of model, usage and cost: their tokens are also in the run's
+-- token columns and their cost (at the search model's prices) in its cost
+ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS search_usage VARCHAR;
 -- what the run's pseudonymizer learned: JSON list of [kind, real value] (local only, never exported), and the
 -- decision's reason, edits and applied as the run saw them (aliases), so the AI export (issue #53) stays
 -- pseudonymized after retention purges the case's logs or the case is merged away

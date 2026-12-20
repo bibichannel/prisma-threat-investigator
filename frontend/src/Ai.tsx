@@ -23,7 +23,7 @@ import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {TextArea} from '@astryxdesign/core/TextArea';
-import {ACTIONS, api, fmt, type Action, type AiConnectionTest, type AiDecision, type AiEdits, type AiModel, type AiProposal,
+import {ACTIONS, api, fmt, type Action, type AiConnectionTest, type AiSearchTest, type AiDecision, type AiEdits, type AiModel, type AiProposal,
   type AiRun, type AiRunStatus, type AiRunSummary, type AiSettings, type AiWebSearch, type AiMonthUsage, type AiModelUsage, type CaseDetail,
   type Status} from './api';
 import {STATUS_OPTIONS, StatusBadge, TierBadge} from './ui';
@@ -215,7 +215,8 @@ function RunDetail({run, n, c, onCancelled, onDecided}: {run: AiRun; n: number; 
         <MetadataListItem label="Cache read">{fmt(run.usage.cache_read_tokens)}</MetadataListItem>
         <MetadataListItem label="Cache write">{fmt(run.usage.cache_write_tokens)}</MetadataListItem>
         <MetadataListItem label="Price used">{price(run.price)} per 1M</MetadataListItem>
-        {run.web_searches > 0 && <MetadataListItem label="Gateway web searches">{run.web_searches} (billed by the provider, not in the cost)</MetadataListItem>}
+        {run.web_searches > 0 && <MetadataListItem label="Gateway web searches">{run.web_searches} (the provider's search fee is not in the cost)</MetadataListItem>}
+        {run.search && <MetadataListItem label="Search requests">{run.search.model} · {fmt(tokens(run.search.usage))} tokens · {usd(run.search.cost)} (in the totals)</MetadataListItem>}
       </MetadataList>
       {calls.length > 0 && <ChatToolCalls calls={run.status === 'running' ? [...calls, {key: 'next', name: 'model', target: 'thinking…', status: 'running'}] : calls}
         label={`${calls.length} tool call${calls.length === 1 ? '' : 's'}`} defaultIsExpanded />}
@@ -387,18 +388,19 @@ const AUTH_OPTIONS = [
   {value: 'x-api-key', label: 'x-api-key (ANTHROPIC_API_KEY)'},
 ];
 const SEARCH_OPTIONS: {value: AiWebSearch; label: string}[] = [
-  {value: 'gateway', label: 'Gateway web search tool (Claude models)'},
+  {value: 'gateway', label: 'Gateway web search, run by the search model'},
   {value: 'ddgs', label: 'DuckDuckGo metasearch via the system proxy (ddgs)'},
   {value: 'searxng', label: 'SearXNG instance'},
   {value: 'none', label: 'No web search'},
 ];
 const REFUSED = 'Only public indicators (internet IPs, external domains, URLs, hashes) and threat names are searched; queries with internal values are refused before anything is sent.';
 const SEARCH_HELP: Record<AiWebSearch, string> = {
-  gateway: 'The search runs on the provider side, so queries cannot be checked before they are sent: a query with an internal value or alias adds a privacy warning to the run. Pick another provider if that is not acceptable.',
+  gateway: `${REFUSED} Every model can search: each search is a separate gateway request to the search model (by default the investigating model itself, as Claude Code does) with only the server-side search tool; its tokens and cost count in the run.`,
   ddgs: `${REFUSED} Needs the optional ddgs package (pip install 'pti[search]').`,
   searxng: `${REFUSED} The instance must allow format=json.`,
   none: 'The agent gets no web search; community context and enrichment still work.',
 };
+const DEFAULT_SEARCH_MODEL = '(default)';
 type ModelRow = {name: string; input: string; output: string; cache_write: string; cache_read: string};
 const optional = (v: string) => v.trim() === '' ? undefined : Number(v) || 0;
 const derived = (input: string, times: number) => input.trim() && Number(input) >= 0 ? `${+(Number(input) * times).toFixed(4)}` : '';
@@ -418,10 +420,14 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
   const [search, setSearch] = useState<AiWebSearch>('gateway');
   const [searx, setSearx] = useState('');
   const [headers, setHeaders] = useState('');
+  const [searchModel, setSearchModel] = useState('');
+  const [query, setQuery] = useState('');
+  const [searchTest, setSearchTest] = useState<AiSearchTest | {failed: string} | null>(null);
+  const [searching, setSearching] = useState(false);
   const fail = (e: any) => onMessage({ok: false, text: String(e.message ?? e)});
   const load = (x: AiSettings) => { setS(x); setBase(x.base_url); setToken(''); setHeaders(''); setHeader(x.auth_header);
     setBudget(String(x.monthly_budget_usd)); setCap(String(x.token_cap_per_run));
-    setSearch(x.web_search); setSearx(x.searxng_url);
+    setSearch(x.web_search); setSearx(x.searxng_url); setSearchModel(x.search_model);
     setRows(x.models.map(m => ({name: m.name, input: String(m.input), output: String(m.output),
       cache_write: m.cache_write == null ? '' : String(m.cache_write), cache_read: m.cache_read == null ? '' : String(m.cache_read)})));
     api.aiUsage().then(setUsage).catch(() => {}); };
@@ -432,10 +438,14 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
   const limits = {...(budget.trim() ? {monthly_budget_usd: Number(budget)} : {}),
     ...(cap.trim() ? {token_cap_per_run: Number(cap.replace(/[,\s]/g, ''))} : {})};
   const save = () => api.saveAiSettings({base_url: base, auth_header: header, models, ...limits, web_search: search,
-    searxng_url: searx, ...(token ? {token} : {}), ...(headers.trim() ? {custom_headers: headers} : {})})
+    searxng_url: searx, search_model: models.some(m => m.name === searchModel) ? searchModel : '', ...(token ? {token} : {}), ...(headers.trim() ? {custom_headers: headers} : {})})
     .then(x => { load(x); onMessage({ok: true, text: 'AI settings saved'}); }).catch(fail);
   const runTest = () => { setTesting(true); setTest(null);
     api.testAi().then(setTest).catch(e => setTest({error: String(e.message ?? e)})).finally(() => setTesting(false)); };
+  const runSearchTest = () => { setSearching(true); setSearchTest(null);
+    api.testAiSearch(query).then(setSearchTest).catch(e => setSearchTest({failed: String(e.message ?? e)})).finally(() => setSearching(false)); };
+  const searchModels = [{value: DEFAULT_SEARCH_MODEL, label: 'Same as the investigating model'},
+    ...models.map(m => ({value: m.name, label: m.name}))];
   const set = (i: number, k: keyof ModelRow, v: string) => setRows(rows.map((r, j) => j === i ? {...r, [k]: v} : r));
   return (
     <Card>
@@ -518,6 +528,22 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
             placeholder="https://searx.example" />
         </HStack>
         <Text type="supporting" color="secondary">{SEARCH_HELP[search]}</Text>
+        {search === 'gateway' && <HStack gap={3} vAlign="end" wrap="wrap">
+          <Selector label="Search model" value={searchModel || DEFAULT_SEARCH_MODEL} options={searchModels} width={380}
+            onChange={v => setSearchModel(!v || v === DEFAULT_SEARCH_MODEL ? '' : v)} />
+          <TextInput label="Test query" width={220} value={query} onChange={setQuery} placeholder="example.com malware" />
+          <Button label="Test web search" isLoading={searching} isDisabled={!query.trim()} onClick={runSearchTest} />
+        </HStack>}
+        {search === 'gateway' && <Text type="supporting" color="secondary">The default is the first model whose name starts
+          with "claude", else the run's own model. Test web search uses saved settings.</Text>}
+        {search === 'gateway' && searchTest && ('failed' in searchTest
+          ? <Banner status="error" title="Could not test" description={searchTest.failed} />
+          : <VStack gap={1}>
+              <HStack><Badge variant={searchTest.ok ? 'success' : 'error'}
+                label={searchTest.ok ? `${searchTest.count} result${searchTest.count === 1 ? '' : 's'} from ${searchTest.model}` : 'No search result'} /></HStack>
+              {searchTest.error && <Text type="supporting" color="secondary">{searchTest.error}</Text>}
+              {searchTest.titles.map((t, i) => <Text key={i} type="supporting" color="secondary">{t}</Text>)}
+            </VStack>)}
         {usage && <ExportRuns u={usage} models={s.models.map(m => m.name)} />}
         <HStack><Button variant="primary" label="Save AI settings" onClick={save} /></HStack>
       </VStack>
