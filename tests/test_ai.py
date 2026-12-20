@@ -137,14 +137,15 @@ def test_the_proposal_is_shown_with_real_names_and_as_sent_to_the_model(client, 
     run = run_to_end(client, case_id)
     assert run["status"] == "done", run
     assert "corp\\bob" in run["proposal"]["reasoning"]
-    assert run["proposal_sent"]["reasoning"].startswith("- user-")
+    assert run["proposal_sent"]["reasoning"].startswith("user-")
 
 
 def alias_of_user(request) -> str:
     """The alias of the case's user, as the model saw it in the last tool result."""
     import json
     result = json.loads(request["messages"][-1]["content"][0]["content"])
-    return f"{result['logs'][0]['source_user']} queried the domain (L-1)."
+    return (f"{result['logs'][0]['source_user']} queried the domain (L-1).\n\n- The lookup was sinkholed.\n"
+            "- Scan the host.")
 
 
 def case_state(client, case_id) -> dict:

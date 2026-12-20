@@ -123,9 +123,12 @@ open questions. An invalid proposal goes back to the model to fix.
 
 It is written to be skimmed:
 
-- **The reasoning is 2 to 5 bullets**, each one plain sentence of at most 240 characters with a concrete fact. A
-  paragraph, no bullet left once log IDs are removed, more than 5 bullets, a too-long bullet, a "Label: item, item" bullet, a case ID (related cases are
-  named by their indicators) or leftover tool-call markup is refused, and the model writes it again.
+- **The reasoning is a short summary and 2 to 4 key points.** The summary paragraph is 1 to 3 plain sentences (at
+  most 450 characters) that tell what happened in time order: when, which user or host, which indicator, what the
+  firewall did, what outside intel says and the impact. The bullets (at most 160 characters each) carry the decisive
+  facts and the next step; the case panel shows them as a list. A missing or too-long summary, fewer than 2 or more
+  than 4 bullets, a too-long bullet, a "Label: item, item" bullet, a case ID (related cases are named by their
+  indicators) or leftover tool-call markup is refused, and the model writes it again.
 - **The tool cleans the text** before storing it: log IDs are removed (the case shows the logs), em and en dashes
   become commas (a range such as 2025-2026 keeps a hyphen), and verdict codes become words (true positive).
 - **Only follow-ups that need a next action are kept**: Block is dropped for an indicator the firewall already

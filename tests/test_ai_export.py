@@ -29,7 +29,7 @@ def test_the_export_carries_no_real_name_address_rule_site_tenant_analyst_or_sec
     assert client.put("/api/settings/pseudonymization", json={"secret": SECRET}).status_code == 200
     configure(client)
     case_id = sensitive_case(client)
-    every_tool(model, [proposal(reasoning="- See the logs.")])
+    every_tool(model, [proposal(reasoning="See the logs.\n\n- One.\n- Two.")])
     edited = run_to_end(client, case_id)
     assert edited["status"] == "done", edited
     r = decide(client, edited["id"], decision="edit", edits={
