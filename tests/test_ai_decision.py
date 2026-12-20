@@ -37,6 +37,7 @@ def test_accept_sets_status_note_and_followups_marked_ai_assisted(client, model,
     assert event["by"] == "analyst-zed" and event["ai_run"] == run["id"]
     fu = row(case, "evil-cdn.test")
     assert fu["action"] == "Investigate" and fu["overridden"]
+    assert fu["ai_run"] == run["id"] and fu["reason"].startswith(f"Set by accepting AI run #{run['id']}; the tool suggested")
 
 
 def test_reject_needs_a_reason_and_leaves_the_case_unchanged(client, model):
@@ -128,6 +129,33 @@ def test_a_proposed_followup_for_no_indicator_of_the_case_is_not_applied(client,
     assert d["applied"]["followups"] == [{"kind": "domain", "value": "evil-cdn.test", "action": "Investigate"}]
     assert d["applied"]["skipped"] == [{"kind": "host", "value": "laptop-17", "action": "Clean host"}]
     assert [r["target"] for r in client.get(f"/api/cases/{case_id}").json()["followup"]["rows"]] == ["evil-cdn.test"]
+
+
+def test_the_case_shows_every_followup_with_its_why_and_the_open_questions_of_the_accepted_run(client, model):
+    followups = [{"kind": "domain", "value": "evil-cdn.test", "action": "Investigate", "why": "Known bad."},
+                 {"kind": "host", "value": "laptop-17", "action": "Clean host", "why": "Scan it."}]
+    case_id, run = a_proposal(client, model, followups=followups,
+                              open_questions=["Which process made the lookups?", "Did the scan finish?"])
+    assert client.get(f"/api/cases/{case_id}").json()["ai_result"] is None
+    decide(client, run["id"], decision="accept")
+    ai = client.get(f"/api/cases/{case_id}").json()["ai_result"]
+    assert ai["run"] == run["id"] and ai["kind"] == "accepted"
+    assert ai["followups"] == [
+        {"kind": "domain", "value": "evil-cdn.test", "action": "Investigate", "why": "Known bad.", "applied": True},
+        {"kind": "host", "value": "laptop-17", "action": "Clean host", "why": "Scan it.", "applied": False}]
+    assert ai["open_questions"] == ["Which process made the lookups?", "Did the scan finish?"]
+
+
+def test_the_case_shows_the_edited_action_and_nothing_from_a_rejected_run(client, model):
+    case_id, run = a_proposal(client, model)
+    decide(client, run["id"], decision="edit", edits={
+        "followups": [{"kind": "domain", "value": "evil-cdn.test", "action": "Block"}]})
+    ai = client.get(f"/api/cases/{case_id}").json()["ai_result"]
+    assert ai["kind"] == "edited" and [(f["action"], f["applied"]) for f in ai["followups"]] == [("Block", True)]
+    model.script = [proposal()]
+    second = run_to_end(client, case_id)
+    decide(client, second["id"], decision="reject", reason="Not convinced.")
+    assert client.get(f"/api/cases/{case_id}").json()["ai_result"]["run"] == run["id"]
 
 
 def test_the_run_list_shows_the_decision(client, model):

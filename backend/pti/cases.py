@@ -378,6 +378,8 @@ def get_case(con, case_id: str) -> dict | None:
     evidence = [dict(zip(cols, r)) for r in cur.fetchall()]
     case["evidence"] = evidence
     case["events"] = verdicts.events(con, case_id)
+    from .ai import accepted_result  # ai imports this module
+    case["ai_result"] = accepted_result(con, case_id)
     case["timeline"] = dict(con.execute(f"""
         WITH g AS ({GROUPED_LOGS} WHERE tenant = ?)
         SELECT strftime(CAST(ts AS DATE), '%Y-%m-%d'), count(*) FROM g

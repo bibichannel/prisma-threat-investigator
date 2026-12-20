@@ -10,6 +10,7 @@ the block was recommended, the row carries `still_allowed` (the block was not ap
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 
 
@@ -57,9 +58,17 @@ def case_action(case: dict) -> str:
                    allowed=allowed)[0]
 
 
+_AI_RUN = re.compile(r"\(AI-assisted, run (\d+)\)$")  # set_by of an action set by accepting an AI proposal
+
+
 def _overrides(con, case_id: str) -> dict[tuple[str, str], tuple]:
-    return {(k, v): (a, b) for k, v, a, b in con.execute(
-        "SELECT kind, value, action, basis_ts FROM followups WHERE case_id = ?", [case_id]).fetchall()}
+    """(kind, value) -> (action, basis, AI run id or None)."""
+    out = {}
+    for k, v, a, b, by in con.execute(
+            "SELECT kind, value, action, basis_ts, set_by FROM followups WHERE case_id = ?", [case_id]).fetchall():
+        m = _AI_RUN.search(by or "")
+        out[(k, v)] = (a, b, int(m.group(1)) if m else None)
+    return out
 
 
 def _verdict_cutoff(con, case_logs: tuple, verdict_log_count: int | None) -> datetime | None:
@@ -100,11 +109,12 @@ def rows(con, case: dict, case_logs: tuple, iocs: list[dict]) -> dict:
         malicious = (ioc.get("enrichment") or {}).get("verdict") == "malicious"
         suggested, reason = suggest(status=case.get("status"), category=case["category"], inbound=case["inbound"],
                                     kind=kind, allowed=allowed, malicious=malicious)
-        action, basis = suggested, None
+        action, basis, ai_run = suggested, None, None
         if (kind, value) in overrides:
-            action, basis = overrides[(kind, value)]
+            action, basis, ai_run = overrides[(kind, value)]
             if action != suggested:
-                reason = f"Chosen by the analyst; the tool suggested {suggested}: {reason}"
+                who = f"Set by accepting AI run #{ai_run}" if ai_run else "Chosen by the analyst"
+                reason = f"{who}; the tool suggested {suggested}: {reason}"
         since = basis if action == "Block" and basis else (cutoff if action == "Block" else None)
         still = None
         if since is not None:
@@ -114,7 +124,7 @@ def rows(con, case: dict, case_logs: tuple, iocs: list[dict]) -> dict:
                             [tenant, since, *params]).fetchone()[0]
             still = {"since": since.strftime("%Y-%m"), "logs": n} if n else None
         out.append({"type": kind, "target": value, "action": action, "suggested": suggested,
-                    "overridden": (kind, value) in overrides, "already_blocked": allowed == 0,
+                    "overridden": (kind, value) in overrides, "ai_run": ai_run, "already_blocked": allowed == 0,
                     "allowed_logs": allowed, "logs": total, "reason": reason, "still_allowed": still})
     out.sort(key=lambda r: ACTIONS.index(r["action"]))
     return {"action": strongest(r["action"] for r in out) or case_action(case), "rows": out}

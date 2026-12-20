@@ -12,6 +12,10 @@ export type Case = {
  * offered as a one-click close) or a resolved true positive ("threat", flagged and raised to P1). */
 export type Lookalike = {id: string; status: Status; kind: 'not_a_threat' | 'threat'; note: string | null; shared: string[]};
 export type Status = 'new' | 'investigating' | 'tp_resolved' | 'benign' | 'false_positive' | 'risk_accepted';
+/** What the case keeps from its latest accepted or edited AI run; `applied` is false for follow-ups on hosts and
+ * users, which have no row in the follow-up table (the report's Action column). */
+export type AiResult = {run: number; kind: 'accepted' | 'edited'; at: string | null;
+  followups: {kind: string; value: string; action: Action; why: string; applied: boolean}[]; open_questions: string[]};
 export type CaseEvent = {at: string; status: Status | null; note: string | null; by: string | null; ai_run: number | null};
 export type FlowNode = {name: string; column: number; kind?: 'allowed' | 'sinkhole' | 'blocked'; locations?: string[];
   ioc?: {type: string; value: string}};
@@ -23,6 +27,8 @@ export type Evidence = Record<string, string | null> & {flow?: string[]};
 export const ACTIONS = ['Block', 'Clean host', 'Investigate', 'Further review', 'Tune policy', 'No action'] as const;
 export type Action = typeof ACTIONS[number];
 export type FollowupRow = {type: IocType; target: string; action: Action; suggested: Action; overridden: boolean;
+  /** the AI run whose accepted proposal set this action, null when the tool or the analyst set it */
+  ai_run: number | null;
   already_blocked: boolean; allowed_logs: number; logs: number; reason: string;
   still_allowed: {since: string; logs: number} | null};
 export type CaseDetail = Case & {
@@ -36,6 +42,7 @@ export type CaseDetail = Case & {
   related: RelatedCase[];
   packets: Packet[];
   events: CaseEvent[];
+  ai_result: AiResult | null;
 };
 export type IocType = 'domain' | 'ip' | 'hash' | 'url' | 'command' | 'user_agent';
 export type Verdict = 'malicious' | 'suspicious' | 'harmless' | 'unknown';

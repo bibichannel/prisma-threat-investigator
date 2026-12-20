@@ -26,7 +26,7 @@ import {TextArea} from '@astryxdesign/core/TextArea';
 import {ACTIONS, api, fmt, type Action, type AiConnectionTest, type AiSearchTest, type AiDecision, type AiEdits, type AiModel, type AiProposal,
   type AiRun, type AiRunStatus, type AiRunSummary, type AiSettings, type AiWebSearch, type AiMonthUsage, type AiModelUsage, type CaseDetail,
   type Status} from './api';
-import {STATUS_OPTIONS, StatusBadge, TierBadge} from './ui';
+import {Reasoning, STATUS_OPTIONS, StatusBadge, TierBadge} from './ui';
 import {ActionBadge} from './FollowUp';
 import {docsHref} from './Docs';
 
@@ -328,7 +328,7 @@ function DecisionView({d}: {d: AiDecision}) {
         {e?.note && <Text type="supporting">Note changed: {e.note.to || '(empty)'}</Text>}
         {e?.followups?.map(f => <Text key={f.value} type="supporting">Follow-up {f.value}: {f.from ?? 'not set'} → {f.to ?? 'not set'}</Text>)}
         {d.applied && d.applied.skipped.length > 0 && <Text type="supporting" color="secondary">
-          Not applied (no such indicator in the case): {d.applied.skipped.map(f => `${f.value} (${f.action})`).join(', ')}</Text>}
+          Reference only, not applied (not an indicator of the case): {d.applied.skipped.map(f => `${f.value} (${f.action})`).join(', ')}</Text>}
       </VStack>
     </Card>
   );
@@ -348,7 +348,6 @@ function Proposal({p, c}: {p: AiProposal; c: CaseDetail}) {
       <HStack gap={2} vAlign="center" wrap="wrap">
         <Text weight="semibold">Proposed verdict</Text>
         <StatusBadge status={p.verdict} />
-        <Badge variant="info" label={`Confidence ${p.confidence}%`} />
         <Text type="supporting" color="secondary">Priority</Text>
         <TierBadge tier={p.priority} />
         {p.priority !== c.tier && <Text type="supporting" color="secondary">(now {c.tier})</Text>}
@@ -623,17 +622,3 @@ function ExportRuns({u, models}: {u: AiMonthUsage; models: string[]}) {
 
 /** The proposal's reasoning: a summary paragraph, then "- " key points as a list (issues #66, #71). The Astryx
  * reset removes plain <ul> markers, so the list is an Astryx List. Older runs' paragraphs show as they were. */
-function Reasoning({text}: {text: string}) {
-  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-  const points = lines.filter(l => l.startsWith('- ')).map(l => l.slice(2));
-  const paragraph = lines.filter(l => !l.startsWith('- ')).join(' ');
-  if (!points.length) return <div style={{whiteSpace: 'pre-wrap'}}><Text>{text}</Text></div>;
-  return (
-    <VStack gap={2}>
-      {paragraph && <Text>{paragraph}</Text>}
-      <List listStyle="disc" density="compact">
-        {points.map((p, i) => <ListItem key={i} align="first-line" label={<Text>{p}</Text>} />)}
-      </List>
-    </VStack>
-  );
-}
