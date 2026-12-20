@@ -137,7 +137,7 @@ def test_the_proposal_is_shown_with_real_names_and_as_sent_to_the_model(client, 
     run = run_to_end(client, case_id)
     assert run["status"] == "done", run
     assert "corp\\bob" in run["proposal"]["reasoning"]
-    assert run["proposal_sent"]["reasoning"].startswith("user-")
+    assert run["proposal_sent"]["reasoning"].startswith("- user-")
 
 
 def alias_of_user(request) -> str:

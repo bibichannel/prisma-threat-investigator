@@ -154,9 +154,9 @@ def gateway_search(query: str, results: list[tuple[str, str]] | None = None, err
 
 
 PROPOSAL = {"verdict": "tp_resolved", "confidence": 82, "priority": "P2",
-            "reasoning": "Sinkholed lookups of a malicious domain (L-1).",
+            "reasoning": "- Sinkholed lookups of a malicious domain.",
             "sources": [{"title": "VirusTotal", "url": "https://vt.example/evil"}],
-            "followups": [{"kind": "domain", "value": "evil-cdn.test", "action": "Block", "why": "Known bad."}],
+            "followups": [{"kind": "domain", "value": "evil-cdn.test", "action": "Investigate", "why": "Known bad."}],
             "open_questions": ["Which page loads the domain?"]}
 
 
