@@ -971,6 +971,26 @@ def get_run(con, run_id: int) -> dict | None:
     return out
 
 
+def accepted_result(con, case_id: str) -> dict | None:
+    """What the case keeps from its latest accepted or edited AI run: every proposed follow-up with the action the
+    analyst kept, its why and whether it matched a follow-up row of the case (host and user follow-ups never do),
+    and the open questions. None when no run of the case was accepted."""
+    row = con.execute("""SELECT id, decision, decided_at, proposal, decision_applied FROM ai_runs
+                         WHERE case_id = ? AND decision IN ('accepted', 'edited')
+                         ORDER BY decided_at DESC, id DESC LIMIT 1""", [case_id]).fetchone()
+    if not row:
+        return None
+    run_id, kind, at, proposal, applied = row
+    proposal, applied = json.loads(proposal or "{}"), json.loads(applied or "{}")
+    why = {f["value"]: f.get("why") or "" for f in proposal.get("followups", [])}
+    fups = [{**f, "why": why.get(f["value"], ""), "applied": done}
+            for done, part in ((True, "followups"), (False, "skipped")) for f in applied.get(part, [])]
+    order = list(why)
+    fups.sort(key=lambda f: order.index(f["value"]) if f["value"] in order else len(order))
+    return {"run": run_id, "kind": kind, "at": at and at.isoformat(), "followups": fups,
+            "open_questions": proposal.get("open_questions", [])}
+
+
 def case_changed(con, run: dict) -> bool:
     """Whether the case got a status change or note since the run started."""
     if run["case_event_id"] is not None:
@@ -1187,7 +1207,7 @@ class Runner:
                     errors = validate_proposal(b.input)
                     if not errors:
                         sent = clean_proposal(b.input, keep=lambda f: needs_action(f, tools.case, p))
-                        record.update(summary=f"{sent['verdict']} · {sent['confidence']}%",
+                        record.update(summary=sent["verdict"],
                                       ms=round((time.monotonic() - started) * 1000))
                         state["calls"].append(record)
                         return finish("done", proposal=json.dumps(p.restore(sent)), proposal_sent=json.dumps(sent))

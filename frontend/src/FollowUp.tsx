@@ -82,3 +82,35 @@ export function FollowUpSection({c, onSaved}: {c: CaseDetail; onSaved: (c: CaseD
     </VStack>
   );
 }
+
+/** The follow-ups and open questions of the AI run the analyst accepted last, with each follow-up's why. Host and
+ * user follow-ups have no row in the table above, so they are only shown here (issue #79). */
+export function AiResultSection({c}: {c: CaseDetail}) {
+  const r = c.ai_result;
+  if (!r || (!r.followups.length && !r.open_questions.length)) return null;
+  return (
+    <VStack gap={2}>
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <Heading level={4} accessibilityLevel={3}>From the AI investigation</Heading>
+        <Badge variant="purple" label={`${r.kind === 'edited' ? 'Edited' : 'Accepted'} · run #${r.run}`} />
+      </HStack>
+      {r.followups.length > 0 && <VStack gap={2}>
+        <Text weight="semibold">Follow-up per indicator</Text>
+        {r.followups.map((f, i) => (
+          <VStack key={i} gap={0.5}>
+            <HStack gap={2} vAlign="center" wrap="wrap">
+              <ActionBadge action={f.action} />
+              <Token size="sm" label={`${f.kind ? `${f.kind}: ` : ''}${f.value}`} />
+              {!f.applied && <Text type="supporting" color="secondary">not in the report's Action column</Text>}
+            </HStack>
+            {f.why && <Text type="supporting" color="secondary">{f.why}</Text>}
+          </VStack>
+        ))}
+      </VStack>}
+      {r.open_questions.length > 0 && <VStack gap={1}>
+        <Text weight="semibold">Open questions</Text>
+        {r.open_questions.map((q, i) => <Text key={i} type="supporting">{i + 1}. {q}</Text>)}
+      </VStack>}
+    </VStack>
+  );
+}

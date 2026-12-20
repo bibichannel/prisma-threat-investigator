@@ -7,6 +7,7 @@ import {Card} from '@astryxdesign/core/Card';
 import {Badge} from '@astryxdesign/core/Badge';
 import {Icon} from '@astryxdesign/core/Icon';
 import {Link} from '@astryxdesign/core/Link';
+import {List, ListItem} from '@astryxdesign/core/List';
 import {StopIcon} from '@heroicons/react/24/solid';
 import type {Status, Tier} from './api';
 
@@ -74,5 +75,21 @@ export function FollowUpBadges({recurring, newSince}: {recurring: boolean; newSi
       {recurring && <Badge variant="error" label="Recurring" />}
       {!recurring && newSince > 0 && <Badge variant="neutral" label={`+${newSince} since verdict`} />}
     </>
+  );
+}
+
+/** A note or AI reasoning: a paragraph, then "- " lines as a bulleted list; other text keeps its line breaks. */
+export function Reasoning({text}: {text: string}) {
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  const points = lines.filter(l => l.startsWith('- ')).map(l => l.slice(2));
+  const paragraph = lines.filter(l => !l.startsWith('- ')).join(' ');
+  if (!points.length) return <div style={{whiteSpace: 'pre-wrap'}}><Text>{text}</Text></div>;
+  return (
+    <VStack gap={2}>
+      {paragraph && <Text>{paragraph}</Text>}
+      <List listStyle="disc" density="compact">
+        {points.map((p, i) => <ListItem key={i} align="first-line" label={<Text>{p}</Text>} />)}
+      </List>
+    </VStack>
   );
 }

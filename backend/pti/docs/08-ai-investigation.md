@@ -117,7 +117,7 @@ The agent's tools, all read-only; the first ones are limited to the case:
 | `web_search` | A web search on a public indicator or threat name, through the provider chosen in Settings |
 | `submit_proposal` | Ends the run with the proposal |
 
-The **proposal** has a verdict (TP resolved, benign, false positive, risk accepted), a confidence (0-100 %), a
+The **proposal** has a verdict (TP resolved, benign, false positive, risk accepted), a
 priority, the reasoning, sources, follow-up actions (the same six actions as the case's follow-up), and at most 3
 open questions. An invalid proposal goes back to the model to fix.
 
@@ -159,6 +159,13 @@ after the run started, a warning says so and the button reads **Accept anyway**:
 The proposed priority is shown for comparison only; the case's priority still comes from its risk score and verdict.
 A proposed follow-up for something that is not an indicator of the case (for example a host name) is not applied;
 the decision lists it as not applied.
+
+After you accept or edit, the case panel shows **From the AI investigation** under Follow-up actions: every
+proposed follow-up with the model's reason, including those on hosts and users that are not in the report's Action
+column, and the open questions. It shows the run you accepted last.
+
+The model also grades its own confidence (0-100 %). The tool keeps that number but does not show it: a model's
+grade of itself is not evidence.
 
 ## Outside knowledge
 
