@@ -139,7 +139,7 @@ export function Settings({tenant}: {tenant: string | null}) {
   );
 }
 
-const MIN_SECRET = 20;
+const MIN_SECRET = 8;
 const SECRET_WARNING = 'Earlier runs and exports will no longer match new ones.';
 
 function PseudonymSecretCard({onMessage}: {onMessage: (m: {ok: boolean; text: string}) => void}) {
@@ -156,7 +156,7 @@ function PseudonymSecretCard({onMessage}: {onMessage: (m: {ok: boolean; text: st
         <Heading level={4} accessibilityLevel={2}>Pseudonymization secret</Heading>
         <Text color="secondary">Turns user names, internal IPs, host, rule and site names into stable aliases in anonymised exports and in everything sent to the AI model. Use the same secret on every machine so aliases match across cases, runs and exports.</Text>
         <HStack gap={3} vAlign="end" wrap="wrap">
-          <TextInput type="password" width={420} label="Secret" value={secret ?? ''} isReadOnly />
+          <TextInput width={600} label="Secret" value={secret ?? ''} isReadOnly />
           <Button label="Copy" isDisabled={!secret} onClick={copy} />
           <Button label="Generate new" onClick={() => setDialog('generate')} />
           <Button variant="ghost" label="Set your own…" onClick={() => setDialog('own')} />
@@ -205,7 +205,7 @@ function OwnSecretDialog({isOpen, onClose, onDone}: {isOpen: boolean; onClose: (
       <VStack gap={4}>
         <DialogHeader title="Set your own secret" onOpenChange={o => !o && onClose()}
           subtitle="Paste the secret used on another machine to get the same aliases there." />
-        <TextInput type="password" label="Secret" value={value} onChange={setValue}
+        <TextInput label="Secret" value={value} onChange={setValue}
           description={`At least ${MIN_SECRET} characters (${value.length} now).`}
           status={value && short ? {type: 'error', message: `At least ${MIN_SECRET} characters`} : undefined} />
         <Banner status="warning" collapsible={false} title="Every alias changes" description={SECRET_WARNING} />

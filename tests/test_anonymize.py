@@ -95,12 +95,18 @@ def test_names_written_by_hand_are_replaced_without_touching_public_indicators(c
 SECRET_URL = "/api/settings/pseudonymization"
 
 
-def test_a_secret_shorter_than_20_characters_is_refused(client):
+def test_a_secret_shorter_than_8_characters_is_refused(client):
     before = client.get(SECRET_URL).json()["secret"]
-    r = client.put(SECRET_URL, json={"secret": "too-short-secret"})
+    r = client.put(SECRET_URL, json={"secret": "7-chars"})
     assert r.status_code == 422
-    assert "at least 20 characters" in r.json()["detail"]
+    assert "at least 8 characters" in r.json()["detail"]
     assert client.get(SECRET_URL).json()["secret"] == before
+
+
+def test_a_secret_of_8_characters_is_accepted(client):
+    r = client.put(SECRET_URL, json={"secret": "8-chars!"})
+    assert r.status_code == 200
+    assert client.get(SECRET_URL).json()["secret"] == "8-chars!"
 
 
 @contextmanager
