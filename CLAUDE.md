@@ -25,4 +25,5 @@ The five default triage roles, label string equal to role name. See `docs/agents
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root, created lazily. See `docs/agents/domain.md`.
+Single-context. Glossary: `backend/pti/docs/09-glossary.md` (also the in-app Help page; no root `GLOSSARY.md`).
+`docs/adr/` at the repo root, created lazily. See `docs/agents/domain.md`.
