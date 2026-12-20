@@ -374,11 +374,25 @@ stable aliases (user-xxxxxx, net-xxxxxx.h-xxxxxx, host-xxxxxx.internal, rule-xxx
 has the same alias in every case; two addresses with the same net- part are in the same subnet. Use the aliases as \
 they are; do not guess real names.
 - Public indicators (internet IPs, external domains, URLs, hashes) are real.
-- Cite the log IDs (L-xxxxxxxx) your reasoning rests on, and the URL of each outside source in sources.
+- Put the URL of each outside source you rely on in sources.
 - Verdicts: tp_resolved (a real threat), benign (real activity, harmless), false_positive (the signature fired \
 wrongly), risk_accepted (a known, accepted risk). Priority: P1 act now, P2 today, P3 low.
-- Follow-up actions per indicator: Block, Clean host, Investigate, Further review, Tune policy, No action.
-- Be brief. When you have enough evidence, call submit_proposal; always finish with it."""
+- Follow-up actions per indicator: Block, Clean host, Investigate, Further review, Tune policy, No action. List \
+only indicators that need a next action: leave out No action, and do not propose Block for an indicator the \
+firewall already blocked or sinkholed in every log of the case.
+- When you have enough evidence, call submit_proposal; always finish with it.
+
+How to write the proposal (the analyst skims it):
+- reasoning is 2 to 5 bullets, one per line, each starting with "- ". Each bullet is one plain, short sentence \
+with a concrete fact (counts, dates, engines, what the firewall did). Put the most decisive fact first.
+- Write full sentences, not "Label: item, item" lists.
+- Do not cite log IDs (L-xxxxxxxx) or case IDs (CASE-xxxxxx): the analyst sees the logs. Name related cases by \
+their indicators, e.g. "the same user queried backgroundsnow.top and weepylack.com, both confirmed threats".
+- Write verdicts in words (true positive, false positive), never their codes.
+- Never use an em dash or en dash; use a comma, a period or parentheses. No "not X but Y" constructions, no \
+groups of three for rhythm, no inflated words (crucial, pivotal, robust, comprehensive, notably, underscore, \
+landscape), no closing summary sentence that repeats the bullets.
+- Each follow-up "why" and each open question is one short sentence. At most 3 open questions."""
 
 _FILTERS = {"action": "action", "source": "source_address", "destination": "destination_address"}
 
@@ -424,7 +438,8 @@ TOOLS = [
          "verdict": {"type": "string", "enum": list(verdicts.VERDICTS)},
          "confidence": {"type": "integer", "minimum": 0, "maximum": 100},
          "priority": {"type": "string", "enum": list(PRIORITIES)},
-         "reasoning": {"type": "string", "description": "Why, citing log IDs (L-xxxxxxxx) and sources."},
+         "reasoning": {"type": "string", "description": "2 to 5 bullets, one per line, each \"- \" and one plain "
+                       "sentence with a concrete fact. No log or case IDs, no dashes."},
          "sources": {"type": "array", "items": {"type": "object", "properties": {
              "title": {"type": "string"}, "url": {"type": "string"}}, "required": ["title", "url"]}},
          "followups": {"type": "array", "items": {"type": "object", "properties": {
@@ -475,7 +490,9 @@ def validate_proposal(p) -> list[str]:
     if p.get("priority") not in PRIORITIES:
         errors.append("priority must be P1, P2 or P3")
     if not isinstance(p.get("reasoning"), str) or not p["reasoning"].strip():
-        errors.append("reasoning must be a non-empty text citing log IDs")
+        errors.append("reasoning must be 2 to 5 bullets")
+    else:
+        errors += _writing_errors(p)
     sources = p.get("sources", [])
     if not isinstance(sources, list) or not all(isinstance(s, dict) and isinstance(s.get("title"), str)
                                                 and isinstance(s.get("url"), str) for s in sources):
@@ -495,13 +512,83 @@ def validate_proposal(p) -> list[str]:
     return errors
 
 
-def clean_proposal(p: dict) -> dict:
+MAX_BULLETS = 5
+BULLET_MAX = 240  # characters: one short sentence
+MAX_QUESTIONS = 3
+_MARKUP = re.compile(r"<\s*/?\s*(?:parameter|invoke|function_calls|antml)\b|\"\s*,\s*\n\s*<", re.I)
+_CASE_ID = re.compile(r"\bCASE-\d+", re.I)
+_LABEL = re.compile(r"^[^:]{1,40}:\s")  # "Intel is weak: VT 1/92, ..." (a time such as 03:08 has no space after)
+_LOG_IDS_IN_BRACKETS = re.compile(r"\s*\((?:see\s+)?L-[0-9a-f]+(?:\s*(?:,|and)\s*L-[0-9a-f]+)*(?:\s*,?\s*et al\.?)?\)",
+                                  re.I)
+_LOG_IDS = re.compile(r"\bL-[0-9a-f]+(?:\s*(?:,|and)\s*L-[0-9a-f]+)*(?:\s*,?\s*et al\.?)?", re.I)
+# a list marker; "1. " needs the space, so a line that starts with an IP or a number keeps it
+_BULLET_MARK = re.compile(r"^\s*(?:[-*\u2022\u2013\u2014]\s*|\d{1,2}[.)]\s+)")
+VERDICT_WORDS = {"tp_resolved": "true positive", "false_positive": "false positive", "risk_accepted": "risk accepted"}
+
+
+def tidy(text: str) -> str:
+    """One line of proposal text without log IDs, dashes or verdict codes (issue #66)."""
+    text = _LOG_IDS_IN_BRACKETS.sub("", text)
+    text = _LOG_IDS.sub("the logs", text)
+    text = re.sub(r"(?<=\d)\s*[\u2013\u2014]\s*(?=\d)", "-", text)  # 2025-2026
+    text = re.sub(r"\s*[\u2013\u2014]\s*", ", ", text)
+    for code, words in VERDICT_WORDS.items():
+        text = re.sub(rf"\b{code}\b", words, text)
+    text = re.sub(r"\s+([,;)])", r"\1", text)
+    text = re.sub(r"\s+([.:])(?=\s|$)", r"\1", text)  # not before ".js" or ".top"
+    text = re.sub(r",\s*,", ",", text)
+    return re.sub(r"[ \t]{2,}", " ", text).strip()
+
+
+def bullets(text: str) -> list[str]:
+    return [b for b in (tidy(_BULLET_MARK.sub("", line)) for line in text.splitlines()) if b]
+
+
+def _texts(p: dict) -> list[str]:
+    fups = p.get("followups") if isinstance(p.get("followups"), list) else []
+    qs = p.get("open_questions") if isinstance(p.get("open_questions"), list) else []
+    return [p.get("reasoning") or "", *[str(f.get("why") or "") for f in fups if isinstance(f, dict)],
+            *[q for q in qs if isinstance(q, str)]]
+
+
+def _writing_errors(p: dict) -> list[str]:
+    if any(_MARKUP.search(t) for t in _texts(p)):
+        return ["the proposal contains tool-call markup (e.g. <parameter>); send plain text fields only"]
+    errors = []
+    lines = bullets(p["reasoning"])
+    if not lines:
+        errors.append("reasoning is empty once log IDs are removed: write 2 to 5 bullets with the facts")
+    if len(lines) > MAX_BULLETS:
+        errors.append(f"reasoning has {len(lines)} bullets; use at most {MAX_BULLETS}")
+    long = [b for b in lines if len(b) > BULLET_MAX]
+    if long:
+        errors.append(f"a reasoning bullet is too long ({len(long[0])} characters, at most {BULLET_MAX}): write one "
+                      "short sentence per bullet, the most decisive fact first")
+    if any(_LABEL.match(b) for b in lines):
+        errors.append('write each bullet as one plain sentence, not "Label: item, item"')
+    if _CASE_ID.search(p["reasoning"]):
+        errors.append("do not cite case IDs; name related cases by their indicators (domains, IPs, hashes)")
+    return errors
+
+
+def needs_action(f: dict, case: dict, p: Pseudonymizer) -> bool:
+    """Whether a proposed follow-up asks for something: Block on an indicator the firewall already blocked or
+    sinkholed in every log changes nothing, and No action counts only where it overrides another action."""
+    row = next((r for r in case["followup"]["rows"] if r["target"] == p.restore(f["value"])), None)
+    if f["action"] == "No action":
+        return row is not None and row["action"] != "No action"
+    return not (f["action"] == "Block" and row is not None and row.get("already_blocked"))
+
+
+def clean_proposal(p: dict, keep=lambda f: f["action"] != "No action") -> dict:
+    """The proposal as stored: tidy text, reasoning as "- " bullets, and only the follow-ups `keep` accepts."""
+    fups = [{"kind": str(f.get("kind") or ""), "value": f["value"], "action": f["action"],
+             "why": tidy(str(f.get("why") or ""))} for f in p.get("followups", [])]
     return {"verdict": p["verdict"], "confidence": int(round(p["confidence"])), "priority": p["priority"],
-            "reasoning": p["reasoning"].strip(),
+            "reasoning": "\n".join(f"- {b}" for b in bullets(p["reasoning"])),
             "sources": [{"title": s["title"], "url": s["url"]} for s in p.get("sources", [])],
-            "followups": [{"kind": str(f.get("kind") or ""), "value": f["value"], "action": f["action"],
-                           "why": str(f.get("why") or "")} for f in p.get("followups", [])],
-            "open_questions": list(p.get("open_questions", []))}
+            "followups": [f for f in fups if keep(f)],
+            "open_questions": [q for q in (tidy(q) for q in p.get("open_questions", [])) if q][:MAX_QUESTIONS]}
 
 
 def log_id(dedup_key: str | None) -> str:
@@ -998,7 +1085,7 @@ class Runner:
                 if b.name == "submit_proposal":
                     errors = validate_proposal(b.input)
                     if not errors:
-                        sent = clean_proposal(b.input)
+                        sent = clean_proposal(b.input, keep=lambda f: needs_action(f, tools.case, p))
                         record.update(summary=f"{sent['verdict']} · {sent['confidence']}%",
                                       ms=round((time.monotonic() - started) * 1000))
                         state["calls"].append(record)

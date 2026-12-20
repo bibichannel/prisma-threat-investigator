@@ -113,8 +113,19 @@ The agent's tools, all read-only; the first ones are limited to the case:
 | `submit_proposal` | Ends the run with the proposal |
 
 The **proposal** has a verdict (TP resolved, benign, false positive, risk accepted), a confidence (0-100 %), a
-priority, the reasoning with the log IDs it rests on, sources, a follow-up action per indicator (the same six
-actions as the case's follow-up), and open questions. An invalid proposal goes back to the model to fix.
+priority, the reasoning, sources, follow-up actions (the same six actions as the case's follow-up), and at most 3
+open questions. An invalid proposal goes back to the model to fix.
+
+It is written to be skimmed:
+
+- **The reasoning is 2 to 5 bullets**, each one plain sentence of at most 240 characters with a concrete fact. A
+  paragraph, no bullet left once log IDs are removed, more than 5 bullets, a too-long bullet, a "Label: item, item" bullet, a case ID (related cases are
+  named by their indicators) or leftover tool-call markup is refused, and the model writes it again.
+- **The tool cleans the text** before storing it: log IDs are removed (the case shows the logs), em and en dashes
+  become commas (a range such as 2025-2026 keeps a hyphen), and verdict codes become words (true positive).
+- **Only follow-ups that need a next action are kept**: Block is dropped for an indicator the firewall already
+  blocked or sinkholed in every log of the case, and No action is kept only where it overrides another suggested
+  action for that indicator.
 
 Each run records the model, input, output, cache-write and cache-read tokens, the prices at the time, the cost, the
 duration and every tool call. Earlier runs of the case stay listed, so you can run the same case on another model

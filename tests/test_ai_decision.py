@@ -33,10 +33,10 @@ def test_accept_sets_status_note_and_followups_marked_ai_assisted(client, model,
     case = client.get(f"/api/cases/{case_id}").json()
     assert case["status"] == "tp_resolved"
     event = case["events"][-1]
-    assert event["status"] == "tp_resolved" and event["note"] == "Sinkholed lookups of a malicious domain (L-1)."
+    assert event["status"] == "tp_resolved" and event["note"] == "- Sinkholed lookups of a malicious domain."
     assert event["by"] == "analyst-zed" and event["ai_run"] == run["id"]
     fu = row(case, "evil-cdn.test")
-    assert fu["action"] == "Block" and fu["overridden"]
+    assert fu["action"] == "Investigate" and fu["overridden"]
 
 
 def test_reject_needs_a_reason_and_leaves_the_case_unchanged(client, model):
@@ -93,9 +93,9 @@ def test_edit_applies_the_edited_values_and_stores_what_changed(client, model):
     d = r.json()["decision"]
     assert d["kind"] == "edited"
     assert d["edits"] == {"verdict": {"from": "tp_resolved", "to": "benign"},
-                          "note": {"from": "Sinkholed lookups of a malicious domain (L-1).",
+                          "note": {"from": "- Sinkholed lookups of a malicious domain.",
                                    "to": "Our CDN health check."},
-                          "followups": [{"value": "evil-cdn.test", "from": "Block", "to": "No action"}]}
+                          "followups": [{"value": "evil-cdn.test", "from": "Investigate", "to": "No action"}]}
     case = client.get(f"/api/cases/{case_id}").json()
     assert case["status"] == "benign"
     assert case["events"][-1]["note"] == "Our CDN health check." and case["events"][-1]["ai_run"] == run["id"]
@@ -106,7 +106,7 @@ def test_an_edit_that_changes_only_the_verdict_records_just_that(client, model):
     case_id, run = a_proposal(client, model)
     d = decide(client, run["id"], decision="edit", edits={"verdict": "false_positive"}).json()["decision"]
     assert d["kind"] == "edited" and list(d["edits"]) == ["verdict"]
-    assert row(client.get(f"/api/cases/{case_id}").json(), "evil-cdn.test")["action"] == "Block"
+    assert row(client.get(f"/api/cases/{case_id}").json(), "evil-cdn.test")["action"] == "Investigate"
 
 
 def test_edit_rejects_unknown_values(client, model):
@@ -121,11 +121,11 @@ def test_edit_rejects_unknown_values(client, model):
 
 
 def test_a_proposed_followup_for_no_indicator_of_the_case_is_not_applied(client, model):
-    followups = [{"kind": "domain", "value": "evil-cdn.test", "action": "Block", "why": "Known bad."},
+    followups = [{"kind": "domain", "value": "evil-cdn.test", "action": "Investigate", "why": "Known bad."},
                  {"kind": "host", "value": "laptop-17", "action": "Clean host", "why": "Scan it."}]
     case_id, run = a_proposal(client, model, followups=followups)
     d = decide(client, run["id"], decision="accept").json()["decision"]
-    assert d["applied"]["followups"] == [{"kind": "domain", "value": "evil-cdn.test", "action": "Block"}]
+    assert d["applied"]["followups"] == [{"kind": "domain", "value": "evil-cdn.test", "action": "Investigate"}]
     assert d["applied"]["skipped"] == [{"kind": "host", "value": "laptop-17", "action": "Clean host"}]
     assert [r["target"] for r in client.get(f"/api/cases/{case_id}").json()["followup"]["rows"]] == ["evil-cdn.test"]
 

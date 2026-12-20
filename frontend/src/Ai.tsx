@@ -354,7 +354,7 @@ function Proposal({p, c}: {p: AiProposal; c: CaseDetail}) {
       </HStack>
       <VStack gap={1}>
         <Text weight="semibold">Reasoning</Text>
-        <div style={{whiteSpace: 'pre-wrap'}}><Text>{p.reasoning}</Text></div>
+        <Reasoning text={p.reasoning} />
         {p.sources.length > 0 && <HStack gap={1} wrap="wrap">
           {p.sources.map((s, i) => <Citation key={`${s.url}-${i}`} number={i + 1} source={safeSource(s)} />)}
         </HStack>}
@@ -591,5 +591,19 @@ function ExportRuns({u, models}: {u: AiMonthUsage; models: string[]}) {
         </VStack>
       </Dialog>
     </>
+  );
+}
+
+
+/** The proposal's reasoning: "- " bullets as a list (issue #66); older runs' paragraphs as they were. */
+function Reasoning({text}: {text: string}) {
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  if (!lines.length || !lines.every(l => l.startsWith('- '))) {
+    return <div style={{whiteSpace: 'pre-wrap'}}><Text>{text}</Text></div>;
+  }
+  return (
+    <ul style={{margin: 0, paddingLeft: 20}}>
+      {lines.map((l, i) => <li key={i}><Text>{l.slice(2)}</Text></li>)}
+    </ul>
   );
 }
