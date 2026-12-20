@@ -27,7 +27,7 @@ MIN_LEARNED = 3  # shorter learned values are too likely to hit unrelated words
 _IP_PORT = re.compile(r"^\[?([0-9a-fA-F:.]+)\]?:\d+$")
 
 
-MIN_SECRET = 20
+MIN_SECRET = 8
 
 
 class InvalidSecret(ValueError):

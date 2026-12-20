@@ -142,8 +142,8 @@ skipped and rows too old for the retention window.
 - **Internal domain suffixes**: the customer's AD and intranet domains. Indicators under them are never sent out.
 - **Customer IP ranges**: the customer's own public ranges. Never sent out, and anonymised in exports. Fill this in
   before sharing anonymised files.
-- **Pseudonymization secret**: the key behind every alias in anonymised exports, shown masked. Copy it to get the
-  same aliases on another installation, generate a new one, or set your own (at least 20 characters). Changing it
+- **Pseudonymization secret**: the key behind every alias in anonymised exports, shown in plain text. Copy it to get the
+  same aliases on another installation, generate a new one, or set your own (at least 8 characters). Changing it
   changes every alias from then on. See [Data and privacy](#docs/data).
 - **TLS verification**: how lookups check certificates (system trust store, a custom CA bundle, or off as a
   temporary workaround behind a TLS-inspecting proxy). See [Enrichment](#docs/enrichment).

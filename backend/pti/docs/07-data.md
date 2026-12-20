@@ -45,12 +45,12 @@ address.
 ### Pseudonymization secret
 
 Aliases are derived from a secret kept in the local database (keyed HMAC), so nobody can turn an alias back into
-the name without it. Settings → **Pseudonymization secret** shows it masked, with:
+the name without it. Settings → **Pseudonymization secret** shows it in plain text, with:
 
 - **Copy**, to carry it to another installation: the same secret gives the same aliases there, so files from both
   can be cross-referenced;
 - **Generate new**, a fresh random secret;
-- **Set your own…**, any text of at least 20 characters.
+- **Set your own…**, any text of at least 8 characters.
 
 Changing the secret changes every alias in every export made afterwards; files exported earlier keep their old
 aliases and no longer match new ones. The secret is never written into any export or report.
