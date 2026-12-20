@@ -160,9 +160,11 @@ The proposed priority is shown for comparison only; the case's priority still co
 A proposed follow-up for something that is not an indicator of the case (for example a host name) is not applied;
 the decision lists it as not applied.
 
-After you accept or edit, each indicator row under Follow-up actions whose action came from the run also shows the
-model's reason for it. Below, **From the AI investigation** shows what that table cannot hold: actions on hosts and
-users (they are not indicators, so they are not in the report's Action column) and the open questions. Both come
+Accepting applies the indicator follow-ups: you do not pick them again. Each indicator row under Follow-up actions
+whose action came from the run carries an **Applied from AI run #n** badge and the model's reason, and it is what the
+report's Action column shows; change it in the row's selector if you disagree. Below, **From the AI investigation** shows what that table cannot hold, for reference only:
+actions on hosts and users (they are not indicators, so nothing is applied and they are not in the report's Action
+column) and the open questions. Both come
 from the run you accepted last.
 
 The model also grades its own confidence (0-100 %). The tool keeps that number but does not show it: a model's

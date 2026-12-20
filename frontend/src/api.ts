@@ -27,6 +27,8 @@ export type Evidence = Record<string, string | null> & {flow?: string[]};
 export const ACTIONS = ['Block', 'Clean host', 'Investigate', 'Further review', 'Tune policy', 'No action'] as const;
 export type Action = typeof ACTIONS[number];
 export type FollowupRow = {type: IocType; target: string; action: Action; suggested: Action; overridden: boolean;
+  /** the AI run whose accepted proposal set this action, null when the tool or the analyst set it */
+  ai_run: number | null;
   already_blocked: boolean; allowed_logs: number; logs: number; reason: string;
   still_allowed: {since: string; logs: number} | null};
 export type CaseDetail = Case & {

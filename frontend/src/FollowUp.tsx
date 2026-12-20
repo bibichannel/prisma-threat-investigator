@@ -53,11 +53,11 @@ export function ActionPicker({c, row, onSaved}: {c: CaseDetail; row: FollowupRow
   );
 }
 
-/** The AI's reason for a row's action, when the action came from the accepted AI run and is still in place. */
+/** The AI's reason for a row's action, when the action was set by accepting the AI run and is still in place. */
 function aiWhy(c: CaseDetail, row: FollowupRow): string | null {
   const r = c.ai_result;
-  const f = r?.followups.find(f => f.applied && f.value === row.target && f.action === row.action);
-  return r && f?.why && row.overridden ? `AI run #${r.run}: ${f.why}` : null;
+  if (!r || row.ai_run !== r.run) return null;
+  return r.followups.find(f => f.applied && f.value === row.target && f.action === row.action)?.why || null;
 }
 
 /** Variant A: a section of its own, one row per indicator. */
@@ -82,8 +82,9 @@ export function FollowUpSection({c, onSaved}: {c: CaseDetail; onSaved: (c: CaseD
             <ActionPicker c={c} row={r} onSaved={onSaved} />
             <Token size="sm" label={`${r.type}: ${r.target}`} />
             <FirewallFacts row={r} />
+            {r.ai_run != null && <Badge variant="purple" label={`Applied from AI run #${r.ai_run}`} />}
           </HStack>
-          {aiWhy(c, r) && <Text type="supporting">{aiWhy(c, r)}</Text>}
+          {aiWhy(c, r) && <Text type="supporting">AI: {aiWhy(c, r)}</Text>}
           <Text type="supporting" color="secondary">{r.reason}</Text>
         </VStack>
       ))}
@@ -106,8 +107,8 @@ export function AiResultSection({c}: {c: CaseDetail}) {
       </HStack>
       {others.length > 0 && <VStack gap={2}>
         <VStack gap={0.5}>
-          <Text weight="semibold">Hosts and users</Text>
-          <Text type="supporting" color="secondary">For the analyst; not indicators, so not in the report's Action column.</Text>
+          <Text weight="semibold">Hosts and users (reference only)</Text>
+          <Text type="supporting" color="secondary">Nothing here was applied: hosts and users are not indicators, so they have no row above and are not in the report's Action column.</Text>
         </VStack>
         {others.map((f, i) => (
           <VStack key={i} gap={0.5}>

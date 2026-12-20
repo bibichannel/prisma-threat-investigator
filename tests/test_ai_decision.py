@@ -37,6 +37,7 @@ def test_accept_sets_status_note_and_followups_marked_ai_assisted(client, model,
     assert event["by"] == "analyst-zed" and event["ai_run"] == run["id"]
     fu = row(case, "evil-cdn.test")
     assert fu["action"] == "Investigate" and fu["overridden"]
+    assert fu["ai_run"] == run["id"] and fu["reason"].startswith(f"Set by accepting AI run #{run['id']}; the tool suggested")
 
 
 def test_reject_needs_a_reason_and_leaves_the_case_unchanged(client, model):

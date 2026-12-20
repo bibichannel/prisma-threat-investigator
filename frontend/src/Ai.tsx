@@ -328,7 +328,7 @@ function DecisionView({d}: {d: AiDecision}) {
         {e?.note && <Text type="supporting">Note changed: {e.note.to || '(empty)'}</Text>}
         {e?.followups?.map(f => <Text key={f.value} type="supporting">Follow-up {f.value}: {f.from ?? 'not set'} → {f.to ?? 'not set'}</Text>)}
         {d.applied && d.applied.skipped.length > 0 && <Text type="supporting" color="secondary">
-          Not applied (no such indicator in the case): {d.applied.skipped.map(f => `${f.value} (${f.action})`).join(', ')}</Text>}
+          Reference only, not applied (not an indicator of the case): {d.applied.skipped.map(f => `${f.value} (${f.action})`).join(', ')}</Text>}
       </VStack>
     </Card>
   );
