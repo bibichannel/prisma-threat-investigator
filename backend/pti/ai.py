@@ -510,7 +510,7 @@ def tools_for(provider: str) -> list[dict]:
 # (Claude Haiku 4.5 and gateways that emulate search the way Claude Code asks for it know only that one), then the
 # newer one if the gateway refuses it
 SEARCH_TOOL_TYPES = ("web_search_20250305", "web_search_20260318")
-SEARCH_MAX_TOKENS = 1024
+SEARCH_MAX_TOKENS = 512  # the agent gets a short answer; a model that answers instead of searching stops early
 ANSWER_CHARS = 1200  # characters of the search model's answer passed on
 SEARCH_REQUEST = """Search the web once for: {query}
 
@@ -560,11 +560,12 @@ def gateway_search(client, model: str, query: str) -> dict:
     answer = _short(" ".join(b.text for b in response.content if b.type == "text").strip(), ANSWER_CHARS)
     billed = billed_searches(use)
     out = {"model": model, "hits": hits, "answer": answer, "usage": used,
-           "searches": billed if billed is not None else int(ran), "error": None}
+           "searches": billed if billed is not None else int(ran), "error": None, "no_search": False}
     if errors:
         out["error"] = (f"The web search on {model} failed ({', '.join(errors)}): no search result came back. Try "
                         "another query later.")
     elif not ran:
+        out["no_search"] = True  # this model does not search through this gateway: no point asking it again
         out["error"] = (f"No search result came back: {model} answered without running a web search through the "
                         "gateway. Pick a Claude model as the search model in Settings, or another web search "
                         "provider.")
@@ -1097,10 +1098,19 @@ class Runner:
         searcher = search_model(con, price["name"])
         search_price = next((m for m in models(con) if m["name"] == searcher), price)
 
+        unavailable: list[str] = []  # set once the search model answers without searching (issue #75)
+
         def gateway(query: str) -> dict:
             """One web search on the search model through the same gateway client. Its tokens and cost go to the
             run (priced at the search model's prices) even when it brings back no result, which is then an error."""
+            if unavailable:
+                raise RuntimeError(f"Web search is unavailable for this run: {unavailable[0]} does not run web "
+                                   "searches through this gateway (no search result came back earlier). Go on "
+                                   "without it. To search, pick a search model that searches (e.g. a Claude "
+                                   "model) in Settings, or another web search provider.")
             found = gateway_search(client, searcher, query)
+            if found["no_search"]:
+                unavailable.append(searcher)
             s = state["search"]
             s["model"] = searcher
             for k, v in found["usage"].items():

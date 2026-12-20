@@ -286,19 +286,37 @@ def test_a_gateway_that_refuses_the_older_search_type_is_asked_once_more_with_th
 def test_a_search_that_brings_back_no_result_is_a_tool_error_not_a_silent_zero(client, model):
     configure(client, models=[*MODELS, CLAUDE], search_model="claude-search-test")
     model.script = [tool_use(("web_search", {"query": "evil-cdn.test"})),
-                    search_reply("evil-cdn.test", searched=False, answer="I cannot browse the web."),
+                    search_reply("evil-cdn.test", error_code="too_many_requests"),
                     tool_use(("web_search", {"query": "evil-cdn.test malware"})),
-                    search_reply("evil-cdn.test malware", error_code="too_many_requests"),
+                    search_reply("evil-cdn.test malware", searched=False, answer="I cannot browse the web."),
                     proposal()]
     run = run_to_end(client, a_case(client))
     assert run["status"] == "done", run
     first, second = [t for t in run["tool_calls"] if t["name"] == "web_search"]
-    assert first["is_error"] and "No search result came back" in first["summary"]
-    assert "claude-search-test" in first["summary"]
-    assert second["is_error"] and "too_many_requests" in second["summary"]
-    sent = tool_result(model, "web_search")
-    assert sent.get("is_error") and "No search result came back" in sent["content"]
+    assert first["is_error"] and "too_many_requests" in first["summary"]
+    assert second["is_error"] and "No search result came back" in second["summary"]  # a provider error: tried again
+    assert "claude-search-test" in second["summary"]
+    assert len(search_requests(model)) == 2
     assert run["web_searches"] == 1  # the search that ran and failed on the provider's side
+
+
+def test_once_the_search_model_does_not_search_later_searches_in_the_run_are_refused_without_a_request(client, model):
+    """Issue #75: a model that answers instead of searching would only spend tokens on every later call."""
+    configure(client)  # the search model is the run's own model
+    model.script = [tool_use(("web_search", {"query": "evil-cdn.test"})),
+                    search_reply("evil-cdn.test", searched=False, answer="From what I know, it is a CDN."),
+                    tool_use(("web_search", {"query": "evil-cdn.test supply chain"})),
+                    tool_use(("web_search", {"query": "evil-cdn.test 2024"})),
+                    proposal()]
+    run = run_to_end(client, a_case(client))
+    assert run["status"] == "done", run
+    calls = [t for t in run["tool_calls"] if t["name"] == "web_search"]
+    assert len(calls) == 3 and all(t["is_error"] for t in calls)
+    assert "No search result came back" in calls[0]["summary"]
+    for t in calls[1:]:
+        assert "unavailable for this run" in t["summary"] and "search model" in t["summary"]
+    assert len(search_requests(model)) == 1
+    assert search_requests(model)[0]["max_tokens"] <= 600
 
 
 def test_search_tokens_and_cost_count_in_the_run_and_the_export_at_the_search_model_prices(client, model):
