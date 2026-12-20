@@ -33,7 +33,7 @@ def test_accept_sets_status_note_and_followups_marked_ai_assisted(client, model,
     case = client.get(f"/api/cases/{case_id}").json()
     assert case["status"] == "tp_resolved"
     event = case["events"][-1]
-    assert event["status"] == "tp_resolved" and event["note"] == "- Sinkholed lookups of a malicious domain."
+    assert event["status"] == "tp_resolved" and event["note"] == "Sinkholed lookups of a malicious domain.\n\n- No connection reached it.\n- Scan the host."
     assert event["by"] == "analyst-zed" and event["ai_run"] == run["id"]
     fu = row(case, "evil-cdn.test")
     assert fu["action"] == "Investigate" and fu["overridden"]
@@ -93,7 +93,7 @@ def test_edit_applies_the_edited_values_and_stores_what_changed(client, model):
     d = r.json()["decision"]
     assert d["kind"] == "edited"
     assert d["edits"] == {"verdict": {"from": "tp_resolved", "to": "benign"},
-                          "note": {"from": "- Sinkholed lookups of a malicious domain.",
+                          "note": {"from": "Sinkholed lookups of a malicious domain.\n\n- No connection reached it.\n- Scan the host.",
                                    "to": "Our CDN health check."},
                           "followups": [{"value": "evil-cdn.test", "from": "Investigate", "to": "No action"}]}
     case = client.get(f"/api/cases/{case_id}").json()

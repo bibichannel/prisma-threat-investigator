@@ -621,15 +621,19 @@ function ExportRuns({u, models}: {u: AiMonthUsage; models: string[]}) {
 }
 
 
-/** The proposal's reasoning: "- " bullets as a list (issue #66); older runs' paragraphs as they were. */
+/** The proposal's reasoning: a summary paragraph, then "- " key points as a list (issues #66, #71). The Astryx
+ * reset removes plain <ul> markers, so the list is an Astryx List. Older runs' paragraphs show as they were. */
 function Reasoning({text}: {text: string}) {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-  if (!lines.length || !lines.every(l => l.startsWith('- '))) {
-    return <div style={{whiteSpace: 'pre-wrap'}}><Text>{text}</Text></div>;
-  }
+  const points = lines.filter(l => l.startsWith('- ')).map(l => l.slice(2));
+  const paragraph = lines.filter(l => !l.startsWith('- ')).join(' ');
+  if (!points.length) return <div style={{whiteSpace: 'pre-wrap'}}><Text>{text}</Text></div>;
   return (
-    <ul style={{margin: 0, paddingLeft: 20}}>
-      {lines.map((l, i) => <li key={i}><Text>{l.slice(2)}</Text></li>)}
-    </ul>
+    <VStack gap={2}>
+      {paragraph && <Text>{paragraph}</Text>}
+      <List listStyle="disc" density="compact">
+        {points.map((p, i) => <ListItem key={i} align="first-line" label={<Text>{p}</Text>} />)}
+      </List>
+    </VStack>
   );
 }

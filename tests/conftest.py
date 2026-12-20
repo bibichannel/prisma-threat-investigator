@@ -158,7 +158,7 @@ def search_reply(query: str, results: list[tuple] | None = None, answer: str = "
 
 
 PROPOSAL = {"verdict": "tp_resolved", "confidence": 82, "priority": "P2",
-            "reasoning": "- Sinkholed lookups of a malicious domain.",
+            "reasoning": "Sinkholed lookups of a malicious domain.\n\n- No connection reached it.\n- Scan the host.",
             "sources": [{"title": "VirusTotal", "url": "https://vt.example/evil"}],
             "followups": [{"kind": "domain", "value": "evil-cdn.test", "action": "Investigate", "why": "Known bad."}],
             "open_questions": ["Which page loads the domain?"]}
