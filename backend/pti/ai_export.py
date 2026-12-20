@@ -98,9 +98,12 @@ def _run(p: Pseudonymizer, case: dict | None, tenant: str | None, run: dict, sen
         "duration_s": run["duration_s"], "started_by": p.named("analyst", run["started_by"]),
         "usage": usage, "tokens": sum(usage.values()), "price_per_mtok": run["price"], "cost_usd": run["cost"],
         "case": _case(p, case),
+        # whether web search ran, and why not (a gateway that refused it); warnings can quote an internal value
+        "web_searches": run["web_searches"], "warnings": [p.text(w) for w in run["warnings"]],
         # inputs and the proposal are what the model sent: already aliased, never the restored real values
         "tool_calls": [{"name": t["name"], "input": t.get("input"), "ms": t.get("ms"), "is_error": t.get("is_error"),
-                        "summary": t.get("summary")} for t in run["tool_calls"]],
+                        "summary": t.get("summary"),
+                        **({"results": t["results"]} if t.get("results") else {})} for t in run["tool_calls"]],
         "proposal": run["proposal_sent"],
         "decision": d and {"kind": d["kind"], "at": d["at"], "by": p.named("analyst", d["by"]),
                            "reason": sent["reason"], "edits": sent["edits"], "applied": sent["applied"]},

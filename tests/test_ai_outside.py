@@ -325,15 +325,46 @@ def test_a_gateway_that_rejects_server_side_search_runs_on_without_it_and_warns(
             raise anthropic.BadRequestError("tools.9: unknown tool type", response=response, body=None)
         return tool_use(("case_summary", {}))
 
-    model.script = [reject_search, reject_search, tool_use(("iocs", {})), proposal()]
+    model.script = [reject_search, reject_search, reject_search, tool_use(("iocs", {})), proposal()]
     run = run_to_end(client, case_id)
     assert run["status"] == "done", run
-    assert len(model.requests) == 4  # the rejected request, its retry, and two more without the server tool
-    assert any(t.get("type", "").startswith("web_search_") for t in model.requests[0]["tools"])
-    for r in model.requests[1:]:
+    # the newer search type, the older one, a retry without, and two more requests without the server tool
+    assert len(model.requests) == 5
+    assert [t["type"] for r in model.requests[:2] for t in r["tools"] if t.get("type", "").startswith("web_search_")] \
+        == ["web_search_20260318", "web_search_20250305"]
+    for r in model.requests[2:]:
         assert not any(t.get("type", "").startswith("web_search_") for t in r["tools"])
         assert "container" not in r and "Web search" not in r["system"][0]["text"]
-    assert any("rejected server-side web search" in w for w in run["warnings"]), run["warnings"]
+    assert [w for w in run["warnings"] if "rejected server-side web search" in w] == [run["warnings"][0]]
+    assert len(run["warnings"]) == 1
+
+
+def test_a_gateway_that_knows_only_the_older_search_type_gets_searches_with_it(client, model):
+    """Claude Haiku 4.5, and gateways that emulate search for other models the way Claude Code uses it, know only
+    web_search_20250305."""
+    import anthropic
+    import httpx
+    configure(client)
+    case_id = a_case(client)
+
+    def only_old_search(answer):
+        def reply_(kwargs):
+            if any(t.get("type") == "web_search_20260318" for t in kwargs["tools"]):
+                response = httpx.Response(400, request=httpx.Request("POST", "https://gateway.test/v1/messages"))
+                raise anthropic.BadRequestError("tools.9: unknown tool type", response=response, body=None)
+            return answer
+        return reply_
+
+    searched = {"content": gateway_search("evil-cdn.test compromise", [("CDN report", "https://news.example/cdn")]),
+                "stop_reason": "pause_turn", "usage": usage()}
+    model.script = [only_old_search(searched), only_old_search(searched), only_old_search(proposal())]
+    run = run_to_end(client, case_id)
+    assert run["status"] == "done", run
+    types = [[t["type"] for t in r["tools"] if t.get("type", "").startswith("web_search_")] for r in model.requests]
+    assert types == [["web_search_20260318"], ["web_search_20250305"], ["web_search_20250305"]]
+    assert "Web search" in model.requests[2]["system"][0]["text"]
+    assert run["web_searches"] == 1 and run["warnings"] == []
+    assert [t["summary"] for t in run["tool_calls"] if t["name"] == "web_search"] == ["gateway · 1 result"]
 
 
 def test_a_request_rejected_without_server_search_still_fails_the_run(client, model):

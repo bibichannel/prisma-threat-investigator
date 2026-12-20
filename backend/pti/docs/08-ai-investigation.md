@@ -76,7 +76,9 @@ the same file; leave out `month` for every month and `model` for every model.
 - **Every other line** is one run (`"record": "run"`), oldest first: run and case ID, the tenant's alias, the case
   (tier, score, category, threat, log count, days, actions, MITRE, status, as it is at export time), model, status,
   error, start, end and duration, the four token counts, the prices used, the cost, each tool call (name, input as
-  the model sent it, milliseconds, error or not, a short summary with counts), the proposal as the model sent it,
+  the model sent it, milliseconds, error or not, a short summary with counts, and for a web search the titles and URLs it returned), how many web searches
+  ran (`web_searches`) and the run's `warnings` (e.g. a gateway that refused web search), the proposal as the model
+  sent it,
   and your decision (accepted, edited with what changed from what to what, or rejected with the reason, when, and
   which follow-ups were applied or not).
 
@@ -154,12 +156,13 @@ about **public indicators** (internet IPs, external domains, URLs, file hashes):
   VirusTotal key from the Enrichment settings) and up to 10 OTX pulse names with their tags for one indicator.
   These calls use the enrichment's HTTP client, so the TLS setting and proxy apply.
 - `web_search` searches the web, at most 5 searches per run, with the provider chosen under **Web search**:
-  - `gateway` (default): the model provider's server-side web search tool (`web_search_20260318`), declared in the
-    request and run by the gateway's provider, not by this tool. Works with Claude models behind a gateway that
-    passes server tools through. A model or gateway without Anthropic server tools (e.g. DeepSeek behind the
-    gateway) answers such a request with HTTP 400: the run then sends the same request once more without the
-    search tool, goes on without web search and shows the warning "This model/gateway rejected server-side web
-    search; ran without web search". Pick another provider to search with such a model.
+  - `gateway` (default): the model provider's server-side web search tool, declared in the request and run by the
+    gateway's provider, not by this tool. The run first declares `web_search_20260318` (Claude 4.6 and later). If
+    the gateway answers HTTP 400, it tries once more with the older `web_search_20250305`, which Claude Haiku 4.5
+    knows and which Claude Code's own web search uses, so a gateway that emulates search for other models usually
+    accepts it. A model or gateway that refuses both (no Anthropic server tools) gets the same request once more
+    without the search tool: the run goes on without web search and shows the warning "This model/gateway rejected
+    server-side web search; ran without web search". Pick another provider to search with such a model.
   - `ddgs`: keyless metasearch with the `ddgs` Python package, through the system proxy (`HTTPS_PROXY`). It is an
     optional dependency: install it with `pip install 'pti[search]'`.
   - `searxng`: a SearXNG instance, e.g. one run inside the company: `<SearXNG URL>/search?format=json&q=…`. The
