@@ -180,7 +180,7 @@ export type Finding = {
   actions: {id: string; text: string; done: string; priority: Tier; gaps: string[]}[];
 };
 export type FindingReview = {
-  findings: Finding[]; coverage: {cases: number; findings: number};
+  findings: Finding[]; coverage: {cases: number; high_p3: number; findings: number};
   warnings: {kind: 'contradiction' | 'no_verdict' | 'partial_month'; finding: string | null; case_ids: string[]; text: string}[];
 };
 export type AllowSignal = 'threat' | 'category' | 'user' | 'domain' | 'url' | 'ip' | 'hash';

@@ -1,7 +1,8 @@
-"""Findings: the P1/P2 cases of a report period grouped by cause, so the customer report tells each story once.
+"""Findings: the cases of a report period grouped by cause, so the customer report tells each story once.
 
 A case is one user and one threat, so one web page that loads a bad domain gives one case per user. A finding puts
-them together. Every P1/P2 case of the period is in exactly one finding; the first rule that matches wins:
+them together. Every P1/P2 case of the period, and every P3 case with High or Critical events, is in exactly one
+finding; the first rule that matches wins:
 
 1. user:     one user looked up DEVICE_DOMAINS or more different malicious domains: the cause is on the device
 2. domain:   the same malicious domain was looked up by several users: the cause is shared
@@ -99,6 +100,7 @@ def _cases(con, period: Period) -> list[dict]:
         p AS (SELECT tenant, entity, category, threat, count(*) AS logs, count(DISTINCT CAST(ts AS DATE)) AS days,
                      min(ts) AS first_ts, max(ts) AS last_ts,
                      count(*) FILTER (WHERE action IN ({allowed})) AS allowed,
+                     count(*) FILTER (WHERE severity IN ({high})) AS high,
                      count(*) FILTER (WHERE action IN ({allowed}) AND severity IN ({high})) AS high_allowed,
                      list(DISTINCT action ORDER BY action) FILTER (WHERE coalesce(action, '') <> '') AS actions,
                      list(DISTINCT severity) FILTER (WHERE severity IS NOT NULL) AS severities
@@ -117,7 +119,8 @@ def _cases(con, period: Period) -> list[dict]:
         c["actions"] = c["actions"] or []
         c["severity"] = max(c.pop("severities") or ["Informational"], key=lambda s: SEV_WEIGHT.get(s, 0))
         c["note"] = notes.get(c["id"], "")
-        c["open"] = c["status"] in OPEN
+        # a P3 case that was stopped is reported, but nobody has to review it
+        c["open"] = c["status"] in OPEN and (c["tier"] != "P3" or c["allowed"] > 0)
         c["is_dns"] = (c["category"] or "").startswith("dns")
         c["domain"] = base_domain(c["threat"].split(":", 1)[1]) if c["is_dns"] and ":" in (c["threat"] or "") else ""
     return out
@@ -135,7 +138,7 @@ def _gap_of(c: dict) -> str | None:
 
 
 def _keys(cases: list[dict], gap_ids: set[str]) -> dict[str, str]:
-    """Case id -> finding key. A P3 case only joins a finding about traffic that was let through."""
+    """Case id -> finding key. A P3 case joins only when it was let through or has High or Critical events."""
     main = [c for c in cases if c["tier"] != "P3"]
     bad = [c for c in main if c["category"] in BAD_DOMAIN and not c["inbound"] and c["domain"]]
     per_user: dict[str, set] = {}
@@ -155,7 +158,7 @@ def _keys(cases: list[dict], gap_ids: set[str]) -> dict[str, str]:
             key = f"gap:{gap}"
         elif c["allowed"] and not c["inbound"]:
             key = "outbound"
-        elif c["tier"] != "P3":
+        elif c["tier"] != "P3" or c["high"]:
             key = f"category:{'inbound' if c['inbound'] else c['category']}"
         else:
             continue
@@ -261,6 +264,17 @@ def _stopped(f: dict) -> str:
     return f"{f['logs'] - f['allowed']:,} of {f['logs']:,} {unit}s were stopped; {f['allowed']:,} let through."
 
 
+def _severe(f: dict, members: list[dict]) -> str:
+    """How many events were High or Critical, and the threats behind most of them."""
+    if not f["high"]:
+        return ""
+    top = Counter()
+    for c in members:
+        top[c["threat"]] += c["high"]
+    names = [name for name, n in top.most_common() if n]
+    return f" {f['high']:,} {'was' if f['high'] == 1 else 'were'} High or Critical: {listed(names)}."
+
+
 def _seen(f: dict) -> str:
     return f" Seen on {f['first']}." if f["first"] == f["last"] else f" Seen from {f['first']} to {f['last']}."
 
@@ -328,10 +342,11 @@ def _texts(f: dict, members: list[dict], gap: dict | None) -> tuple[str, str, st
                 "This traffic left your network, so it matters more than scans from the internet.")
     if f["key"] == "category:inbound":
         return ("Attacks from the internet were stopped",
-                f"{plural(f['logs'], 'event')} against {plural(f['targets'], 'internal system')}. {_stopped(f)}",
+                f"{plural(f['logs'], 'event')} against {plural(f['targets'], 'internal system')}. {_stopped(f)}"
+                f"{_severe(f, members)}",
                 "The firewall did its job. No sign that an attack succeeded.")
     names = listed(list(dict.fromkeys(label(c["category"]) for c in members)))
-    seen = f"{plural(f['logs'], unit)} from {plural(users, 'user or device', 'users or devices')}. {_stopped(f)}{_intel(f)}"
+    seen = f"{plural(f['logs'], unit)} from {plural(users, 'user or device', 'users or devices')}. {_stopped(f)}{_severe(f, members)}{_intel(f)}"
     return (names[:1].upper() + names[1:], seen,
             "Some of it was let through, so it may have reached its target." if f["allowed"]
             else "Nothing was reached. The attempts still show software or a link on the device that asked for it.")
@@ -479,7 +494,9 @@ def build(con, report: dict, found_gaps: list[dict]) -> dict:
     for f in out:
         f["actions"].sort(key=lambda a: a["id"])
     return {"findings": out, "cases": in_finding, "indicators": indicators,
-            "coverage": {"cases": sum(1 for c in in_finding.values() if c["tier"] != "P3"), "findings": len(out)},
+            "coverage": {"cases": sum(1 for c in in_finding.values() if c["tier"] != "P3"),
+                         "high_p3": sum(1 for c in in_finding.values() if c["tier"] == "P3" and c["high"]),
+                         "findings": len(out)},
             "warnings": _warnings(con, period, out, in_finding)}
 
 
@@ -500,7 +517,7 @@ def _finding(con, period, key, members, indicators, gaps, extra_actions, edits) 
          "targets": len({c["entity"] for c in members if c["inbound"]}),
          "entities": sorted(entities),
          "logs": sum(c["logs"] for c in members), "allowed": sum(c["allowed"] for c in members),
-         "high_allowed": sum(c["high_allowed"] for c in members),
+         "high": sum(c["high"] for c in members), "high_allowed": sum(c["high_allowed"] for c in members),
          "first": min((c["first_ts"] for c in members), default=None), "last": max((c["last_ts"] for c in members), default=None),
          "unit": "lookup" if members and all(c["is_dns"] for c in members) else "event",
          "indicators": [i for i in own if i["rows"]],

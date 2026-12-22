@@ -113,8 +113,9 @@ cover every log of the tenant; the month and location filters do not apply to th
 ## Reports
 
 Pick a month, and optionally a Prisma Access location for a site report, to create a **draft** and review it. The
-draft holds every P1 and P2 case that is not benign or a false positive, grouped into **findings**: cases with the same
-cause. A case goes into the first group that fits:
+draft holds every P1 and P2 case, and every P3 case with High or Critical events, that is not benign or a false
+positive. They are grouped into **findings**: cases with the same cause. A stopped P3 case is listed as *stopped, no
+review needed*: it keeps its tier and needs no verdict. A case goes into the first group that fits:
 
 1. **Same user**: one user looked up 3 or more different malicious domains. The cause is on that device.
 2. **Same domain**: two or more users looked up the same malicious domain. The cause is shared.

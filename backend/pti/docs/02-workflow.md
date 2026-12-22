@@ -58,7 +58,7 @@ MITRE technique.
 ## 6. Report
 
 On [Reports](#reports) pick the month (and optionally one Prisma Access location). The tool puts every P1/P2 case
-of the month into a **finding**, so there is no case to pick:
+of the month, and P3 cases with High or Critical threats, into a **finding**, so there is no case to pick:
 
 1. Work through the warnings: notes that contradict the action, cases without a verdict, a month that is not complete.
 2. Go through the findings. Merge two with the same cause, split off a case that is a story of its own, correct the

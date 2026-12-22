@@ -229,3 +229,36 @@ def test_unknown_report(client):
     assert client.get("/api/reports/999/findings").status_code == 404
 
 
+
+
+# ---- High/Critical threats in P3 cases (#85) ---------------------------------------------------------
+
+def one_off(severity="Critical", dst="198.51.100.77", threat="Router Remote Code Execution", **kw):
+    """A blocked attack from the internet seen once on its target: P3 whatever its severity."""
+    return [replace(inbound_blocked()[0], severity=severity, dst=dst, threat=threat, **kw)]
+
+
+def test_high_and_critical_threats_in_p3_cases_are_in_a_finding(client):
+    load(client, one_off() + one_off("Medium", "198.51.100.78") + parked_noise())
+    cases = client.get("/api/cases", params={"tenant": "tenant-a"}).json()
+    assert {c["tier"] for c in cases} == {"P3"}
+    result = review(client, draft(client)["id"])
+    [f] = result["findings"]
+    assert [c["entity"] for c in f["cases"]] == ["Internet → 198.51.100.77"]
+    assert (f["priority"], f["high"], f["high_allowed"]) == ("P3", 1, 0)
+    assert "1 was High or Critical: Router Remote Code Execution." in f["what"]
+    assert result["coverage"] == {"cases": 0, "high_p3": 1, "findings": 1}
+
+
+def test_a_stopped_p3_case_is_not_under_review(client):
+    load(client, one_off())
+    result = review(client, draft(client)["id"])
+    [f] = result["findings"]
+    assert (f["state"], f["open_cases"]) == ("closed", 0)
+    assert "no_verdict" not in {w["kind"] for w in result["warnings"]}
+
+
+def test_a_stopped_high_threat_from_inside_is_reported_by_category(client):
+    load(client, [replace(high_allowed()[0], action="reset-both", category="sql-injection", threat="SQL Injection")])
+    [f] = review(client, draft(client)["id"])["findings"]
+    assert (f["key"], f["priority"], f["high"]) == ("category:sql-injection", "P3", 1)

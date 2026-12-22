@@ -282,3 +282,30 @@ def test_a_case_spanning_months_is_reported_with_the_figures_of_the_report_month
     assert (row["Logs"], row["First seen"], row["Outcome"], row["First seen (ever)"], row["Logs (ever)"]) == (
         2, "2026-11-04 10:00", "Stopped at DNS (sinkhole)", "2026-10-04 10:00", 7)
     assert "2 lookups, all stopped" in text_of(word(client, rid))
+
+
+# ---- High/Critical threats that were stopped (#85) ---------------------------------------------------
+
+def test_word_says_how_many_high_and_critical_events_were_stopped(client):
+    upload(client, to_csv([replace(inbound_blocked()[0], severity="Critical")]))
+    wait_for_enrichment(client)
+    rid = draft(client)["id"]
+    text = text_of(word(client, rid))
+    assert "1 High or Critical event was seen, and it was stopped." in text
+    assert "High/Critical events let through (1 stopped)" in text
+    assert "Attacks from the internet were stopped (F-01): 1 case, 1 event (1 High/Critical), all stopped." in text
+    [row] = table(workbook(client, rid)["Cases"])
+    assert (row["Priority"], row["Severity"], row["Verdict"]) == ("P3", "Critical", "Stopped, no review needed")
+
+
+def test_word_gives_let_through_and_stopped_together(client):
+    upload(client, to_csv(high_allowed() + [replace(high_allowed()[0], action="reset-both", session="1")]))
+    wait_for_enrichment(client)
+    assert "2 High or Critical events got through; 1 was stopped." in text_of(word(client, draft(client)["id"]))
+
+
+def test_word_says_there_were_none_only_when_none_was_seen(client):
+    upload(client, to_csv(parked_noise()))
+    wait_for_enrichment(client)
+    text = text_of(word(client, draft(client)["id"]))
+    assert "No High or Critical threat was seen." in text and "stopped)" not in text
