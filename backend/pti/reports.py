@@ -13,7 +13,7 @@ import re
 from datetime import date
 
 from . import findings, gaps, insights, stats
-from .cases import GROUPED_LOGS
+from .cases import GROUPED_LOGS, SEV_WEIGHT
 from .period import Period
 
 FIELDS = ("title", "narrative", "gap_ids", "edits")
@@ -87,7 +87,7 @@ def list_reports(con, tenant: str | None = None) -> list[dict]:
 
 # ---- content shared by Word and Excel -----------------------------------------------------------
 
-# Threat categories as a reader thinks of them, for the chart on page 1; anything else is "Other"
+# Threat categories as a reader thinks of them; anything else is "Other"
 KINDS = [
     ("Low-value DNS (parked, new, ads)", {"dns-parked", "dns-new-domain", "dns-benign", "dns-adtracking"}),
     ("Malware and C2 domains", {"dns-malware", "dns-c2"}),
@@ -103,20 +103,53 @@ KINDS = [
 MALFORMED = "Malformed requests to the proxy"
 
 
+def _kind(category: str | None, inbound: bool) -> str:
+    if inbound and (category or "").startswith("dns"):
+        return MALFORMED
+    return next((name for name, members in KINDS if category in members), "Other")
+
+
 def kinds(categories: list[dict]) -> list[dict]:
     """Events per kind, stopped and let through, biggest first with "Other" last."""
-    out = {name: [0, 0] for name, _ in KINDS} | {MALFORMED: [0, 0], "Other": [0, 0]}
+    out: dict[str, list[int]] = {}
     for c in categories:
-        kind = next((name for name, members in KINDS if c["category"] in members), "Other")
-        logs, allowed = c["logs"], c["allowed"]
-        if (c["category"] or "").startswith("dns"):
-            out[MALFORMED][0] += c["inbound"] - c["inbound_allowed"]
-            out[MALFORMED][1] += c["inbound_allowed"]
-            logs, allowed = logs - c["inbound"], allowed - c["inbound_allowed"]
-        out[kind][0] += logs - allowed
-        out[kind][1] += allowed
+        inbound, inbound_allowed = c["inbound"], c["inbound_allowed"]
+        for kind, logs, allowed in ((_kind(c["category"], True), inbound, inbound_allowed),
+                                    (_kind(c["category"], False), c["logs"] - inbound, c["allowed"] - inbound_allowed)):
+            row = out.setdefault(kind, [0, 0])
+            row[0] += logs - allowed
+            row[1] += allowed
     rows = [{"kind": k, "stopped": s, "allowed": a} for k, (s, a) in out.items() if s + a]
     return sorted(rows, key=lambda r: (r["kind"] == "Other", -(r["stopped"] + r["allowed"])))
+
+
+def severities(con, period: Period) -> list[dict]:
+    """Per severity, worst first: events, events let through, the main kind of event, and the cases whose most
+    severe event of the period it is. An event without a known severity counts as Informational, as in cases.py."""
+    names = sorted(SEV_WEIGHT, key=SEV_WEIGHT.get, reverse=True)
+    listed = ", ".join(f"'{n}'" for n in names)
+    rank = f"coalesce(list_position([{listed}], g.severity), {len(names)})"
+    out = [{"severity": n, "logs": 0, "allowed": 0, "cases": 0, "review": 0, "kinds": {}} for n in names]
+    allowed = ", ".join(f"'{a}'" for a in stats.ALLOWED)
+    worst: dict[str, tuple[int, str]] = {}
+    for sev, category, inbound, case, tier, logs, let_through in con.execute(f"""
+            WITH g AS ({GROUPED_LOGS} {period.where})
+            SELECT {rank}, g.category, g.inbound, c.id, c.tier, count(*), count(*) FILTER (WHERE g.action IN ({allowed}))
+            FROM g JOIN cases c ON c.tenant = g.tenant AND c.entity = g.entity AND c.category = g.category
+                               AND c.threat = g.threat
+            GROUP BY ALL""", period.params).fetchall():
+        row, kind = out[sev - 1], _kind(category, inbound)
+        row["logs"] += logs
+        row["allowed"] += let_through
+        row["kinds"][kind] = row["kinds"].get(kind, 0) + logs
+        worst[case] = min(worst.get(case, (sev, tier)), (sev, tier))
+    for sev, tier in worst.values():
+        out[sev - 1]["cases"] += 1
+        out[sev - 1]["review"] += tier != "P3"
+    for row in out:
+        found = row.pop("kinds")
+        row["main"] = max(found.items(), key=lambda kv: (kv[1], kv[0])) if found else None
+    return out
 
 
 # What a spreadsheet or Word file cannot hold: control characters, seen in logged URLs and file names
@@ -153,7 +186,8 @@ def content(con, report: dict, logs: bool = False) -> dict:
     out = {"report": report, "month": month_name(dfrom), **result,
            "gaps": selected, "all_gaps": found, "previous_gaps": _previous_gaps(con, tenant, dfrom, loc),
            "reduction": gaps.total_reduction(con, tenant, dfrom, dto, loc, [g["id"] for g in selected]),
-           "stats": st, "kinds": kinds(st["categories"]), "trend": trend, "before": _month_before(trend, dfrom[:7]),
+           "stats": st, "kinds": kinds(st["categories"]),
+           "severities": severities(con, period), "trend": trend, "before": _month_before(trend, dfrom[:7]),
            "days": [d and d.date().isoformat() for d in (first, last)],
            "locations": [s for s in insights.locations(con, tenant, dfrom, dto) if not loc or s["location"] == loc],
            "rising": insights.rising(con, tenant, dfrom[:7], loc), "geo": insights.geo(con, tenant, dfrom, dto, loc)}

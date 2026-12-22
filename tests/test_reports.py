@@ -115,7 +115,6 @@ def test_word_report_is_an_overview_with_actions_and_findings(client):
                    "Reviewed with the customer.", "logs of 2026-11-01 to 2026-11-20", "Done when", "What it means",
                    "Change the security profiles from alert to reset-both", "Rules: Internet Access Rule."):
         assert needle in text, needle
-    assert len([r for r in doc.part.rels.values() if "image" in r.reltype]) == 1
 
 
 def test_word_report_names_no_customer_team_and_no_internal_wording(client):
@@ -338,3 +337,29 @@ def test_the_overview_counts_every_finding_under_review(client):
     assert waiting and any(f["placement"] == "excel" for f in findings(client, rid) if f["state"] == "review")
     assert f"We are still reviewing {('one finding', 'two findings', 'three findings')[waiting - 1]}." in text_of(
         word(client, rid))
+
+
+def test_page_one_shows_events_and_cases_by_severity(client):
+    setup(client)
+    doc = word(client, draft(client)["id"])
+    [t] = [t for t in doc.tables if t.rows[0].cells[0].text == "Severity"]
+    header, *rows = [[c.text for c in r.cells] for r in t.rows]
+    assert header == ["Severity", "Events", "Let through", "Cases", "P1/P2 cases", "Mostly"]
+    assert [r[0] for r in rows] == ["Critical", "High", "Medium", "Low", "Informational", "Total"]
+    by = {r[0]: r for r in rows}
+    cases = client.get("/api/cases", params={"tenant": "tenant-a"}).json()
+    assert by["High"][2] == str(len(high_allowed()))
+    for i in (1, 2, 3, 4):
+        assert int(by["Total"][i]) == sum(int(r[i]) for r in rows[:-1])
+    assert int(by["Total"][1]) == sum(c["log_count"] for c in cases) and int(by["Total"][3]) == len(cases)
+    assert int(by["Total"][4]) == sum(c["tier"] != "P3" for c in cases)
+    assert "Let through: the firewall logged the threat but did not block it (action alert or allow)." in text_of(doc)
+
+
+def test_a_case_counts_once_under_its_most_severe_event(client):
+    events = parked_noise(n=3)
+    upload(client, to_csv([replace(events[0], severity="Critical"), *events[1:]]))
+    wait_for_enrichment(client)
+    [t] = [t for t in word(client, draft(client)["id"]).tables if t.rows[0].cells[0].text == "Severity"]
+    cases = {r.cells[0].text: r.cells[3].text for r in t.rows}
+    assert (cases["Critical"], cases["Low"], cases["Total"]) == ("1", "0", "1")

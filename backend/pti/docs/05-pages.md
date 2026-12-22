@@ -135,8 +135,9 @@ On the review screen:
 
 Then download:
 
-- **Word report** (English, about two pages): the month at a glance, what we need from you (each action with its
-  priority and when it is done), and what we found. A user is named only where the customer must act on that user.
+- **Word report** (English, about two pages): the month at a glance with events and cases by severity, what we need
+  from you (each action with its priority and when it is done), and what we found. A user is named only where the
+  customer must act on that user.
 - **Excel workbook**: Start here, Actions (owner, status, due date and comment are for the customer to fill in),
   Findings, Cases, Indicators, Evidence logs (the newest 2,000 per case, 100,000 in all), Policy changes, Statistics,
   Trend, Locations, Countries, Guide.
