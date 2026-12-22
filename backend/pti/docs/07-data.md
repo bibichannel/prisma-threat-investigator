@@ -4,8 +4,13 @@ The tool handles customer logs, so where data lives and what leaves the machine 
 
 ## Where data lives
 
-Everything is in one local DuckDB file (default `~/.pti/`, change with `pti --db`). There is no server, no login and
-no cloud copy. Back up that file to keep verdicts and history.
+Everything is in one local DuckDB file: `data/pti.duckdb` in the project folder (change with `pti --db`). There is no
+server, no login and no cloud copy. Git ignores the file, so it is never pushed.
+
+- **Moving to another machine:** stop `pti`, copy the project folder with `data/` in it, and install again there.
+- **Sharing the folder:** the file holds customer logs and your API keys. Leave `data/` out of any copy you give away.
+- **Backup:** copy `data/` while `pti` is stopped. Deleting the project folder or running `git clean -fdx` deletes the
+  database too.
 
 Two features send data out, both only when you use them: enrichment sends public indicators to threat-intel
 sources ([Enrichment](#docs/enrichment)), and an AI investigation sends the pseudonymized case to the configured AI

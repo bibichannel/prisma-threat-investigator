@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-BLOCKED_SUFFIXES = {".csv", ".xlsx", ".xls", ".duckdb", ".parquet", ".pkl", ".pcap", ".log"}
+BLOCKED_SUFFIXES = {".csv", ".xlsx", ".xls", ".duckdb", ".wal", ".parquet", ".pkl", ".pcap", ".log"}
 MAX_BYTES = 1_000_000
 ROOT = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
 
