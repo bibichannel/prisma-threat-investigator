@@ -171,6 +171,6 @@ def test_reports_still_build_after_an_accepted_proposal(client, model):
     r = client.post("/api/reports", json={"tenant": "tenant-a", "month": "2026-11"})
     assert r.status_code == 201, r.text
     rid = r.json()["id"]
-    assert case_id in r.text
+    assert case_id in client.get(f"/api/reports/{rid}/findings").text
     assert client.get(f"/api/reports/{rid}/docx").status_code == 200
     assert client.get(f"/api/reports/{rid}/xlsx").status_code == 200

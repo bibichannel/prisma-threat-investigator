@@ -94,7 +94,8 @@ def test_cases_from_before_normalisation_are_merged_keeping_the_verdict(tmp_path
         ("UPDATE cases SET entity = 'CORP\\Bob' WHERE id = ?", [case["id"]]),
         ("UPDATE logs SET source_user = 'CORP\\Bob'", []),
         _legacy_twin(case["id"], "bob@corp.example.test"),
-        ("UPDATE reports SET case_ids = ? WHERE id = ?", [f'["{twin}"]', rid]),
+        ("UPDATE reports SET edits = ? WHERE id = ?",
+         [f'{{"splits": {{"{twin}": "{twin}"}}, "placement": {{"split:{twin}": "word"}}}}', rid]),
     ])
     with _app(path, web, clock) as c:
         [merged] = cases_of(c)
@@ -103,7 +104,8 @@ def test_cases_from_before_normalisation_are_merged_keeping_the_verdict(tmp_path
         assert merged["status"] == "investigating"
         assert merged["log_count"] == 2
         assert [e["note"] for e in detail(c, merged["id"])["events"] if e["note"]] == ["checking"]
-        assert c.get(f"/api/reports/{rid}").json()["case_ids"] == [case["id"]]
+        assert c.get(f"/api/reports/{rid}").json()["edits"] == {
+            "splits": {case["id"]: case["id"]}, "placement": {f"split:{case['id']}": "word"}}
 
 
 def test_ai_runs_of_a_merged_case_move_to_the_kept_case(tmp_path, web, clock):

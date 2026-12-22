@@ -162,9 +162,9 @@ the decision lists it as not applied.
 
 Accepting applies the indicator follow-ups: you do not pick them again. Each indicator row under Follow-up actions
 whose action came from the run carries an **Applied from AI run #n** badge and the model's reason, and it is what the
-report's Action column shows; change it in the row's selector if you disagree. Below, **From the AI investigation** shows what that table cannot hold, for reference only:
-actions on hosts and users (they are not indicators, so nothing is applied and they are not in the report's Action
-column) and the open questions. Both come
+Excel report's Follow-up column shows; change it in the row's selector if you disagree. Below, **From the AI investigation** shows what that table cannot hold, for reference only:
+actions on hosts and users (they are not indicators, so nothing is applied and they are not in the report's
+Follow-up column) and the open questions. Both come
 from the run you accepted last.
 
 The model also grades its own confidence (0-100 %). The tool keeps that number but does not show it: a model's

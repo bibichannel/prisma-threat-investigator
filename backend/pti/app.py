@@ -24,7 +24,7 @@ STATIC = Path(__file__).parent / "static"
 from .columns import SLS_COLUMNS, db_name
 from .period import InvalidPeriod, Period
 from . import anonymize as anonymizer
-from . import ai, ai_export, allowlist, cases, db, docs, enrich, followup, gaps, ingest, insights, packets, reports, retention, search, stats, tenants, topology, verdicts
+from . import ai, ai_export, allowlist, cases, db, docs, enrich, followup, gaps, ingest, insights, packets, report_excel, report_word, reports, retention, search, stats, tenants, topology, verdicts
 
 
 class StatusChange(BaseModel):
@@ -100,10 +100,9 @@ class NewReport(BaseModel):
 
 class ReportChanges(BaseModel):
     title: str | None = None
-    key_points: list[str] | None = None
     narrative: str | None = None
-    case_ids: list[str] | None = None
     gap_ids: list[str] | None = None
+    edits: dict[str, dict] | None = None  # what the analyst changed on the findings, see findings.py
 
 
 def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | bool], httpx.Client] | None = None,
@@ -555,17 +554,25 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     def update_report(rid: int, body: ReportChanges):
         c = con.cursor()
         _report(c, rid)
-        return reports.update(c, rid, body.model_dump(exclude_none=True))
+        try:
+            return reports.update(c, rid, body.model_dump(exclude_none=True))
+        except reports.InvalidReport as e:
+            raise HTTPException(422, str(e)) from e
+
+    @app.get("/api/reports/{rid}/findings")
+    def report_findings(rid: int):
+        c = con.cursor()
+        return reports.review(c, _report(c, rid))
 
     def _report_file(rid: int, kind: str, anon: bool) -> Response:
         c = con.cursor()
         r = _report(c, rid)
-        body = reports.content(c, r)
+        body = reports.content(c, r, logs=kind == "xlsx")
         if anon:
             body = anonymizer.report_content(c, body)
-        data, media = ((reports.to_docx(body), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+        data, media = ((report_word.render(body), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
                        if kind == "docx" else
-                       (reports.to_xlsx(body), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                       (report_excel.render(body), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
         name = reports.filename(r, kind, anonymised=anon)
         return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 

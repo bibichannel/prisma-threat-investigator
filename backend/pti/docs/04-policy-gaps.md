@@ -2,14 +2,14 @@
 
 Cases say what happened to a user. Policy gaps say what the customer should **change** so it stops happening. Each
 gap is a pattern in one tenant's logs for a period (and optionally one Prisma Access location) that points at a
-security policy to tighten. They are shown on [Insights](#insights) and go into the report's recommendations.
+security policy to tighten. They are shown on [Insights](#insights) and become policy changes in the report: G1-G4, G6 and G7 as actions in Word, all of them in the Excel sheet Policy changes.
 
 Every gap comes with:
 
 - **Evidence**: number of logs and their share of the period, users/hosts involved, the firewall rules that matched
   most (up to 5), the threat categories, and up to 10 sample cases.
 - **Recommendation**: the concrete change in Prisma Access.
-- **Effort** (Low/Medium/High for the customer's firewall team) and **expected effect**, used in the report.
+- **Effort** (Low/Medium/High for the customer) and **expected effect**, used in the report.
 - **Expected reduction**: what would have changed in the period if the recommendation had been in place (see
   below), so the customer can rank the fixes by effort against effect.
 

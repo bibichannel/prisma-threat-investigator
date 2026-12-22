@@ -43,14 +43,10 @@ step with the rules in the code.
    attacks, or destination countries of allowed threat traffic, from the SLS location columns), categories,
    weekday × hour pattern, severity × action, MITRE techniques and top users.
 4. **Reports**: pick a month, and optionally a Prisma Access location for a site report, to get a draft (P1 and
-   P2 cases that are not false positives or accepted risks and every policy gap preselected, key findings written
-   from the numbers), choose cases and policy changes, edit the title, key findings and assessment, then download
-   an English **Word document** to finish and send (cover page; 1 executive summary with an overall assessment,
-   KPIs, key findings, top risks and priority actions; 2 threat landscape with trend, category and severity
-   charts and MITRE techniques; 3 notable incidents: what happened, impact, actions, status; 4 exposure:
-   locations, users, systems attacked from the internet, countries; 5 recommendations with effort and expected
-   effect; 6 follow-up on last month's policy gaps; appendices: IOCs, methodology, glossary) or the Excel file
-   (Cases, IOCs, Policy changes, Statistics, Trend, Locations, Countries).
+   P2 cases of the month grouped into findings by cause). Review the findings: fix the warnings, merge or split,
+   edit the wording, choose what Word explains. Then download an English **Word document** of about two pages (the
+   month at a glance, actions with their done-when, findings) and an **Excel workbook** with everything behind it
+   (Actions, Findings, Cases, Indicators, Evidence logs, Policy changes, Statistics, Trend, Locations, Countries).
 5. **Search**: one box for IP, domain, URL, file hash, user, threat name or case ID, across cases and raw logs
    (including decoded packet payloads), filtered by tenant, tier, action and dates.
 6. **Case queue**: cases grouped by user/host or by threat, filtered by tier, searchable by user/threat/case ID.

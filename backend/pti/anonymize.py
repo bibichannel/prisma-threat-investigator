@@ -249,10 +249,8 @@ def _is_ip(value: str | None) -> bool:
 def report_content(con, content: dict) -> dict:
     """Anonymised copy of reports.content() output."""
     p = Pseudonymizer(con, content["report"]["tenant"])
-    for c in content["cases"]:
+    for c in content["cases"].values():
         p.learn(c["entity"], "entity")
-        for r in c.get("related", []):
-            p.learn(r["entity"], "entity")
     for g in content["gaps"]:
         for rule in g["rules"]:
             p.learn(rule, "rule")
@@ -264,9 +262,13 @@ def report_content(con, content: dict) -> dict:
         for item in g.get("locations", []):
             for site in (*item["allowed_at"], *item["blocked_at"]):
                 p.learn(site, "location")
-    slim = {**content, "cases": [{k: v for k, v in c.items() if k not in ("evidence", "packets", "events")}
-                                 for c in content["cases"]]}
-    out = p.deep(slim)
+    logs = content.get("logs", [])
+    out = p.deep({k: v for k, v in content.items() if k != "logs"})
+    if logs:  # by column, like the raw log export: fast enough for a big month
+        by_column = {"source_user": p.user, "source_address": p.ip, "destination_address": p.ip, "rule": p.rule,
+                     "prisma_access_location": p.location}
+        out["logs"] = [{k: by_column[k](v) if k in by_column else p.text(v, known=False) for k, v in row.items()}
+                       for row in logs]
     out["report"]["tenant"] = "customer"
     return out
 

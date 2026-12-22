@@ -24,7 +24,7 @@ last month's decisions, and leaves the customer with a list of logs instead of a
 | Is this indicator known to be bad? | Looks up IPs, domains, URLs and hashes of P1/P2 cases in ten threat-intel sources, cached for a week. |
 | Did we already look at this? | Remembers every verdict. A false positive stays closed next month; a resolved incident that comes back is flagged **recurring**. Allowlist rules close known-harmless cases on every import. |
 | What should the customer change? | Detects **policy gaps** (G1-G7) from patterns in the logs, each with evidence and a concrete recommendation. |
-| How do we tell the customer? | Builds the monthly Word report and Excel appendix from the numbers, ready to edit and send. |
+| How do we tell the customer? | Groups the cases into findings, then builds a short Word report with actions and an Excel workbook with the detail. |
 
 ## Design choices
 

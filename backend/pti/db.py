@@ -71,6 +71,8 @@ CREATE TABLE IF NOT EXISTS reports (
     title VARCHAR, key_points VARCHAR, narrative VARCHAR, case_ids VARCHAR, gap_ids VARCHAR
 );
 ALTER TABLE reports ADD COLUMN IF NOT EXISTS location VARCHAR;
+-- what the analyst changed on the findings (JSON, see findings.py); key_points and case_ids are no longer used
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS edits VARCHAR;
 CREATE SEQUENCE IF NOT EXISTS allowlist_seq;
 CREATE TABLE IF NOT EXISTS allowlist (
     id INTEGER PRIMARY KEY DEFAULT nextval('allowlist_seq'),
