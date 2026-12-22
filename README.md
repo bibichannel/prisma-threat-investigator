@@ -5,7 +5,7 @@ Strata Logging Service, groups logs into cases by user/host + threat, assigns a 
 P1/P2/P3 tier, and lets you investigate each case in a web UI at `http://127.0.0.1:8765`.
 
 > **Customer data never goes into this repo.** Logs, databases and reports live only on the
-> machine running the tool (default `~/.pti/`). See "Data protection" below.
+> machine running the tool (default `data/` in the project folder, gitignored). See "Data protection" below.
 
 ## Install and run
 
@@ -18,6 +18,18 @@ pti                                         # opens the browser at http://127.0.
 ```
 
 Options: `pti --db /other/path.duckdb --port 8765 --no-browser`.
+
+### Data location and moving to another machine
+
+The database is `data/pti.duckdb` in the project folder. A database at the old default, `~/.pti/pti.duckdb`, is moved
+there on the first start.
+
+To move to another machine, stop `pti`, copy the whole project folder (`.venv` and `frontend/node_modules` can be left
+out), then install as above. With a fresh `git clone` instead, copy `data/` into it. The database holds cases,
+verdicts and settings, API keys included, so treat a copy of the folder as customer data. Environment variables,
+`~/.claude/settings.json` and a CA bundle file are outside the folder: set them up again if you use them.
+
+Deleting the project folder or running `git clean -fdx` deletes the database, so back up `data/` first.
 
 ## Usage
 
