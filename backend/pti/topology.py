@@ -7,9 +7,10 @@ from __future__ import annotations
 
 from . import enrich
 from .cases import GROUPED_LOGS, SAME_THREAT, ioc_match
+from .flow import ALLOWED
 
 OUTCOMES = ("allowed", "sinkhole", "blocked")
-OUTCOME_SQL = ("CASE WHEN action IN ('alert', 'allow') THEN 'allowed' WHEN action = 'sinkhole' THEN 'sinkhole' "
+OUTCOME_SQL = (f"CASE WHEN action IN {ALLOWED} THEN 'allowed' WHEN action = 'sinkhole' THEN 'sinkhole' "
                "ELSE 'blocked' END")
 JOIN_CASES = ("JOIN cases c ON c.tenant = g.tenant AND c.entity = g.entity AND c.category = g.category "
               "AND c.threat = g.threat")

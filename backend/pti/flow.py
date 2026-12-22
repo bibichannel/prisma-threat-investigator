@@ -23,7 +23,7 @@ LOC, SRC, APP, ACT, DST = range(5)
 TOP_LOCATIONS = 5
 TOP_SOURCES = 6
 TOP_DESTINATIONS = 10
-ALLOWED = {"alert", "allow"}
+ALLOWED = ("alert", "allow")  # actions that let the traffic through; the one definition for the whole tool
 
 
 def action_kind(action: str) -> str:

@@ -65,11 +65,12 @@ def case_key(tenant, entity, category, threat) -> str:
 
 def classify(*, category, top_severity, actions, inbound, malware, count, days):
     """Return (tier, score, reason). Pure function: the rules of the spec."""
-    allowed = "alert" in actions
+    let_through = [a for a in flow.ALLOWED if a in actions]
+    allowed = bool(let_through)
     high = top_severity in ("High", "Critical")
     reasons = []
     if allowed:
-        reasons.append("traffic was allowed (action=alert)")
+        reasons.append(f"traffic was allowed (action={', '.join(let_through)})")
     if "sinkhole" in actions and category not in NOISE_CATEGORIES:
         reasons.append("host queried a malicious domain (DNS sinkhole)")
     if malware:
@@ -107,7 +108,6 @@ def classify(*, category, top_severity, actions, inbound, malware, count, days):
     return tier, score, "; ".join(reasons)
 
 
-ALLOWED_ACTIONS = ("alert", "allow")
 _RANK = {"P1": 0, "P2": 1, "P3": 2}
 _FLOOR = {"P1": 75, "P2": 45}
 
@@ -131,7 +131,7 @@ def linked_indicators(con, tenant: str, period=None) -> dict[tuple, tuple[bool, 
         ),
         per_case AS (
             SELECT ioc, entity, category, threat,
-                   bool_or(coalesce(action, '') IN ({', '.join('?' * len(ALLOWED_ACTIONS))})) AS allowed
+                   bool_or(coalesce(action, '') IN ({', '.join('?' * len(flow.ALLOWED))})) AS allowed
             FROM ind
             WHERE coalesce(ioc, '') <> '' AND category NOT IN ({', '.join('?' * len(skip))})
             GROUP BY ALL
@@ -141,7 +141,7 @@ def linked_indicators(con, tenant: str, period=None) -> dict[tuple, tuple[bool, 
           ON o.ioc = p.ioc AND o.allowed <> p.allowed
          AND (o.entity, o.category, o.threat) <> (p.entity, p.category, p.threat)
         ORDER BY p.ioc, o.entity
-    """, [*params, *ALLOWED_ACTIONS, *skip]).fetchall()
+    """, [*params, *flow.ALLOWED, *skip]).fetchall()
     links: dict[tuple, tuple[bool, str, str]] = {}
     for ioc, entity, category, threat, allowed, other in rows:
         links.setdefault((entity, category, threat), (allowed, ioc, other))
