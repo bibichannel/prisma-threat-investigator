@@ -15,9 +15,15 @@ RISING = 2
 
 def headline(c: dict) -> str:
     """The one sentence a lead reads first."""
-    n = c["stats"]["kpis"]["high_allowed"]
-    return (f"{plural(n, 'High or Critical event')} got through." if n
-            else "No High or Critical threat got through.")
+    k = c["stats"]["kpis"]
+    through, stopped = k["high_allowed"], k["high_blocked"]
+    if through:
+        rest = f"; {stopped:,} {'was' if stopped == 1 else 'were'} stopped" if stopped else ""
+        return f"{plural(through, 'High or Critical event')} got through{rest}."
+    if stopped:
+        return (f"{plural(stopped, 'High or Critical event')} "
+                f"{'was seen, and it was' if stopped == 1 else 'were seen, and all were'} stopped.")
+    return "No High or Critical threat was seen."
 
 
 def overview(c: dict) -> str:
@@ -124,8 +130,9 @@ def state(f: dict) -> str:
 def _line(f: dict) -> str:
     """A finding that is only in the workbook, as one line."""
     how = "all stopped" if not f["allowed"] else f"{f['allowed']:,} let through"
+    high = f" ({f['high']:,} High/Critical)" if f["high"] else ""
     count = f"{plural(len(f['case_ids']), 'case')}, " if f["case_ids"] else ""
-    return f"{f['title']} ({f['id']}): {count}{plural(f['logs'], f['unit'])}, {how}. {state(f)}."
+    return f"{f['title']} ({f['id']}): {count}{plural(f['logs'], f['unit'])}{high}, {how}. {state(f)}."
 
 
 def render(c: dict) -> bytes:
@@ -215,7 +222,8 @@ def render(c: dict) -> bytes:
     tiles = doc.add_table(rows=1, cols=4)
     tiles.alignment = WD_TABLE_ALIGNMENT.CENTER
     for cell, color, (value, text) in zip(tiles.rows[0].cells, TILES, [
-            (f"{k['high_allowed']:,}", "High/Critical events let through"),
+            (f"{k['high_allowed']:,}", "High/Critical events let through"
+             + (f" ({k['high_blocked']:,} stopped)" if k["high_blocked"] else "")),
             (sum(1 for a in actions if a["priority"] == "P1"), "urgent actions for you (P1)"),
             (len(policy), "policy changes recommended"),
             (f"{k['cases']['P1'] + k['cases']['P2']:,}",

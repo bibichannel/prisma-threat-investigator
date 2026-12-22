@@ -13,6 +13,7 @@ from . import countries
 from .findings import STATES, listed
 from .reports import (LOG_COLUMNS, LOGS_IN_FILE, LOGS_PER_CASE, REDUCTION_COLUMNS, REDUCTION_KEYS, clean,
                       period_label)
+from .verdicts import OPEN
 
 NAVY, INPUT, LINK, RED = "1F3A5F", "EEF1F5", "1F5FBF", "F9DEDC"
 WHO = 10  # users named per indicator; the Cases sheet has them all
@@ -27,12 +28,13 @@ METHODOLOGY = [
               "category and threat. Traffic from the internet is grouped by the internal target."),
     ("Findings", "Cases with the same cause are one finding: one user with several malicious domains, one domain "
                  "looked up by several users, traffic that falls under one policy gap, outbound traffic that was let "
-                 "through, and the rest per category."),
+                 "through, and the rest per category. P3 cases are included when they hold High/Critical threats."),
     ("P1 (act now)", "Command-and-control, malware, phishing, crypto-mining and hacking-tool categories, WildFire "
                      "malware, or High/Critical threats that were allowed. Blocked inbound attacks are not P1."),
     ("P2 (review)", "Proxy/VPN avoidance, grayware, dynamic DNS, brute force, exploit attempts; blocked inbound "
                     "High/Critical attacks seen at least 3 times; or anything repeated 50 times or more."),
-    ("P3", "Everything else, reported as statistics only. A case whose indicator was blocked in one place but allowed "
+    ("P3", "Everything else, reported as statistics only, except High/Critical threats and traffic that was let "
+           "through, which are listed with the findings. A case whose indicator was blocked in one place but allowed "
            "in another is raised to P1 (allowed side) or P2 (blocked side)."),
     ("Threat intelligence", "Public IPs, external domains, URLs and file hashes are checked against VirusTotal, "
                             "AbuseIPDB, AlienVault OTX, abuse.ch, GreyNoise, Shodan InternetDB, RDAP and IPinfo. User "
@@ -69,6 +71,12 @@ def follow_up(indicator: dict, actions_of: dict[str, list[str]]) -> str:
     late = next((r["still_allowed"] for r in indicator["rows"] if r["still_allowed"]), None)
     text = ", ".join([*named, *(f"see {a}" for a in refs)]) or "No action"
     return text + (f". Block recommended {late['since']}, still let through ({late['logs']:,} logs since)" if late else "")
+
+
+def _verdict(case: dict) -> str:
+    if case["status"] in OPEN and not case["open"]:
+        return "Stopped, no review needed"
+    return STATUS_LABEL.get(case["status"], case["status"])
 
 
 def render(c: dict) -> bytes:
@@ -172,7 +180,7 @@ def render(c: dict) -> bytes:
                 "Logs (ever)", "Evidence"],
                [[finding_of[x["id"]], x["id"], x["tier"], x["entity"], x["threat"], x["category"], x["severity"],
                  outcome(x), x["logs"], _time(x["first_ts"]), _time(x["last_ts"]),
-                 STATUS_LABEL.get(x["status"], x["status"]), x["note"], f"{x['mitre']} {x['mitre_name']}".strip(),
+                 _verdict(x), x["note"], f"{x['mitre']} {x['mitre_name']}".strip(),
                  _time(x["ever_first"]), x["ever_logs"],
                  (f"Logs → (newest {in_file[x['id']]:,})" if in_file.get(x["id"], 0) < x["logs"] else "Logs →")
                  if x["id"] in in_file else ""] for x in listed_cases],

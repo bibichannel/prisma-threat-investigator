@@ -41,7 +41,7 @@ function groupedBy(f: Finding): string {
 const without = <T,>(map: Record<string, T> | undefined, drop: (key: string, value: T) => boolean) =>
   Object.fromEntries(Object.entries(map ?? {}).filter(([k, v]) => !drop(k, v)));
 
-/** The review step before the export: every P1/P2 case grouped into findings, with what to fix first. */
+/** The review step before the export: every P1/P2 case, and P3 with High/Critical threats, grouped into findings, with what to fix first. */
 export function FindingsReview({review, edits, isBusy, onEdit, onCaseChanged}: {
   review: FindingReview; edits: ReportEdits; isBusy: boolean; onEdit: (e: ReportEdits) => void; onCaseChanged: () => void;
 }) {
@@ -58,7 +58,8 @@ export function FindingsReview({review, edits, isBusy, onEdit, onCaseChanged}: {
     <VStack gap={3}>
       <Banner status="success" collapsible={false}
         title={`All ${plural(coverage.cases, 'P1/P2 case')} of the period ${coverage.cases === 1 ? 'is' : 'are'} in ${plural(coverage.findings, 'finding')}`}
-        description="Every one of them goes to Excel, so there is no case to pick by hand. Word explains the findings that matter and gives the others one line." />
+        description={(coverage.high_p3 ? `Also in the findings: ${plural(coverage.high_p3, 'P3 case')} with High or Critical threats. ` : '')
+          + 'Every one of them goes to Excel, so there is no case to pick by hand. Word explains the findings that matter and gives the others one line.'} />
       {warnings.length > 0 && (
         <Banner status="warning" title={`${plural(warnings.length, 'thing')} to check before the export`} collapsible={{defaultIsOpen: true}}>
           <VStack gap={3}>
@@ -81,7 +82,7 @@ export function FindingsReview({review, edits, isBusy, onEdit, onCaseChanged}: {
               <Button size="sm" label="Merge ticked findings" isDisabled={isBusy || chosen.length < 2} onClick={merge} />
             </HStack>
           </HStack>
-          {findings.length === 0 && <Text color="secondary">No P1/P2 case and no policy gap in this period.</Text>}
+          {findings.length === 0 && <Text color="secondary">No P1/P2 case, no High or Critical threat and no policy gap in this period.</Text>}
           {findings.map(f => (
             <VStack gap={3} key={f.key}>
               <Divider />

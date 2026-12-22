@@ -46,7 +46,8 @@ What the tiers mean:
 
 - **P1 · Act now**: a host is probably infected, or a high-severity threat got through. Investigate the same day.
 - **P2 · Review**: policy violations, risky software, repeated activity. Review during the monthly triage.
-- **P3 · Stats only**: noise and blocked one-offs. Counted in statistics and the report, not investigated.
+- **P3 · Stats only**: noise and blocked one-offs. Counted in statistics, not investigated. Those with High or Critical
+  events are also listed in the [report](#reports).
 
 Why blocked inbound attacks are P3/P2 and not P1: the firewall did its job. They become P2 only when a High/Critical
 attack keeps hitting the same system (3 times or more), which is worth an EDL entry or a patch check.

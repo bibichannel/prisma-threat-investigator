@@ -53,7 +53,7 @@ export function Reports({tenant}: {tenant: string}) {
           <Selector label="Prisma Access location" value={site} onChange={v => setSite(v ?? '')} width={220}
             options={[{value: '', label: 'All locations'}, ...sites.map(s => ({value: s, label: s}))]} />
           <Button variant="primary" label="New report draft" isDisabled={!month} onClick={create} />
-          <Text type="supporting" color="secondary">The tool groups every P1 and P2 case of the month into findings; you review those, not single cases. Pick a location for a site report.</Text>
+          <Text type="supporting" color="secondary">The tool groups every P1 and P2 case of the month, and P3 cases with High or Critical threats, into findings; you review those, not single cases. Pick a location for a site report.</Text>
         </HStack>
       </Card>
       {!list ? <Spinner /> : list.length === 0 ? <EmptyState title="No report yet" isCompact /> : (
