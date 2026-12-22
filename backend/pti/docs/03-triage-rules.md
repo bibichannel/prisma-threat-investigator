@@ -116,7 +116,7 @@ a confirmed threat" in its reason, and never offered as a one-click close. The f
 and each change to or from *TP resolved*. *Risk accepted* is never used as a template: it is scoped to its own host
 and approver.
 
-Benign and false-positive cases are left out of the report draft. The monthly trend shows the false-positive rate
+Benign and false-positive cases are left out of the report. Only TP resolved cases ask the customer for an action; open cases are shown as under review. The monthly trend shows the false-positive rate
 and the benign rate separately, so a noisy signature (false positives) is not mixed up with known, expected activity
 (benign).
 
@@ -194,5 +194,5 @@ found only in a packet payload get no row, since no log says what the firewall d
 
 **Was the block applied?** A Block is checked against later imports. When the same indicator is still let through after
 the block was recommended (after the newest log seen at the TP verdict, or when the analyst chose Block), the row says
-"Block recommended 2026-11, still allowed (N logs since)", and the report lists it under *Blocks not yet in effect*.
+"Block recommended 2026-11, still allowed (N logs since)", and the report says so too: in Word under *Earlier actions* and in Excel in the *Follow-up* column of the Indicators sheet.
 

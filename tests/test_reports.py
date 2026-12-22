@@ -1,11 +1,16 @@
-"""Monthly customer report: a draft the analyst edits, exported as Word (.docx) and Excel (English)."""
+"""Monthly customer report: a draft the analyst reviews, exported as a two-page Word overview (.docx) and an Excel
+workbook with the detail (English)."""
 import io
+from dataclasses import replace
 
 from openpyxl import load_workbook
 from docx import Document
 
 from conftest import upload, wait_for_enrichment
-from fakelog import high_allowed, in_month, malware_dns, parked_noise, proxy_noise, to_csv
+from fakelog import (at_location, high_allowed, in_month, inbound_blocked, malware_dns, parked_noise, proxy_noise,
+                     to_csv)
+
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
 def setup(client):
@@ -20,7 +25,12 @@ def draft(client, month="2026-11"):
     return r.json()
 
 
-DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+def confirm(client, *ids, note=None):
+    client.post("/api/cases/status", json={"ids": list(ids), "status": "tp_resolved", "note": note})
+
+
+def findings(client, rid):
+    return client.get(f"/api/reports/{rid}/findings").json()["findings"]
 
 
 def word(client, rid, **params):
@@ -36,98 +46,49 @@ def text_of(doc) -> str:
     return "\n".join(parts)
 
 
-def test_new_draft_preselects_p1_and_p2_cases_and_all_gaps(client):
-    ids = setup(client)
+def workbook(client, rid, **params):
+    r = client.get(f"/api/reports/{rid}/xlsx", params=params)
+    assert r.status_code == 200, r.text
+    return load_workbook(io.BytesIO(r.content))
+
+
+def table(ws) -> list[dict]:
+    """Rows of a sheet as dicts; the header is on row 4, under the title."""
+    header, *rows = list(ws.iter_rows(min_row=4, values_only=True))
+    return [dict(zip(header, r)) for r in rows]
+
+
+# ---- draft -----------------------------------------------------------------------------------------
+
+def test_new_draft_takes_every_gap_and_needs_no_case_picking(client):
+    setup(client)
     d = draft(client)
     assert (d["tenant"], d["date_from"], d["date_to"]) == ("tenant-a", "2026-11-01", "2026-11-30")
-    assert d["case_ids"] == [ids["corp\\bob"], ids["corp\\dave"], ids["corp\\carol"]]   # P1 then P2, by score
-    assert set(d["gap_ids"]) == {"G1", "G2"}
-    assert d["title"] == "Threat investigation report: tenant-a, November 2026"
-    assert any("2 High/Critical" in p for p in d["key_points"])
+    assert set(d["gap_ids"]) == {"G1", "G2"} and d["edits"] == {} and "case_ids" not in d
+    assert d["title"] == "Monthly threat report: tenant-a, November 2026"
     assert d["narrative"] == ""
 
 
-def test_false_positives_are_not_preselected(client):
-    ids = setup(client)
-    dave = ids["corp\\dave"]
-    client.post(f"/api/cases/{dave}/status", json={"status": "false_positive"})
-    assert draft(client)["case_ids"] == [ids["corp\\bob"], ids["corp\\carol"]]
-
-
-def test_benign_cases_are_not_preselected(client):
-    ids = setup(client)
-    dave = ids["corp\\dave"]
-    client.post(f"/api/cases/{dave}/status", json={"status": "benign"})
-    assert draft(client)["case_ids"] == [ids["corp\\bob"], ids["corp\\carol"]]
-
-
 def test_draft_edits_are_kept(client):
-    ids = setup(client)
+    setup(client)
     d = draft(client)
     r = client.put(f"/api/reports/{d['id']}", json={
-        "case_ids": [ids["corp\\dave"]], "gap_ids": ["G1"], "key_points": ["One host ran an exploit kit."],
-        "narrative": "We reviewed every P1 case with the customer's IT team.", "title": "November review"})
+        "gap_ids": ["G1"], "narrative": "We reviewed every P1 case with the customer.", "title": "November review",
+        "edits": {"placement": {"gap:G1": "excel"}}})
     assert r.status_code == 200, r.text
     again = client.get(f"/api/reports/{d['id']}").json()
-    assert again["case_ids"] == [ids["corp\\dave"]] and again["gap_ids"] == ["G1"]
-    assert again["key_points"] == ["One host ran an exploit kit."] and again["title"] == "November review"
+    assert again["gap_ids"] == ["G1"] and again["title"] == "November review"
+    assert again["edits"] == {"placement": {"gap:G1": "excel"}}
     assert [x["id"] for x in client.get("/api/reports", params={"tenant": "tenant-a"}).json()] == [d["id"]]
 
 
-def test_word_report_has_the_sections_of_a_monthly_threat_report(client):
+def test_a_draft_follows_verdicts_given_after_it_was_made(client):
     ids = setup(client)
-    d = draft(client)
-    client.put(f"/api/reports/{d['id']}", json={"case_ids": [ids["corp\\dave"]], "gap_ids": ["G1"],
-                                                "narrative": "Reviewed with the IT team."})
-    doc = word(client, d["id"])
-    text = text_of(doc)
-    headings = [p.text for p in doc.paragraphs if p.style.name == "Heading 1"]
-    assert headings[:7] == ["1. Executive summary", "2. Threat landscape", "3. Notable incidents", "4. Exposure",
-                            "5. Recommendations", "6. Follow-up on previous recommendations",
-                            "Appendix A. Indicators of compromise"]
-    assert {"Appendix B. Methodology", "Appendix C. Glossary"} <= set(headings)
-    for needle in ("Threat investigation report: tenant-a, November 2026", "Reporting period", "Overall assessment",
-                   "Top risks", "Priority actions", "Reviewed with the IT team.", "corp\\dave",
-                   "What happened", "Impact", "Recommended actions", "Owner", "Month before", "High/Critical threats are only alerted", "Expected effect"):
-        assert needle in text, needle
-    assert ids["corp\\bob"] not in text                               # case not selected
-    assert "Proxy/VPN avoidance is only sinkholed" not in text        # gap not selected
-
-
-def test_word_report_has_charts(client):
-    setup(client)
-    doc = word(client, draft(client)["id"])
-    images = [r for r in doc.part.rels.values() if "image" in r.reltype]
-    assert len(images) >= 3                       # categories, severity x action, top users (one month: no trend)
-
-
-def test_follow_up_shows_whether_last_months_gaps_are_still_seen(client):
-    upload(client, to_csv(in_month(high_allowed() + proxy_noise(n=60), "2026-10") + proxy_noise(n=60)))
-    text = text_of(word(client, draft(client)["id"]))
-    assert "High/Critical threats are only alerted" in text and "No longer seen" in text
-    assert "Proxy/VPN avoidance is only sinkholed" in text and "Still seen" in text
-
-
-def test_pdf_export_is_gone(client):
-    setup(client)
-    assert client.get(f"/api/reports/{draft(client)['id']}/pdf").status_code == 404
-
-
-def test_excel_sheets(client):
-    ids = setup(client)
-    d = draft(client)
-    r = client.get(f"/api/reports/{d['id']}/xlsx")
-    assert r.status_code == 200
-    wb = load_workbook(io.BytesIO(r.content))
-    assert wb.sheetnames == ["Actions", "Cases", "IOCs", "Policy changes", "Statistics", "Trend", "Locations", "Countries"]
-    cases = list(wb["Cases"].values)
-    assert cases[0][:4] == ("Case", "Priority", "User / host", "Threat")
-    assert {row[2] for row in cases[1:]} == {"corp\\bob", "corp\\dave", "corp\\carol"}
-    iocs = list(wb["IOCs"].values)
-    assert "Verdict" in iocs[0] and any("evil-cdn.test" in row for row in iocs[1:])
-    gaps = list(wb["Policy changes"].values)
-    assert {row[0] for row in gaps[1:-1]} == {"G1", "G2"}   # the last row is the total
-    assert "Recommendation" in gaps[0]
+    rid = draft(client)["id"]
+    confirm(client, ids["corp\\bob"])
+    client.post(f"/api/cases/{ids['corp\\carol']}/status", json={"status": "benign"})
+    cases = [i for f in findings(client, rid) for i in f["case_ids"]]
+    assert ids["corp\\bob"] in cases and ids["corp\\carol"] not in cases
 
 
 def test_unknown_report_and_bad_month(client):
@@ -135,58 +96,189 @@ def test_unknown_report_and_bad_month(client):
     assert client.post("/api/reports", json={"tenant": "tenant-a", "month": "Nov"}).status_code == 422
 
 
-def test_word_report_lists_what_is_rising(client):
-    upload(client, to_csv(in_month(malware_dns(n=1), "2026-10") + malware_dns(n=3) + high_allowed()))
-    text = text_of(word(client, draft(client)["id"]))
-    assert "Rising this month" in text
-    assert "T1059" in text and "New this month" in text
-    assert "Inline Cloud Analyzed CMD Injection Traffic Detection" in text
-
-
-def test_word_report_without_a_previous_month_says_so(client):
+def test_pdf_export_is_gone(client):
     setup(client)
-    assert "compared with the month before once" in text_of(word(client, draft(client)["id"]))
+    assert client.get(f"/api/reports/{draft(client)['id']}/pdf").status_code == 404
 
 
-def test_recommendations_show_the_expected_reduction(client):
+# ---- Word --------------------------------------------------------------------------------------------
+
+def test_word_report_is_an_overview_with_actions_and_findings(client):
     setup(client)
     d = draft(client)
-    text = text_of(word(client, d["id"]))
-    assert "Expected reduction" in text
-    assert "2 fewer allowed events (2 High/Critical)" in text                       # G1
-    assert "If the selected changes had been in place this month" in text
-    assert "60 fewer threat events, 2 fewer allowed events (2 High/Critical), 2 cases fully covered" in text
-    client.put(f"/api/reports/{d['id']}", json={"gap_ids": ["G1"]})
-    text = text_of(word(client, d["id"]))
-    assert "2 fewer allowed events (2 High/Critical), 1 case fully covered" in text   # total of G1 alone
+    client.put(f"/api/reports/{d['id']}", json={"narrative": "Reviewed with the customer."})
+    doc = word(client, d["id"])
+    text = text_of(doc)
+    assert [p.text for p in doc.paragraphs if p.style.name == "Heading 1"] == [
+        "1. The month at a glance", "2. What we need from you", "3. What we found"]
+    for needle in ("Monthly threat report: tenant-a, November 2026", "2 High or Critical events got through.",
+                   "Reviewed with the customer.", "logs of 2026-11-01 to 2026-11-20", "Done when", "What it means",
+                   "Change the security profiles from alert to reset-both", "Rules: Internet Access Rule."):
+        assert needle in text, needle
+    assert len([r for r in doc.part.rels.values() if "image" in r.reltype]) == 1
+
+
+def test_word_report_names_no_customer_team_and_no_internal_wording(client):
+    ids = setup(client)
+    confirm(client, *ids.values())
+    text = text_of(word(client, draft(client)["id"]))
+    for needle in ("Who", "Owner:", "Firewall team", "firewall team", "AI run", "the tool suggested", "Analyst"):
+        assert needle not in text, needle
+
+
+def test_word_names_a_user_only_when_the_customer_must_act_on_them(client):
+    ids = setup(client)
+    rid = draft(client)["id"]
+    assert "corp\\" not in text_of(word(client, rid))
+    bob = ids["corp\\bob"]
+    confirm(client, bob)
+    client.put(f"/api/cases/{bob}/followup", json={"type": "domain", "target": "evil-cdn.test", "action": "Clean host"})
+    text = text_of(word(client, rid))
+    assert "corp\\bob" in text and "corp\\dave" not in text
+
+
+def test_findings_only_in_excel_get_one_line_in_word(client):
+    ids = setup(client)
+    confirm(client, ids["corp\\bob"])
+    doc = word(client, draft(client)["id"])
+    assert "Malicious domains" not in "\n".join(p.text for p in doc.paragraphs if p.style.name == "Heading 2")
+    [line] = [p.text for p in doc.paragraphs if p.style.name == "List Bullet"]
+    assert line.startswith("Malicious domains (F-03): 1 case, 3 lookups, all stopped. Closed")
+
+
+def test_a_month_with_nothing_to_report(client):
+    upload(client, to_csv(in_month(parked_noise(), "2026-10")))
+    text = text_of(word(client, draft(client)["id"]))
+    assert "no threat logs for this period" in text and "Nothing this month." in text
+    assert workbook(client, draft(client)["id"]).sheetnames[0] == "Start here"
+
+
+def test_word_compares_with_last_month_and_follows_up_its_gaps(client):
+    upload(client, to_csv(in_month(high_allowed() + proxy_noise(n=60), "2026-10") + proxy_noise(n=60)
+                          + malware_dns(n=3)))
+    text = text_of(word(client, draft(client)["id"]))
+    assert "High/Critical let through 2 → 0" in text
+    assert "Rising: generic:evil-cdn.test (new, 3)" in text
+    assert "Still seen: Proxy/VPN avoidance is only sinkholed at DNS." in text
+    assert "No longer seen: High/Critical threats are only alerted, not blocked." in text
+
+
+def test_word_without_a_previous_month_says_so(client):
+    setup(client)
+    assert "There are no logs for the month before" in text_of(word(client, draft(client)["id"]))
+
+
+def test_a_block_that_is_not_in_effect_is_followed_up(client):
+    upload(client, to_csv(in_month(high_allowed(), "2026-10")))
+    ids = [c["id"] for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()]
+    confirm(client, *ids)
+    upload(client, to_csv(high_allowed(n=3)))
+    rid = draft(client)["id"]
+    assert "Blocks not yet in effect: 198.51.100.7 (recommended 2026-10, 3 events let through since)" in text_of(
+        word(client, rid))
+    [row] = [r for r in table(workbook(client, rid)["Indicators"]) if r["Indicator"] == "198.51.100.7"]
+    assert row["Follow-up"].startswith("Block") and "still let through (3 logs since)" in row["Follow-up"]
+
+
+# ---- Excel ---------------------------------------------------------------------------------------------
+
+def test_excel_sheets_in_reading_order(client):
+    setup(client)
+    wb = workbook(client, draft(client)["id"])
+    assert wb.sheetnames == ["Start here", "Actions", "Findings", "Cases", "Indicators", "Evidence logs",
+                             "Policy changes", "Statistics", "Trend", "Locations", "Countries", "Guide"]
+    assert [r["Sheet"] for r in table(wb["Start here"])] == wb.sheetnames[1:]
+
+
+def test_excel_has_every_case_with_its_finding(client):
+    ids = setup(client)
+    rid = draft(client)["id"]
+    rows = table(workbook(client, rid)["Cases"])
+    where = {i: f["id"] for f in findings(client, rid) for i in f["case_ids"]}
+    assert {r["Case"]: r["Finding"] for r in rows} == where
+    assert {r["User / host"] for r in rows} == {"corp\\bob", "corp\\dave", "corp\\carol"}
+    assert ids["corp\\erin"] not in where                              # P3 noise is statistics only
+    assert {r["Verdict"] for r in rows} == {"Under review"}
+
+
+def test_actions_match_word_and_leave_room_for_the_customer(client):
+    setup(client)
+    rid = draft(client)["id"]
+    ws = workbook(client, rid)["Actions"]
+    rows = table(ws)
+    assert list(rows[0]) == ["Action", "Priority", "What to do", "Done when", "Finding", "Owner", "Status", "Due date",
+                             "Comment"]
+    [actions] = [t for t in word(client, rid).tables if t.rows[0].cells[0].text == "Action"]
+    assert [r["What to do"] for r in rows] == [r.cells[2].text for r in actions.rows[1:]]
+    assert {r["Status"] for r in rows} == {"Not started"} and not any(r["Owner"] for r in rows)
+    assert ws.data_validations.dataValidation[0].formula1 == '"Not started,In progress,Done,Will not do"'
+
+
+def test_each_indicator_is_listed_once_with_everyone_who_met_it(client):
+    upload(client, to_csv(malware_dns(user="corp\\bob") + malware_dns(user="corp\\zoe")))
+    wait_for_enrichment(client)
+    [row] = [r for r in table(workbook(client, draft(client)["id"])["Indicators"]) if r["Type"] == "domain"]
+    assert (row["Indicator"], row["Logs"], row["Users / hosts"], row["Who"]) == (
+        "evil-cdn.test", 6, 2, "corp\\bob and corp\\zoe")
+
+
+def test_evidence_logs_are_linked_from_their_case(client):
+    ids = setup(client)
+    wb = workbook(client, draft(client)["id"])
+    logs = table(wb["Evidence logs"])
+    assert len([r for r in logs if r["Case"] == ids["corp\\dave"]]) == 2
+    assert {r["URL / domain"] for r in logs if r["Case"] == ids["corp\\bob"]} == {"evil-cdn.test"}
+    for row in wb["Cases"].iter_rows(min_row=5):
+        target = row[-1].hyperlink.location or row[-1].hyperlink.target
+        first = int(target.rsplit("!A", 1)[1])
+        assert wb["Evidence logs"].cell(first, 2).value == row[1].value
+
+
+def test_evidence_logs_are_capped_per_case_and_in_all(client, monkeypatch):
+    from pti import reports
+    setup(client)
+    rid = draft(client)["id"]
+    monkeypatch.setattr(reports, "LOGS_PER_CASE", 10)
+    wb = workbook(client, rid)
+    assert len(table(wb["Evidence logs"])) == 10 + 2 + 3                # carol's 60 cut to 10
+    [carol] = [r for r in table(wb["Cases"]) if r["User / host"] == "corp\\carol"]
+    assert carol["Logs"] == 60 and carol["Evidence"] == "Logs → (newest 10)"
+    monkeypatch.setattr(reports, "LOGS_IN_FILE", 8)
+    assert len(table(workbook(client, rid)["Evidence logs"])) <= 8
+
+
+def test_log_values_never_become_formulas_or_break_the_file(client):
+    evil = [replace(e, url='=HYPERLINK("http://198.51.100.9","x")\x01') for e in high_allowed()]
+    upload(client, to_csv(evil))
+    rid = draft(client)["id"]
+    wb = workbook(client, rid)
+    cells = [c for ws in wb for row in ws.iter_rows() for c in row if str(c.value).startswith("=HYPERLINK")]
+    assert cells and all(c.data_type == "s" for c in cells)
+    word(client, rid)
 
 
 def test_excel_policy_changes_have_the_expected_reduction(client):
     setup(client)
-    r = client.get(f"/api/reports/{draft(client)['id']}/xlsx")
-    rows = list(load_workbook(io.BytesIO(r.content))["Policy changes"].values)
-    header = list(rows[0])
-    for col in ("Fewer threat events", "Fewer allowed events", "Fewer High/Critical allowed", "Cases fully covered"):
-        assert col in header, col
-    g2 = next(row for row in rows[1:] if row[0] == "G2")
-    assert g2[header.index("Fewer threat events")] == 60
-    assert rows[-1][0] == "All selected (each log once)"
-    assert rows[-1][header.index("Fewer allowed events")] == 2
+    rows = table(workbook(client, draft(client)["id"])["Policy changes"])
+    assert [r["Gap"] for r in rows[:-1]] == ["G1", "G2"]
+    assert rows[0]["Action"] == "A-01" and rows[0]["Fewer High/Critical allowed"] == 2
+    assert rows[1]["Fewer threat events"] == 60
+    assert rows[-1]["Gap"] == "All of them (each log once)" and rows[-1]["Fewer allowed events"] == 2
+
+
+def test_policy_changes_are_ordered_by_what_they_stop(client):
+    inbound = [replace(e, action="alert", severity="Medium") for e in inbound_blocked(n=4)]
+    one = [replace(e, action="alert") for e in malware_dns(user="corp\\zed", n=1)]
+    upload(client, to_csv(at_location(malware_dns() + inbound, "Region A") + at_location(one, "Region B")))
+    rows = table(workbook(client, draft(client)["id"])["Policy changes"])
+    assert [r["Gap"] for r in rows[:-1]] == ["G3", "G6", "G7"]          # 4 events before 1, whatever the severity
 
 
 def test_a_case_spanning_months_is_reported_with_the_figures_of_the_report_month(client):
-    from dataclasses import replace
     october = [replace(e, action="alert") for e in in_month(malware_dns(n=5), "2026-10")]
     upload(client, to_csv(october + malware_dns(n=2, day=4)))           # 5 allowed in October, 2 sinkholed in November
-    d = draft(client)
-    text = text_of(word(client, d["id"]))
-    assert "produced 2 dns-malware events on 1 day(s) in November 2026 (2026-11-04 10:00 to 2026-11-04 10:01)" in text
-    assert "Firewall action: sinkhole." in text
-    assert "The firewall sinkholed the DNS queries" in text              # October's allowed logs don't count
-    assert "First seen 2026-10-04; 7 events since then." in text
-    assert "(priority set over the whole case since 2026-10-04)" in text  # October's allowed logs made it P1
-    r = client.get(f"/api/reports/{d['id']}/xlsx")
-    ws = load_workbook(io.BytesIO(r.content))["Cases"]
-    row = {h.value: c.value for h, c in zip(ws[1], ws[2])}
-    assert (row["Logs"], row["First seen"], row["Action"], row["First seen (ever)"], row["Logs (ever)"]) == (
-        2, "2026-11-04 10:00", "sinkhole", "2026-10-04 10:00", 7)
+    rid = draft(client)["id"]
+    [row] = table(workbook(client, rid)["Cases"])
+    assert (row["Logs"], row["First seen"], row["Outcome"], row["First seen (ever)"], row["Logs (ever)"]) == (
+        2, "2026-11-04 10:00", "Stopped at DNS (sinkhole)", "2026-10-04 10:00", 7)
+    assert "2 lookups, all stopped" in text_of(word(client, rid))

@@ -69,7 +69,7 @@ export function FollowUpSection({c, onSaved}: {c: CaseDetail; onSaved: (c: CaseD
         <ActionBadge action={c.followup.action} prefix="Case: " />
       </HStack>
       <Text type="supporting" color="secondary">
-        What the customer should do per indicator; this is the Action column of the report.{' '}
+        What the customer should do per indicator; this is the Follow-up column of the Excel report.{' '}
         <Link href="#docs/triage-rules/follow-up-actions">How actions are suggested</Link>
       </Text>
       {c.followup.rows.some(r => r.still_allowed) &&
@@ -108,7 +108,7 @@ export function AiResultSection({c}: {c: CaseDetail}) {
       {others.length > 0 && <VStack gap={2}>
         <VStack gap={0.5}>
           <Text weight="semibold">Hosts and users (reference only)</Text>
-          <Text type="supporting" color="secondary">Nothing here was applied: hosts and users are not indicators, so they have no row above and are not in the report's Action column.</Text>
+          <Text type="supporting" color="secondary">Nothing here was applied: hosts and users are not indicators, so they have no row above and are not in the Excel report.</Text>
         </VStack>
         {others.map((f, i) => (
           <VStack key={i} gap={0.5}>

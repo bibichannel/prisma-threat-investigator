@@ -14,8 +14,9 @@ import {TextArea} from '@astryxdesign/core/TextArea';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {List, ListItem} from '@astryxdesign/core/List';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {api, day, fmt, type Case, type Gap, type Report} from './api';
-import {PageHeader, StatusBadge, TierBadge} from './ui';
+import {api, day, type FindingReview, type Gap, type Report, type ReportEdits} from './api';
+import {FindingsReview} from './Findings';
+import {PageHeader} from './ui';
 
 const GAP_BADGE: Record<Gap['severity'], 'error' | 'warning' | 'neutral'> = {High: 'error', Medium: 'warning', Low: 'neutral'};
 
@@ -44,7 +45,7 @@ export function Reports({tenant}: {tenant: string}) {
   if (editing) return <Editor report={editing} onClose={() => { setEditing(null); reload(); }} />;
   return (
     <VStack gap={5}>
-      <PageHeader title="Reports" help="pages/reports" sub={`Monthly customer report for ${tenant}: English Word document with charts (edit it freely before sending) and Excel.`} />
+      <PageHeader title="Reports" help="pages/reports" sub={`Monthly customer report for ${tenant}: a two-page Word overview (edit it freely before sending) and an Excel workbook with the detail.`} />
       {err && <Banner status="error" title="Something went wrong" description={err} />}
       <Card>
         <HStack gap={3} vAlign="end" wrap="wrap">
@@ -52,14 +53,14 @@ export function Reports({tenant}: {tenant: string}) {
           <Selector label="Prisma Access location" value={site} onChange={v => setSite(v ?? '')} width={220}
             options={[{value: '', label: 'All locations'}, ...sites.map(s => ({value: s, label: s}))]} />
           <Button variant="primary" label="New report draft" isDisabled={!month} onClick={create} />
-          <Text type="supporting" color="secondary">The draft preselects P1 and P2 cases (not benign, false positives or accepted risks) and every policy gap of the month; you choose what goes in. Pick a location for a site report.</Text>
+          <Text type="supporting" color="secondary">The tool groups every P1 and P2 case of the month into findings; you review those, not single cases. Pick a location for a site report.</Text>
         </HStack>
       </Card>
       {!list ? <Spinner /> : list.length === 0 ? <EmptyState title="No report yet" isCompact /> : (
         <List hasDividers>
           {list.map(r => (
             <ListItem key={r.id} label={r.title} onClick={() => setEditing(r)}
-              description={`${r.date_from} → ${r.date_to}${r.location ? ` · ${r.location}` : ''} · ${r.case_ids.length} cases · ${r.gap_ids.length} gaps · edited ${day(r.updated_at)}`} />
+              description={`${r.date_from} → ${r.date_to}${r.location ? ` · ${r.location}` : ''} · ${r.gap_ids.length} policy changes · edited ${day(r.updated_at)}`} />
           ))}
         </List>
       )}
@@ -69,37 +70,47 @@ export function Reports({tenant}: {tenant: string}) {
 
 function Editor({report, onClose}: {report: Report; onClose: () => void}) {
   const [r, setR] = useState(report);
-  const [points, setPoints] = useState(report.key_points.join('\n'));
-  const [cases, setCases] = useState<Case[] | null>(null);
+  const [review, setReview] = useState<FindingReview | null>(null);
   const [gaps, setGaps] = useState<Gap[] | null>(null);
   const [msg, setMsg] = useState<{ok: boolean; text: string} | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const fail = (e: any) => setMsg({ok: false, text: String(e.message ?? e)});
+  const reload = () => api.reportFindings(r.id).then(setReview).catch(fail);
   useEffect(() => {
-    api.cases(r.tenant, r.date_from, r.date_to, r.location ?? undefined).then(cs => setCases(cs.filter(c => c.tier !== 'P3' || r.case_ids.includes(c.id))));
-    api.gaps(r.tenant, r.date_from, r.date_to, r.location ?? undefined).then(setGaps);
+    reload();
+    api.gaps(r.tenant, r.date_from, r.date_to, r.location ?? undefined).then(setGaps).catch(fail);
   }, [r.id]);
   const edit = (changes: Partial<Report>) => { setR({...r, ...changes}); setDirty(true); };
-  const toggle = (key: 'case_ids' | 'gap_ids', id: string, on: boolean) =>
-    edit({[key]: on ? [...r[key], id] : r[key].filter(x => x !== id)} as Partial<Report>);
+  // Findings and policy changes shape each other (numbers, actions), so they are saved and worked out again at once.
+  const saveNow = async (changes: {edits?: ReportEdits; gap_ids?: string[]}) => {
+    setBusy(true); setMsg(null);
+    try {
+      const saved = await api.saveReport(r.id, changes);
+      setR(cur => ({...cur, edits: saved.edits, gap_ids: saved.gap_ids}));
+      setReview(await api.reportFindings(r.id));
+    } catch (e) { fail(e); } finally { setBusy(false); }
+  };
   const save = async () => {
-    const saved = await api.saveReport(r.id, {title: r.title, narrative: r.narrative, case_ids: r.case_ids, gap_ids: r.gap_ids,
-      key_points: points.split('\n').map(p => p.trim()).filter(Boolean)});
-    setR(saved); setDirty(false); setMsg({ok: true, text: 'Draft saved'});
+    const saved = await api.saveReport(r.id, {title: r.title, narrative: r.narrative});
+    setDirty(false); setMsg({ok: true, text: 'Draft saved'});
     return saved;
   };
   const download = (kind: 'docx' | 'xlsx', anon = false) => save().then(s => { window.location.href = api.reportUrl(s.id, kind, anon); })
-    .catch(e => setMsg({ok: false, text: String(e.message ?? e)}));
+    .catch(fail);
 
   return (
     <VStack gap={5}>
-      <PageHeader title="Edit report" sub={`${r.tenant} · ${r.date_from} → ${r.date_to}`}
+      <PageHeader title="Review report" sub={`${r.tenant} · ${r.date_from} → ${r.date_to}`}
         end={<HStack gap={2}>
           <Button variant="ghost" label="Back" onClick={onClose} />
-          <Button label={dirty ? 'Save draft' : 'Saved'} isDisabled={!dirty} onClick={() => save().catch(e => setMsg({ok: false, text: String(e.message ?? e)}))} />
+          <Button label={dirty ? 'Save draft' : 'Saved'} isDisabled={!dirty} onClick={() => save().catch(fail)} />
           <Button label="Download Excel" onClick={() => download('xlsx')} />
           <Button variant="primary" label="Download Word" onClick={() => download('docx')} />
         </HStack>} />
       {msg && <Banner status={msg.ok ? 'success' : 'error'} title={msg.text} />}
+      {!review ? <Spinner label="Grouping the cases into findings" />
+        : <FindingsReview review={review} edits={r.edits} isBusy={busy} onEdit={edits => saveNow({edits})} onCaseChanged={reload} />}
       <Card>
         <HStack gap={2} vAlign="center" wrap="wrap">
           <Text weight="semibold">Sharing outside the team?</Text>
@@ -111,31 +122,18 @@ function Editor({report, onClose}: {report: Report; onClose: () => void}) {
       <Card>
         <VStack gap={3}>
           <TextInput label="Title" value={r.title} onChange={v => edit({title: v})} />
-          <TextArea label="Key findings" description="One per line; shown as bullets in the executive summary (3–5 work best)."
-            value={points} onChange={v => { setPoints(v); setDirty(true); }} rows={6} />
-          <TextArea label="Assessment (optional)" description="Your own words for the customer, shown under the key findings."
+          <TextArea label="Your own words (optional)" description="Shown on page 1 of the Word report, under the summary."
             value={r.narrative} onChange={v => edit({narrative: v})} rows={5} />
         </VStack>
       </Card>
       <Card>
         <VStack gap={2}>
-          <Heading level={4} accessibilityLevel={2}>Cases in the report ({r.case_ids.length})</Heading>
-          <Text type="supporting" color="secondary">P1 and P2 cases active this month. The top three are the "Top risks" of the executive summary; every selected case gets its own write-up under "Notable incidents" and a row in Excel.</Text>
-          {!cases ? <Spinner /> : cases.length === 0 ? <Text color="secondary">No P1/P2 case this month.</Text> : cases.map(c => (
-            <HStack key={c.id} gap={2} vAlign="center" wrap="wrap">
-              <CheckboxInput label={`${c.id} · ${c.entity} · ${c.threat}`} value={r.case_ids.includes(c.id)} onChange={v => toggle('case_ids', c.id, v)} />
-              <TierBadge tier={c.tier} /><StatusBadge status={c.status} />
-              <Text type="supporting" color="secondary">{fmt(c.log_count)} logs</Text>
-            </HStack>
-          ))}
-        </VStack>
-      </Card>
-      <Card>
-        <VStack gap={2}>
           <Heading level={4} accessibilityLevel={2}>Policy changes in the report ({r.gap_ids.length})</Heading>
+          <Text type="supporting" color="secondary">A change you untick leaves both files, with its action; its cases stay in the report.</Text>
           {!gaps ? <Spinner /> : gaps.length === 0 ? <Text color="secondary">No policy gap this month.</Text> : gaps.map(g => (
             <HStack key={g.id} gap={2} vAlign="center" wrap="wrap">
-              <CheckboxInput label={`${g.id} · ${g.title}`} value={r.gap_ids.includes(g.id)} onChange={v => toggle('gap_ids', g.id, v)} />
+              <CheckboxInput label={`${g.id} · ${g.title}`} value={r.gap_ids.includes(g.id)} isDisabled={busy}
+                onChange={v => saveNow({gap_ids: v ? [...r.gap_ids, g.id] : r.gap_ids.filter(x => x !== g.id)})} />
               <Badge variant={GAP_BADGE[g.severity]} label={g.severity} />
             </HStack>
           ))}

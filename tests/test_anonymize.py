@@ -30,13 +30,15 @@ def setup(client):
 
 def test_anonymised_word_report_hides_people_internal_addresses_and_names(client):
     rid = setup(client)
+    ids = [c["id"] for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()]
+    client.post("/api/cases/status", json={"ids": ids, "status": "tp_resolved"})
     r = client.get(f"/api/reports/{rid}/docx", params={"anonymize": True})
     assert r.status_code == 200 and "anonymised" in r.headers["content-disposition"]
     text = word_text(r.content)
     for s in SECRETS:
         assert s not in text, s
-    assert "user-" in text and "rule-" in text
-    assert "198.51.100.7" in text and "evil-cdn.test" in text      # public indicators stay
+    assert "rule-" in text
+    assert "Block 198.51.100.7" in text                             # public indicators stay
 
 
 def test_anonymised_excel_and_stable_pseudonyms(client):
@@ -56,7 +58,7 @@ def test_plain_export_keeps_real_names(client):
     rid = setup(client)
     r = client.get(f"/api/reports/{rid}/xlsx")
     wb = load_workbook(io.BytesIO(r.content))
-    assert any("corp\\dave" == row[2] for row in wb["Cases"].values)
+    assert any("corp\\dave" in row for row in wb["Cases"].values)
 
 
 def test_anonymised_raw_log_export(client):
@@ -82,8 +84,9 @@ def test_customer_public_ranges_are_anonymised_too(client):
 def test_names_written_by_hand_are_replaced_without_touching_public_indicators(client):
     rid = setup(client)
     client.put(f"/api/reports/{rid}", json={
-        "title": "TENANT-A November", "key_points": ["Dave and BOB were notified.", "Indicator bobcat.test is public."],
-        "narrative": "Host \\\\fs01\\share and fd00::1 were checked."})
+        "title": "TENANT-A November",
+        "narrative": "Dave and BOB were notified.\nIndicator bobcat.test is public.\n"
+                     "Host \\\\fs01\\share and fd00::1 were checked."})
     text = word_text(client.get(f"/api/reports/{rid}/docx", params={"anonymize": True}).content)
     for s in ("TENANT-A", "Dave", "BOB ", "fs01", "fd00::1"):
         assert s not in text, s

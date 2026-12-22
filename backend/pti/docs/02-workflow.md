@@ -57,10 +57,14 @@ MITRE technique.
 
 ## 6. Report
 
-On [Reports](#reports) pick the month (and optionally one Prisma Access location). The draft preselects P1/P2 cases
-that are not benign, false positives or accepted risks, and every policy gap. Choose what to include, edit the title, key
-findings and assessment, then download the Word report and the Excel appendix. Use the anonymised versions when the
-file leaves the team.
+On [Reports](#reports) pick the month (and optionally one Prisma Access location). The tool puts every P1/P2 case
+of the month into a **finding**, so there is no case to pick:
+
+1. Work through the warnings: notes that contradict the action, cases without a verdict, a month that is not complete.
+2. Go through the findings. Merge two with the same cause, split off a case that is a story of its own, correct the
+   wording, and choose what Word explains and what stays in Excel.
+3. Download the Word report (overview and actions) and the Excel workbook (every case and its logs). Use the
+   anonymised versions when the file leaves the team.
 
 ## Cadence
 
@@ -68,4 +72,4 @@ file leaves the team.
 | --- | --- |
 | Monthly (weekly later) | Export and import each tenant, triage P1 then P2, report. |
 | Every import | Verdicts carry over; allowlist re-applied; enrichment of new P1/P2 indicators. |
-| Next month | Check *Recurring* cases and *+N since verdict* badges; follow up last month's policy gaps (report section 6). |
+| Next month | Check *Recurring* cases and *+N since verdict* badges; follow up last month's policy gaps (*Earlier actions* in the report). |

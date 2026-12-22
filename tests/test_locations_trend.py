@@ -120,7 +120,8 @@ def test_report_for_one_location_with_trend_locations_and_countries(client):
     assert rep["location"] == "Region A" and "Region A" in rep["title"]
     dave = [c["id"] for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()
             if c["entity"] == "corp\\dave"]
-    assert rep["case_ids"] == dave
+    found = client.get(f"/api/reports/{rep['id']}/findings").json()["findings"]
+    assert [i for f in found for i in f["case_ids"]] == dave
     wb = load_workbook(io.BytesIO(client.get(f"/api/reports/{rep['id']}/xlsx").content))
     assert {"Trend", "Locations", "Countries"} <= set(wb.sheetnames)
 

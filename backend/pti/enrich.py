@@ -469,6 +469,15 @@ def attach(con, iocs: list[dict]) -> list[dict]:
     return iocs
 
 
+def cached(con) -> dict[tuple[str, str], dict]:
+    """Every cached answer, (kind, value) -> enrichment as in `attach`: one query for a whole report."""
+    found: dict[tuple[str, str], list] = {}
+    for kind, value, *row in con.execute("SELECT kind, value, source, fetched_at, verdict, summary, link, error "
+                                         "FROM enrichment").fetchall():
+        found.setdefault((kind, value), []).append(row)
+    return {key: _summarise(rows) for key, rows in found.items()}
+
+
 def _summarise(rows) -> dict:
     sources = []
     for name, fetched_at, verdict, summary, link, error in rows:

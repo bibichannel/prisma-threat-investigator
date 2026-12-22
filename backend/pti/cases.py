@@ -292,9 +292,9 @@ def _rename_case(con, case_id: str, tenant: str, entity: str, category: str, thr
     con.execute("DELETE FROM cases WHERE id = ?", [drop])
     con.execute("UPDATE cases SET entity = ?, case_key = ?, status = ?, verdict_log_count = ? WHERE id = ?",
                 [entity, key, status, count, keep])
-    for rid, ids in con.execute("SELECT id, case_ids FROM reports WHERE case_ids LIKE ?", [f'%"{drop}"%']).fetchall():
-        ids = list(dict.fromkeys(keep if i == drop else i for i in json.loads(ids)))
-        con.execute("UPDATE reports SET case_ids = ? WHERE id = ?", [json.dumps(ids), rid])
+    from .findings import rename_case  # findings imports this module
+    for rid, edits in con.execute("SELECT id, edits FROM reports WHERE edits LIKE ?", [f'%{drop}%']).fetchall():
+        con.execute("UPDATE reports SET edits = ? WHERE id = ?", [json.dumps(rename_case(json.loads(edits), drop, keep)), rid])
 
 
 def case_ids_in(con, period) -> set[str]:

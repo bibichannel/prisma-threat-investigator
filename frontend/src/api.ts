@@ -13,7 +13,7 @@ export type Case = {
 export type Lookalike = {id: string; status: Status; kind: 'not_a_threat' | 'threat'; note: string | null; shared: string[]};
 export type Status = 'new' | 'investigating' | 'tp_resolved' | 'benign' | 'false_positive' | 'risk_accepted';
 /** What the case keeps from its latest accepted or edited AI run; `applied` is false for follow-ups on hosts and
- * users, which have no row in the follow-up table (the report's Action column). */
+ * users, which have no row in the follow-up table (the Excel report's Follow-up column). */
 export type AiResult = {run: number; kind: 'accepted' | 'edited'; at: string | null;
   followups: {kind: string; value: string; action: Action; why: string; applied: boolean}[]; open_questions: string[]};
 export type CaseEvent = {at: string; status: Status | null; note: string | null; by: string | null; ai_run: number | null};
@@ -162,7 +162,26 @@ export type PeriodStats = {
 };
 export type Report = {
   id: number; tenant: string; date_from: string; date_to: string; location: string | null; created_at: string; updated_at: string;
-  title: string; key_points: string[]; narrative: string; case_ids: string[]; gap_ids: string[];
+  title: string; narrative: string; gap_ids: string[]; edits: ReportEdits;
+};
+export type Placement = 'word' | 'excel';
+export type FindingTexts = Partial<Record<'title' | 'what' | 'meaning' | 'action' | 'done', string>>;
+/** What the analyst changed on the findings of a draft; keys are finding keys, except splits (case id -> split id). */
+export type ReportEdits = {
+  texts?: Record<string, FindingTexts>; placement?: Record<string, Placement>;
+  merged?: Record<string, string>; splits?: Record<string, string>;
+};
+export type FindingCase = {id: string; entity: string; threat: string; tier: Tier; status: Status; logs: number; allowed: number};
+export type Finding = {
+  id: string; key: string; kind: 'user' | 'domain' | 'gap' | 'outbound' | 'category' | 'split'; gap: string | null;
+  title: string; what: string; meaning: string; priority: Tier; state: 'action' | 'policy' | 'review' | 'closed'; state_label: string;
+  placement: Placement; edited: boolean; case_ids: string[]; open_cases: number; users: number; targets: number;
+  logs: number; allowed: number; unit: string; cases: FindingCase[];
+  actions: {id: string; text: string; done: string; priority: Tier; gaps: string[]}[];
+};
+export type FindingReview = {
+  findings: Finding[]; coverage: {cases: number; findings: number};
+  warnings: {kind: 'contradiction' | 'no_verdict' | 'partial_month'; finding: string | null; case_ids: string[]; text: string}[];
 };
 export type AllowSignal = 'threat' | 'category' | 'user' | 'domain' | 'url' | 'ip' | 'hash';
 export type AllowRule = {id: number; conditions: Partial<Record<AllowSignal, string>>; note: string; created_at: string; created_by: string | null};
@@ -267,6 +286,7 @@ export const api = {
   reports: (tenant: string) => get<Report[]>('reports', {tenant}),
   newReport: (tenant: string, month: string, location?: string | null) => post<Report>('reports', {tenant, month, location: location || null}),
   saveReport: (id: number, changes: Partial<Report>) => send<Report>('PUT', `reports/${id}`, changes),
+  reportFindings: (id: number) => get<FindingReview>(`reports/${id}/findings`),
   reportUrl: (id: number, kind: 'docx' | 'xlsx', anonymize = false) => `/api/reports/${id}/${kind}${anonymize ? '?anonymize=true' : ''}`,
   aiExportUrl: (month?: string, model?: string) => {
     const q = new URLSearchParams({...(month ? {month} : {}), ...(model ? {model} : {})}).toString();

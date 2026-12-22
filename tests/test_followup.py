@@ -135,15 +135,13 @@ def test_reports_carry_the_actions(client):
     verdict(client, case_of(client, "dns-malware"), "tp_resolved")
     rid = client.post("/api/reports", json={"tenant": "tenant-a", "month": "2026-11"}).json()["id"]
     wb = load_workbook(io.BytesIO(client.get(f"/api/reports/{rid}/xlsx").content))
-    ws = wb["Actions"]
-    header = [c.value for c in ws[1]]
-    assert header[:6] == ["Action", "Target type", "Target", "Case", "Already blocked", "Reason"]
-    rows = [[c.value for c in r] for r in ws.iter_rows(min_row=2)]
-    assert rows[0][:3] == ["Block", "ip", "198.51.100.7"]  # strongest action first
-    assert ["Clean host", "domain", "evil-cdn.test"] in [r[:3] for r in rows]
-    assert ws.auto_filter.ref
+    header, *rows = list(wb["Indicators"].iter_rows(min_row=4, values_only=True))
+    follow_up = {r[0]: r[header.index("Follow-up")] for r in rows}
+    assert follow_up["198.51.100.7"].startswith("Block")
+    assert follow_up["evil-cdn.test"] == "No action"     # already stopped and closed: the report asks for nothing
+    assert wb["Indicators"].auto_filter.ref
 
     from docx import Document
     doc = Document(io.BytesIO(client.get(f"/api/reports/{rid}/docx").content))
     cells = {cell.text for t in doc.tables for r in t.rows for cell in r.cells}
-    assert {"Block", "198.51.100.7", "Clean host", "evil-cdn.test"} <= cells
+    assert any(c.startswith("Block 198.51.100.7") for c in cells)

@@ -46,7 +46,7 @@ def _evidence(con, period: Period, condition: str, params: list | None = None) -
             "share": round(100 * logs / total, 1) if total else 0.0, "_where": (condition, params or [])}
 
 
-# How much work each change is for the customer's firewall team, and what it achieves (for the report).
+# How much work each change is for the customer, and what it achieves (for the report).
 EFFORT = {"G1": "Medium", "G2": "Low", "G3": "Medium", "G4": "High", "G5": "Low", "G6": "Medium", "G7": "Medium"}
 EFFECT = {
     "G1": "Blocks {logs:,} High/Critical events that were let through ({share}% of the month's logs).",

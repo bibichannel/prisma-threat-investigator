@@ -112,16 +112,33 @@ cover every log of the tenant; the month and location filters do not apply to th
 
 ## Reports
 
-Pick a month, and optionally a Prisma Access location for a site report, to create a **draft**. The draft
-preselects P1 and P2 cases that are not benign, false positives or accepted risks, and every policy gap, and writes key
-findings from the numbers. Choose the cases and policy changes, edit the title, key findings and assessment, then
-download:
+Pick a month, and optionally a Prisma Access location for a site report, to create a **draft** and review it. The
+draft holds every P1 and P2 case that is not benign or a false positive, grouped into **findings**: cases with the same
+cause. A case goes into the first group that fits:
 
-- **Word report** (English): cover; 1 executive summary (assessment, KPIs, key findings, top risks, priority
-  actions); 2 threat landscape (trend, categories, severity, MITRE, what is rising this month); 3 notable
-  incidents with the follow-up actions table; 4 exposure (locations, users, systems attacked from the internet, countries); 5 recommendations with effort and expected effect;
-  6 follow-up on last month's policy gaps and blocks not yet in effect; appendices (IOCs, methodology, glossary).
-- **Excel**: Actions (one row per indicator with its follow-up action, filterable), Cases, IOCs, Policy changes, Statistics, Trend, Locations, Countries.
+1. **Same user**: one user looked up 3 or more different malicious domains. The cause is on that device.
+2. **Same domain**: two or more users looked up the same malicious domain. The cause is shared.
+3. **Same policy gap**: the case is explained by gap G1, G2, G3 or G4.
+4. **Outbound and let through**: other events that left the network, P3 cases included.
+5. **Same kind of threat**: the rest, by category.
+
+On the review screen:
+
+- **Warnings** come first: a note that says no action is needed on a case whose finding asks for one, cases without a
+  verdict (exported as *under review*), and a month whose logs stop early.
+- **Word + Excel / Excel only** decides whether Word explains the finding or gives it one line. The tool explains up to
+  6 findings that need something from the customer.
+- **Edit text and cases** changes the title, what was seen, what it means and the action, opens a case, or splits ticked
+  cases into a finding of their own. Tick findings to merge them. Your edits stay when you import more logs.
+- **Policy changes**: untick one to leave it out of both files.
+
+Then download:
+
+- **Word report** (English, about two pages): the month at a glance, what we need from you (each action with its
+  priority and when it is done), and what we found. A user is named only where the customer must act on that user.
+- **Excel workbook**: Start here, Actions (owner, status, due date and comment are for the customer to fill in),
+  Findings, Cases, Indicators, Evidence logs (the newest 2,000 per case, 100,000 in all), Policy changes, Statistics,
+  Trend, Locations, Countries, Guide.
 - **Anonymised Word / Excel**: the same with users, internal addresses, host names, rule and site names replaced by
   stable aliases. Use these whenever the file leaves the team.
 
