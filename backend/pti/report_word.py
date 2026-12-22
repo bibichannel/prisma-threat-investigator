@@ -43,7 +43,7 @@ def overview(c: dict) -> str:
     policy = _policy_actions(c)
     if policy:
         text += f" {_few(len(policy), 'policy change', 'policy changes')} would close the main gaps."
-    review = [f for f in in_word if f["state"] == "review"]
+    review = [f for f in c["findings"] if f["state"] == "review"]  # also those with one line under "Also seen"
     if review:
         text += f" We are still reviewing {_few(len(review), 'finding', 'findings').lower()}."
     return text
@@ -102,7 +102,7 @@ def earlier(c: dict) -> str:
     late = [(i["value"], r["still_allowed"]) for i in c["indicators"] for r in i["rows"] if r["still_allowed"]]
     if late:
         parts.append("Blocks not yet in effect: " + listed(dict.fromkeys(
-            f"{v} (recommended {s['since']}, {s['logs']:,} events let through since)" for v, s in late)) + ".")
+            f"{v} (recommended {s['since']}, {s['logs']:,} events let through since)" for v, s in late), "Indicators") + ".")
     text = " ".join(parts)
     return text[:1].upper() + text[1:]
 

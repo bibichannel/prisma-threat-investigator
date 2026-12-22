@@ -98,14 +98,23 @@ KINDS = [
     ("Grayware, mining, botnet", {"dns-grayware", "grayware", "cryptominer", "botnet", "hacktool"}),
 ]
 
+# Requests that internet hosts send to the explicit proxy without a usable host name. The firewall files them under
+# a DNS category (dns-benign, often High), but nobody looked up a domain: a DNS category on inbound traffic is this.
+MALFORMED = "Malformed requests to the proxy"
+
 
 def kinds(categories: list[dict]) -> list[dict]:
     """Events per kind, stopped and let through, biggest first with "Other" last."""
-    out = {name: [0, 0] for name, _ in KINDS} | {"Other": [0, 0]}
+    out = {name: [0, 0] for name, _ in KINDS} | {MALFORMED: [0, 0], "Other": [0, 0]}
     for c in categories:
         kind = next((name for name, members in KINDS if c["category"] in members), "Other")
-        out[kind][0] += c["logs"] - c["allowed"]
-        out[kind][1] += c["allowed"]
+        logs, allowed = c["logs"], c["allowed"]
+        if (c["category"] or "").startswith("dns"):
+            out[MALFORMED][0] += c["inbound"] - c["inbound_allowed"]
+            out[MALFORMED][1] += c["inbound_allowed"]
+            logs, allowed = logs - c["inbound"], allowed - c["inbound_allowed"]
+        out[kind][0] += logs - allowed
+        out[kind][1] += allowed
     rows = [{"kind": k, "stopped": s, "allowed": a} for k, (s, a) in out.items() if s + a]
     return sorted(rows, key=lambda r: (r["kind"] == "Other", -(r["stopped"] + r["allowed"])))
 

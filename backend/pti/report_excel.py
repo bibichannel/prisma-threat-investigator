@@ -196,7 +196,7 @@ def render(c: dict) -> bytes:
            "Findings", "Threat intelligence"],
           [[i["value"], i["type"], i["verdict"], ", ".join(i["flagged_by"]), follow_up(i, actions_of),
             "No" if i["allowed"] else "Yes", i["logs"], len({r["entity"] for r in i["rows"]}),
-            listed(sorted({r["entity"] for r in i["rows"]}), WHO),
+            listed(sorted({r["entity"] for r in i["rows"]}), limit=WHO),
             ", ".join(sorted({finding_of[r["case"]] for r in i["rows"]})), "\n".join(i["sources"])]
            for i in c["indicators"]],
           [36, 9, 12, 26, 26, 10, 9, 9, 60, 12, 60])

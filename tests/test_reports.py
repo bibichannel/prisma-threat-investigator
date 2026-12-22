@@ -309,3 +309,32 @@ def test_word_says_there_were_none_only_when_none_was_seen(client):
     wait_for_enrichment(client)
     text = text_of(word(client, draft(client)["id"]))
     assert "No High or Critical threat was seen." in text and "stopped)" not in text
+
+
+# ---- figures of page 1 --------------------------------------------------------------------------------
+
+def test_malformed_requests_to_the_proxy_are_not_counted_as_dns(client):
+    """The firewall logs them as dns-benign, High, although no domain was looked up."""
+    broken = [replace(e, category="dns-benign", threat="HTTP.Host header missing, ", severity="High", action="deny",
+                      subtype="vulnerability", app="unknown", to_zone="proxy") for e in inbound_blocked()]
+    events = broken + parked_noise()
+    upload(client, to_csv(events))
+    wait_for_enrichment(client)
+    rows = list(workbook(client, draft(client)["id"])["Statistics"].iter_rows(values_only=True))
+    start = next(i for i, r in enumerate(rows) if r[0] == "Kind")
+    kinds = {}
+    for r in rows[start + 1:]:
+        if not r[0]:
+            break
+        kinds[r[0]] = r[1] + r[2]
+    assert kinds == {"Malformed requests to the proxy": len(broken),
+                     "Low-value DNS (parked, new, ads)": len(parked_noise())}
+
+
+def test_the_overview_counts_every_finding_under_review(client):
+    setup(client)
+    rid = draft(client)["id"]
+    waiting = sum(f["state"] == "review" for f in findings(client, rid))
+    assert waiting and any(f["placement"] == "excel" for f in findings(client, rid) if f["state"] == "review")
+    assert f"We are still reviewing {('one finding', 'two findings', 'three findings')[waiting - 1]}." in text_of(
+        word(client, rid))

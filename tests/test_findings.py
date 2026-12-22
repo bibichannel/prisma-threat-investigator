@@ -262,3 +262,32 @@ def test_a_stopped_high_threat_from_inside_is_reported_by_category(client):
     load(client, [replace(high_allowed()[0], action="reset-both", category="sql-injection", threat="SQL Injection")])
     [f] = review(client, draft(client)["id"])["findings"]
     assert (f["key"], f["priority"], f["high"]) == ("category:sql-injection", "P3", 1)
+
+
+def test_a_finding_names_every_domain_in_its_text_and_action(client):
+    domains = [f"bad-{i}.test" for i in range(5)]
+    load(client, [e for i, d in enumerate(domains) for u in (USERS[i], USERS[i + 1]) for e in lookups(d, u)])
+    close(client, category="dns-malware")
+    found = review(client, rid := draft(client)["id"])["findings"]
+    if len(found) > 1:  # the analyst joins what has one cause
+        edit(client, rid, merged={f["key"]: found[0]["key"] for f in found[1:]})
+        found = review(client, rid)["findings"]
+    [f] = found
+    assert f["title"] == "6 users looked up 5 malicious domains"
+    for text in (f["what"], f["actions"][0]["text"], f["actions"][0]["done"]):
+        assert all(d in text for d in domains) and "more" not in text.replace("any more", ""), text
+
+
+def test_a_very_long_list_says_where_the_rest_is(client):
+    load(client, [e for i in range(21) for e in lookups(f"bad-{i:02d}.test", "corp\\bob", n=1)])
+    [f] = review(client, draft(client)["id"])["findings"]
+    assert "bad-00.test, bad-01.test, bad-02.test and 18 more (full list: Excel, sheet Cases)" in f["what"]
+
+
+def test_an_outbound_finding_names_every_kind_of_event(client):
+    kinds = ("info-leak", "code-execution", "protocol-anomaly", "brute-force", "overflow")
+    load(client, [replace(e, category=k, threat=f"Threat {k}", severity="Medium")
+                  for k in kinds for e in high_allowed()])
+    [f] = by_kind(review(client, draft(client)["id"]), "outbound")
+    listed = f["what"].split(": ", 1)[1].split(".")[0]
+    assert len(listed.replace(" and ", ", ").split(", ")) == len(kinds), f["what"]

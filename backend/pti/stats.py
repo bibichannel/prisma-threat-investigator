@@ -191,7 +191,8 @@ def period_stats(con, tenant: str, date_from: str | None = None, date_to: str | 
     by_tier = dict(con.execute(f"SELECT tier, count(DISTINCT case_id) FROM ({tiered}) GROUP BY tier",
                                p.params).fetchall())
     categories = con.execute(f"""
-        SELECT category, count(*), count(DISTINCT case_id), count(*) FILTER (WHERE action IN ({allowed}))
+        SELECT category, count(*), count(DISTINCT case_id), count(*) FILTER (WHERE action IN ({allowed})),
+               count(*) FILTER (WHERE inbound), count(*) FILTER (WHERE inbound AND action IN ({allowed}))
         FROM ({tiered}) GROUP BY category ORDER BY 2 DESC, 1""", p.params).fetchall()
     week = [[0] * 24 for _ in range(7)]
     for dow, hour, n in con.execute(f"""
@@ -215,7 +216,8 @@ def period_stats(con, tenant: str, date_from: str | None = None, date_to: str | 
         "tenant": tenant, "date_from": date_from, "date_to": date_to, "location": location,
         "kpis": {"logs": logs, "high_allowed": high_allowed, "high_blocked": high_blocked,
                  "cases": {t: by_tier.get(t, 0) for t in TIERS}},
-        "categories": [{"category": c, "logs": n, "cases": k, "allowed": a} for c, n, k, a in categories],
+        "categories": [{"category": c, "logs": n, "cases": k, "allowed": a, "inbound": i,
+                        "inbound_allowed": ia} for c, n, k, a, i, ia in categories],
         "hour_of_week": week,
         "top_users": [{"entity": e, "logs": n} for e, n in top],
         "mitre": [{"technique": m, "name": nm, "cases": c, "logs": n} for m, nm, c, n in mitre],
