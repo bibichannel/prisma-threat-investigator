@@ -37,7 +37,7 @@ Rules are applied top to bottom; the first match wins.
 | 1 | Inbound and blocked: anything else | P3 |
 | 2 | Category is `dns-c2`, `botnet`, `dns-malware`, `cryptominer`, `dns-phishing` or `hacktool` | P1 |
 | 2 | WildFire flagged a malicious file (subtype `wildfire-virus`) | P1 |
-| 2 | High/Critical traffic that was allowed (action `alert`) | P1 |
+| 2 | High/Critical traffic that was allowed (action `alert` or `allow`) | P1 |
 | 3 | Category is `dns-proxy`, `grayware`, `dns-grayware`, `ddns`, `dns-ddns`, `insecure-credentials`, `brute-force`, `code-execution`, `inline-cloud-exploit`, `overflow`, `info-leak` or `pe` | P2 |
 | 3 | Repeated at least 50 times, unless it is a noise category | P2 |
 | 4 | Everything else, including the noise categories `dns-parked`, `dns-benign`, `dns-adtracking`, `dns-new-domain`, `protocol-anomaly` | P3 |

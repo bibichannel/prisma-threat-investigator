@@ -13,10 +13,10 @@ import json
 import re
 from datetime import datetime
 
+from .flow import ALLOWED
 
 # Strongest first: a case shows the strongest action of its indicators, and reports sort by it.
 ACTIONS = ("Block", "Clean host", "Investigate", "Further review", "Tune policy", "No action")
-ALLOWED = ("alert", "allow")
 POLICY_CATEGORIES = {"dns-proxy"}  # fixed by a policy change (gap G2), not indicator by indicator
 CLOSED_NOT_THREAT = {"false_positive": "Closed as false positive.", "benign": "Closed as benign.",
                      "risk_accepted": "Risk accepted by the customer."}
@@ -102,7 +102,7 @@ def rows(con, case: dict, case_logs: tuple, iocs: list[dict]) -> dict:
         cond, params = match
         allowed, total = con.execute(f"""
             WITH g AS ({GROUPED_LOGS} WHERE tenant = ?)
-            SELECT count(*) FILTER (WHERE action IN ('alert', 'allow')), count(*) FROM g
+            SELECT count(*) FILTER (WHERE action IN {ALLOWED}), count(*) FROM g
             WHERE entity = ? AND category = ? AND threat = ? AND {cond}""", [*case_logs, *params]).fetchone()
         if not total:
             continue  # found only in a packet payload: no log says what the firewall did
@@ -120,7 +120,7 @@ def rows(con, case: dict, case_logs: tuple, iocs: list[dict]) -> dict:
         if since is not None:
             n = con.execute(f"""
                 WITH g AS ({GROUPED_LOGS} WHERE tenant = ?)
-                SELECT count(*) FROM g WHERE action IN ('alert', 'allow') AND ts > ? AND {cond}""",
+                SELECT count(*) FROM g WHERE action IN {ALLOWED} AND ts > ? AND {cond}""",
                             [tenant, since, *params]).fetchone()[0]
             still = {"since": since.strftime("%Y-%m"), "logs": n} if n else None
         out.append({"type": kind, "target": value, "action": action, "suggested": suggested,

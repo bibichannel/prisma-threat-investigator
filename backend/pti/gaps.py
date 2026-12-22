@@ -9,9 +9,9 @@ from __future__ import annotations
 from typing import Callable
 
 from .cases import GROUPED_LOGS, NOISE_CATEGORIES, linked_indicators
+from .flow import ALLOWED
 from .period import Period
 
-ALLOWED = ("alert", "allow")
 HIGH = ("High", "Critical")
 NOISE_SHARE = 0.2      # G5 fires when noise categories exceed this share of the period's logs
 SAMPLE_CASES = 10

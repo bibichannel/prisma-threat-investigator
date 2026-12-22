@@ -1,4 +1,6 @@
 """Case engine behaviour, observed through the HTTP API."""
+from dataclasses import replace
+
 import pytest
 
 from conftest import upload
@@ -45,6 +47,26 @@ def test_high_severity_traffic_that_was_allowed_is_p1(client):
     case = by_category(all_cases(client), "inline-cloud-exploit")
     assert case["tier"] == "P1"
     assert "alert" in case["reason"].lower()
+
+
+@pytest.mark.parametrize("severity", ["High", "Critical"])
+def test_action_allow_is_let_through_like_alert(client, severity):
+    """#87: the category alone gives P3, so only "it got through" can make this P1."""
+    def event(user, action):
+        return replace(high_allowed()[0], user=user, severity=severity, category="sql-injection",
+                       threat="SQL Injection", action=action)
+    upload(client, to_csv([event("corp\\ann", "allow"), event("corp\\ben", "alert"), event("corp\\cat", "reset-both")]))
+    cases = {c["entity"]: c for c in all_cases(client)}
+    assert {e: c["tier"] for e, c in cases.items()} == {"corp\\ann": "P1", "corp\\ben": "P1", "corp\\cat": "P3"}
+    assert cases["corp\\ann"]["score"] == cases["corp\\ben"]["score"]
+    assert "traffic was allowed (action=allow)" in cases["corp\\ann"]["reason"]
+
+
+def test_inbound_attack_with_action_allow_is_not_called_blocked(client):
+    upload(client, to_csv([replace(inbound_blocked()[0], action="allow")]))
+    [case] = all_cases(client)
+    assert case["tier"] == "P1"
+    assert "(blocked)" not in case["reason"]
 
 
 def test_blocked_inbound_attacks_are_grouped_by_target_and_not_p1(client):

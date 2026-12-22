@@ -10,9 +10,9 @@ from datetime import datetime
 
 from . import gaps, verdicts
 from .cases import GROUPED_LOGS, NOISE_CATEGORIES
+from .flow import ALLOWED
 from .period import InvalidPeriod, Period
 
-ALLOWED = ("alert", "allow")
 HIGH = ("High", "Critical")
 TREND_MONTHS = 6
 OLDEST_OPEN = 10

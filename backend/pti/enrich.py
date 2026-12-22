@@ -21,6 +21,7 @@ import httpx
 import truststore
 
 from . import cases, packets
+from .flow import ALLOWED
 from .sources import (BY_NAME, KEY_NAMES, SOURCES, VERDICT_RANK, RateLimited, Source, SourceError, outbound_url,
                       url_host)
 
@@ -31,7 +32,6 @@ JOB_LIMIT = 300  # IOCs per background run; the rest waits for the next import o
 # Free-tier daily quotas. Background runs use at most BACKGROUND_SHARE of them so manual lookups still work.
 DAILY_LIMITS = {"virustotal": 500, "abuseipdb": 1000, "greynoise": 25}
 BACKGROUND_SHARE = 0.8
-ALLOWED_ACTIONS = {"alert", "allow"}
 TYPE_ORDER = {"hash": 0, "url": 1, "domain": 2, "ip": 3}  # most specific indicators first
 UNVERIFIED_HISTORY = 20  # unverified background runs kept in the status
 DEFAULT_INTERNAL = [".local", ".lan", ".internal", ".intranet", ".localdomain", ".home.arpa", ".corp"]
@@ -440,7 +440,7 @@ class Enricher:
         for c in cases.list_cases(con, tenant=tenant, status="open", limit=100000):
             if c["tier"] not in AUTO_TIERS:
                 continue
-            allowed = bool(ALLOWED_ACTIONS & set(c["actions"]))
+            allowed = bool(set(ALLOWED) & set(c["actions"]))
             for ioc in cases.case_iocs(con, c["id"])[:cases.ENRICH_LIMIT]:
                 k = (ioc["type"], ioc["value"])
                 if not priv.shareable(*k):

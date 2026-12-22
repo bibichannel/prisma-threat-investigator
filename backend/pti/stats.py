@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from . import packets
 from .cases import GROUPED_LOGS, NOISE_CATEGORIES
+from .flow import ALLOWED
 from .period import Period
 
 TIERS = ("P1", "P2", "P3")
-ALLOWED_ACTIONS = ("alert", "allow")
 HIGH = ("High", "Critical")
 SPECIAL_IOC_PER_TYPE = 25
 _REAL_TARGET = "coalesce(destination_address, '') NOT IN ('', '0.0.0.0', '::', '127.0.0.1', '::1')"
@@ -54,7 +54,7 @@ def overview(con, tenant: str) -> dict:
 def months(con, tenant: str) -> list[dict]:
     """Per calendar month: log volume, high-severity traffic let through, cases opened and cases active."""
     t = _tiered("WHERE tenant = ?")
-    allowed = ", ".join(f"'{a}'" for a in ALLOWED_ACTIONS)
+    allowed = ", ".join(f"'{a}'" for a in ALLOWED)
     high = ", ".join(f"'{h}'" for h in HIGH)
     rows = con.execute(f"""
         SELECT strftime(ts, '%Y-%m') AS month, count(*),
@@ -74,7 +74,7 @@ def months(con, tenant: str) -> list[dict]:
 def impact(con, tenant: str) -> dict:
     """How far threats reached into the environment, and the indicators that matter."""
     t = _tiered("WHERE tenant = ?")
-    allowed = ", ".join(f"'{a}'" for a in ALLOWED_ACTIONS)
+    allowed = ", ".join(f"'{a}'" for a in ALLOWED)
     high = ", ".join(f"'{h}'" for h in HIGH)
     compromised = con.execute(
         """SELECT count(DISTINCT entity) FROM cases WHERE tenant = ? AND tier = 'P1'
@@ -177,7 +177,7 @@ def period_stats(con, tenant: str, date_from: str | None = None, date_to: str | 
                  location: str | None = None) -> dict:
     """Numbers for one tenant and period: report material (KPIs, categories, time pattern, MITRE, top users)."""
     p = Period(tenant, date_from, date_to, location)
-    allowed = ", ".join(f"'{a}'" for a in ALLOWED_ACTIONS)
+    allowed = ", ".join(f"'{a}'" for a in ALLOWED)
     high = ", ".join(f"'{h}'" for h in HIGH)
     tiered = f"""
         WITH g AS ({GROUPED_LOGS} {p.where})
