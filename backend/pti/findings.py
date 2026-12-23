@@ -28,7 +28,8 @@ from .verdicts import NOT_A_THREAT, OPEN
 DEVICE_DOMAINS = 3     # malicious domains of one user that make it a finding about the device
 SHARED_CAUSE = 5       # users of one domain from which a shared page or application is the likely cause
 WORD_LIMIT = 6         # findings explained in the Word report; the others get a line there and their rows in Excel
-NAMED = 3              # users or targets listed by name in an action before "and N more"
+NAMED = 3              # top values named where only the main ones matter, and in a title or a shortened list
+LIST_LIMIT = 20        # a longer list is shortened, and says which Excel sheet has all of it
 BAD_DOMAIN = {"dns-malware": "malware", "dns-phishing": "phishing", "dns-c2": "command and control"}
 MEMBER_GAPS = ("G1", "G2", "G3", "G4")   # gaps whose logs are one kind of traffic; G6/G7 cut across findings
 NO_FINDING_GAPS = ("G5",)                # log noise: a tuning tip for the Policy changes sheet, not a finding
@@ -248,10 +249,11 @@ def plural(n: int, one: str, many: str | None = None) -> str:
     return f"{n:,} {one if n == 1 else many or one + 's'}"
 
 
-def listed(values, limit: int = NAMED) -> str:
+def listed(values, sheet: str = "Cases", limit: int = LIST_LIMIT) -> str:
+    """Every value by name; the customer cannot act on "and 2 more". A list over `limit` points at an Excel sheet."""
     values = list(values)
     if len(values) > limit:
-        return f"{', '.join(values[:limit])} and {len(values) - limit} more"
+        return f"{', '.join(values[:NAMED])} and {len(values) - NAMED:,} more (full list: Excel, sheet {sheet})"
     return " and ".join([", ".join(values[:-1]), values[-1]]) if len(values) > 1 else "".join(values)
 
 
@@ -284,7 +286,7 @@ def _intel(f: dict) -> str:
     if not flagged:
         return ""
     sources = list(dict.fromkeys(s for i in flagged for s in i["flagged_by"]))
-    names = listed([i["value"] for i in flagged])
+    names = listed([i["value"] for i in flagged], "Indicators")
     return f" Flagged by threat intelligence ({listed(sources)}): {names}."
 
 
@@ -294,21 +296,22 @@ def _texts(f: dict, members: list[dict], gap: dict | None) -> tuple[str, str, st
     domains = sorted({c["domain"] for c in members if c["domain"]})
     if kind == "user":
         title = f"{'One user' if users == 1 else plural(users, 'user')} looked up {len(domains)} malicious domains"
-        return (title, f"{'The device' if users == 1 else 'The devices'} asked for {listed(domains, 5)}. {_stopped(f)}{_seen(f)}{_intel(f)}",
+        return (title, f"{'The device' if users == 1 else 'The devices'} asked for {listed(domains)}. {_stopped(f)}{_seen(f)}{_intel(f)}",
                 ("Some lookups were let through, so treat a device as possibly compromised until it is checked. "
                  if f["allowed"] else "Nothing was reached. ")
                 + "Several unrelated bad domains from one user point to a cause on the device itself, such as adware "
                   "or a browser extension.")
     if kind == "domain":
         listed_as = listed(sorted({BAD_DOMAIN[c["category"]] for c in members if c["category"] in BAD_DOMAIN}))
-        what = f"Prisma Access lists {'this domain' if len(domains) == 1 else 'these domains'} as {listed_as}. {_stopped(f)}{_seen(f)}{_intel(f)}"
+        what = f"Prisma Access lists {listed(domains)} as {listed_as}. {_stopped(f)}{_seen(f)}{_intel(f)}"
         if users >= SHARED_CAUSE:
             meaning = ("So many users with the same lookup suggest a shared cause, such as a web page or application "
                        f"that loads something from {'this domain' if len(domains) == 1 else 'these domains'}, rather than {users} infected devices.")
         else:
             meaning = ("Several users with the same lookup may share a cause, such as one web page, email or "
                        "application.")
-        return f"{plural(users, 'user')} looked up {listed(domains)}", what, meaning
+        named = listed(domains) if len(domains) <= NAMED else f"{len(domains)} malicious domains"
+        return f"{plural(users, 'user')} looked up {named}", what, meaning
     if kind == "gap" and gap:
         titles = {"G1": "High or Critical threats were let through",
                   "G2": f"{plural(users, 'user or device', 'users or devices')} tried to use a proxy or VPN",
@@ -334,7 +337,7 @@ def _texts(f: dict, members: list[dict], gap: dict | None) -> tuple[str, str, st
             return titles[gap["id"]], whats[gap["id"]] + _intel(f), meanings[gap["id"]]
         return gap["title"], gap["evidence"], gap["effect"]
     if kind == "outbound":
-        top = Counter(label(c["category"]) for c in members for _ in range(c["allowed"])).most_common(3)
+        top = Counter(label(c["category"]) for c in members for _ in range(c["allowed"])).most_common()
         where = f" Main destinations: {listed([f'{n} ({k:,})' for n, k in f['countries']])}." if f["countries"] else ""
         return ("Outbound events were let through",
                 f"{plural(f['allowed'], 'event')} from {plural(users, 'user or device', 'users or devices')}: "
@@ -381,11 +384,11 @@ def _case_actions(f: dict, members: list[dict]) -> list[dict]:
             elif r["action"] == "Clean host" and r["by_hand"] and not out:
                 hosts.setdefault(r["entity"], []).append(i["value"])
     if targets:
-        out.append(_action(f"Block {listed(targets)}: confirmed threat that the firewall let through.",
+        out.append(_action(f"Block {listed(targets, 'Indicators')}: confirmed threat that the firewall let through.",
                            "No further traffic to it is let through.", "P1"))
     if hosts:
         out.append(_action(f"Check and clean the device of {listed(hosts)}, which contacted "
-                           f"{listed(dict.fromkeys(v for vs in hosts.values() for v in vs))}.",
+                           f"{listed(dict.fromkeys(v for vs in hosts.values() for v in vs), 'Indicators')}.",
                            "The cause is identified and removed; no new contact for 7 days.", "P1"))
     return out
 
@@ -413,15 +416,16 @@ def _gap_action(gap: dict) -> dict:
 
 def _alignment_action(found: list[dict]) -> dict:
     """One change for G6 and G7: they see the same difference between security profiles from two sides."""
+    sheet = "Policy changes"
     rules = list(dict.fromkeys(r for g in found for r in g["rules"]))
     targets = list(dict.fromkeys([*(i for g in found for i in g.get("indicators", [])),
                                   *(t["threat"] for g in found if g["id"] == "G7" and len(found) == 1
                                     for t in g["locations"])]))
     let = sorted({s for g in found for t in g.get("locations", []) for s in t["allowed_at"]})
     stop = sorted({s for g in found for t in g.get("locations", []) for s in t["blocked_at"]} - set(let))
-    where = f" It is let through at {listed(let)} and stopped at {listed(stop)}." if let and stop else ""
-    on = f" on {listed(rules)}" if rules else ""
-    return _action(f"Apply the stricter security profile everywhere{on}, so that {listed(targets)} is stopped for "
+    where = f" It is let through at {listed(let, sheet)} and stopped at {listed(stop, sheet)}." if let and stop else ""
+    on = f" on {listed(rules, sheet)}" if rules else ""
+    return _action(f"Apply the stricter security profile everywhere{on}, so that {listed(targets, sheet)} is stopped for "
                    f"every user and location.{where}", "The same threat is stopped everywhere.",
                    "P2" if any(g["id"] == "G7" and g["severity"] == "High" for g in found) else "P3",
                    [g["id"] for g in found])

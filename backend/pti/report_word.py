@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 
-from . import charts
 from .findings import STATES, listed, plural
 from .reports import clean, period_label
 
@@ -43,10 +42,23 @@ def overview(c: dict) -> str:
     policy = _policy_actions(c)
     if policy:
         text += f" {_few(len(policy), 'policy change', 'policy changes')} would close the main gaps."
-    review = [f for f in in_word if f["state"] == "review"]
+    review = [f for f in c["findings"] if f["state"] == "review"]  # also those with one line under "Also seen"
     if review:
         text += f" We are still reviewing {_few(len(review), 'finding', 'findings').lower()}."
     return text
+
+
+TERMS = ("Let through: the firewall logged the threat but did not block it (action alert or allow). Stopped: any other "
+         "action, such as drop, reset or sinkhole. Severity is the firewall's rating of one event, and a case counts "
+         "under its most severe one; P1 and P2 are the priority of the case.")
+
+
+def severity_rows(c: dict) -> list[list[str]]:
+    """The severity table of page 1, with a total row."""
+    counts = ("logs", "allowed", "cases", "review")
+    rows = [[s["severity"], *(f"{s[k]:,}" for k in counts), f"{s['main'][0]} ({s['main'][1]:,})" if s["main"] else ""]
+            for s in c["severities"]]
+    return [*rows, ["Total", *(f"{sum(s[k] for s in c['severities']):,}" for k in counts), ""]]
 
 
 def _few(n: int, one: str, many: str) -> str:
@@ -102,7 +114,7 @@ def earlier(c: dict) -> str:
     late = [(i["value"], r["still_allowed"]) for i in c["indicators"] for r in i["rows"] if r["still_allowed"]]
     if late:
         parts.append("Blocks not yet in effect: " + listed(dict.fromkeys(
-            f"{v} (recommended {s['since']}, {s['logs']:,} events let through since)" for v, s in late)) + ".")
+            f"{v} (recommended {s['since']}, {s['logs']:,} events let through since)" for v, s in late), "Indicators") + ".")
     text = " ".join(parts)
     return text[:1].upper() + text[1:]
 
@@ -234,10 +246,11 @@ def render(c: dict) -> bytes:
         p.paragraph_format.space_after = Pt(4)
         p.add_run(text).font.size = Pt(9)
     gap()
-    picture = charts.kinds(c["kinds"])
-    if picture:
-        doc.add_heading("What was stopped, what got through", level=2)
-        doc.add_picture(io.BytesIO(picture), width=Cm(15))
+    if k["logs"]:
+        doc.add_heading("Events and cases by severity", level=2)
+        table(["Severity", "Events", "Let through", "Cases", "P1/P2 cases", "Mostly"], severity_rows(c),
+              [2.6, 1.9, 2.1, 1.6, 2.2, 6.6])
+        para(TERMS, size=8.5, italic=True)
     para(compared(c), lead="Compared with last month: ", size=9)
 
     # -- 2. what we need from you -----------------------------------------------------------------
