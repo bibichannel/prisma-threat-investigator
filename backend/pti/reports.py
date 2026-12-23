@@ -98,14 +98,15 @@ KINDS = [
     ("Grayware, mining, botnet", {"dns-grayware", "grayware", "cryptominer", "botnet", "hacktool"}),
 ]
 
-# Requests that internet hosts send to the explicit proxy without a usable host name. The firewall files them under
-# a DNS category (dns-benign, often High), but nobody looked up a domain: a DNS category on inbound traffic is this.
-MALFORMED = "Malformed requests to the proxy"
+# Requests from the untrust zone to the explicit proxy with a missing, wrong or mismatched host name. The firewall files
+# them under a DNS category (dns-benign, often High), but nobody looked up a domain: a DNS category on inbound traffic
+# is this.
+INVALID_PROXY = "Invalid requests to the proxy"
 
 
 def _kind(category: str | None, inbound: bool) -> str:
     if inbound and (category or "").startswith("dns"):
-        return MALFORMED
+        return INVALID_PROXY
     return next((name for name, members in KINDS if category in members), "Other")
 
 

@@ -312,7 +312,7 @@ def test_word_says_there_were_none_only_when_none_was_seen(client):
 
 # ---- figures of page 1 --------------------------------------------------------------------------------
 
-def test_malformed_requests_to_the_proxy_are_not_counted_as_dns(client):
+def test_invalid_requests_to_the_proxy_are_not_counted_as_dns(client):
     """The firewall logs them as dns-benign, High, although no domain was looked up."""
     broken = [replace(e, category="dns-benign", threat="HTTP.Host header missing, ", severity="High", action="deny",
                       subtype="vulnerability", app="unknown", to_zone="proxy") for e in inbound_blocked()]
@@ -326,7 +326,7 @@ def test_malformed_requests_to_the_proxy_are_not_counted_as_dns(client):
         if not r[0]:
             break
         kinds[r[0]] = r[1] + r[2]
-    assert kinds == {"Malformed requests to the proxy": len(broken),
+    assert kinds == {"Invalid requests to the proxy": len(broken),
                      "Low-value DNS (parked, new, ads)": len(parked_noise())}
 
 
