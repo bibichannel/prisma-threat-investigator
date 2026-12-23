@@ -88,7 +88,7 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
       <Banner status={c.tier === 'P1' ? 'error' : c.tier === 'P2' ? 'warning' : 'info'} collapsible={false}
         title={`Why ${TIER[c.tier].label}`} description={c.reason} />
       {c.lookalike && ['new', 'investigating'].includes(c.status) &&
-        <LookalikeBanner caseId={c.id} like={c.lookalike} onOpen={setId} onSaved={u => { setC(u); onChanged?.(); }} />}
+        <LookalikeBanner caseId={c.id} raised={c.tier === 'P1'} like={c.lookalike} onOpen={setId} onSaved={u => { setC(u); onChanged?.(); }} />}
       <StatusEditor key={`status-${c.id}-${c.events.length}`} c={c} onSaved={u => { setC(u); onChanged?.(); }} />
       <FollowUpSection c={c} onSaved={u => { setC(u); onChanged?.(); }} />
       <AiResultSection c={c} />
@@ -151,15 +151,16 @@ export const lookalikeNote = (like: Lookalike) => `Same as ${like.id}${like.note
 
 /** This open case shares two or more signals with a closed case. False positive or benign: offer the same verdict in
  * one click, with that case's note, instead of investigating again. Resolved true positive: warn, never close. */
-function LookalikeBanner({caseId, like, onOpen, onSaved}: {caseId: string; like: Lookalike; onOpen: (id: string) => void;
+function LookalikeBanner({caseId, raised, like, onOpen, onSaved}: {caseId: string; raised: boolean; like: Lookalike; onOpen: (id: string) => void;
   onSaved: (c: CaseDetail) => void}) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const verdict = STATUS[like.status].label;
   if (like.kind === 'threat') return (
     <Banner status="error" collapsible={false} title={`Looks like ${like.id}, a confirmed threat (${verdict})`}
-      description={<>Shares {like.shared.join(', ')}. This may be the same threat on another user or host, so the case
-        is raised to P1: check the host now.{like.note && <> Note on {like.id}: “{like.note}”</>}</>}
+      description={<>Shares {like.shared.join(', ')}. {raised
+        ? 'This may be the same threat on another user or host, so the case is raised to P1: check the host now.'
+        : 'The firewall blocked all of this traffic from the internet, so the case keeps its own priority.'}{like.note && <> Note on {like.id}: “{like.note}”</>}</>}
       endContent={<Button variant="ghost" size="sm" label={`Open ${like.id}`} onClick={() => onOpen(like.id)} />} />
   );
   const apply = async () => {

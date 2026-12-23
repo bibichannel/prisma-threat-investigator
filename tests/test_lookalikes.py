@@ -81,3 +81,21 @@ def test_case_like_a_confirmed_threat_is_flagged_and_raised_to_p1(client):
     assert client.get(f"/api/cases/{amy}").json()["tier"] == "P3"
     groups = client.get("/api/queue", params={"tenant": "tenant-a", "lookalike": "threat"}).json()
     assert groups == []
+
+
+def test_a_blocked_scan_like_a_confirmed_threat_keeps_its_tier(client):
+    """One confirmed scan must not turn every other blocked scan of the same source into P1 (#96)."""
+    from fakelog import inbound_blocked
+
+    blocked, through = "Internet → 192.0.2.11", "Internet → 192.0.2.12"
+    scan = inbound_blocked()
+    upload(client, to_csv(scan + [replace(e, dst="192.0.2.11", session=None) for e in scan[:1]]
+                          + [replace(e, dst="192.0.2.12", action="alert", severity="Low", session=None) for e in scan[:1]]))
+    ids = case_ids(client)
+    before = client.get(f"/api/cases/{ids[blocked]}").json()
+    close(client, ids["Internet → 192.0.2.10"], status="tp_resolved", note="Scanner")
+    after = client.get(f"/api/cases/{ids[blocked]}").json()
+    assert after["lookalike"]["kind"] == "threat"                          # still shown, only not raised
+    assert (after["tier"], after["reason"]) == (before["tier"], before["reason"]) and after["tier"] != "P1"
+    let_through = client.get(f"/api/cases/{ids[through]}").json()
+    assert let_through["tier"] == "P1" and "a confirmed threat" in let_through["reason"]
