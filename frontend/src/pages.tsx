@@ -192,7 +192,8 @@ export function Queue({tenant}: {tenant: string}) {
           title={threatLikes.length > 1 ? `${fmt(threatLikes.length)} open cases look like confirmed threats`
             : '1 open case looks like a confirmed threat'}
           description="Each shares two or more signals with a case resolved as a true positive, so it may be the same
-            threat on another user or host. They are raised to P1: check them first."
+            threat on another user or host. They are raised to P1, except traffic from the internet that was always blocked: check
+            the P1 ones first."
           endContent={<Button variant="ghost" size="sm" label={onlyLike === 'threat' ? 'Show all cases' : 'Show only these'}
             onClick={() => showLikes('threat')(onlyLike !== 'threat')} />} />
       )}

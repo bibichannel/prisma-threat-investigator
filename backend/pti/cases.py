@@ -532,7 +532,10 @@ def lookalikes(con, tenant: str, case_id: str | None = None) -> dict[str, dict]:
 def flag_threat_lookalikes(con, tenant: str, likes: dict[str, dict] | None = None) -> None:
     """Raise every open case that looks like a resolved true positive to P1, with the reason first. Open cases flagged
     before are reset to their own tier first, so a withdrawn verdict also withdraws the flag. Run after each import
-    and status change."""
+    and status change.
+
+    Traffic from the internet that was always blocked keeps its tier: the rule looks for another victim of the same
+    threat, and a scanner that tries many addresses in vain has none."""
     con.execute(f"""UPDATE cases SET tier = base_tier, score = base_score, reason = base_reason
                     WHERE tenant = ? AND status IN ({', '.join('?' * len(verdicts.OPEN))}) AND reason LIKE ?""",
                 [tenant, *verdicts.OPEN, f"looks like %, {THREAT_LOOKALIKE}%"])
@@ -542,7 +545,8 @@ def flag_threat_lookalikes(con, tenant: str, likes: dict[str, dict] | None = Non
             continue
         why = f"looks like {like['id']}, {THREAT_LOOKALIKE} (shares {', '.join(like['shared'])})"
         con.execute("""UPDATE cases SET tier = 'P1', score = greatest(score, ?), reason = ? || '; ' || reason
-                       WHERE id = ?""", [_FLOOR["P1"], why, cid])
+                       WHERE id = ? AND (NOT inbound OR list_has_any(string_split(actions, ','), ?))""",
+                    [_FLOOR["P1"], why, cid, list(flow.ALLOWED)])
 
 
 def case_packets(con, case_id: str) -> list[str] | None:

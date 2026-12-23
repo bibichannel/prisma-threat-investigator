@@ -113,7 +113,8 @@ import without a click, create an allowlist rule instead.
 
 An open case that shares two or more signals with a *TP resolved* case is the opposite: the same threat may have hit
 another user or host. It is flagged in red (*Like confirmed threat CASE-…*), raised to **P1** with "looks like CASE-…,
-a confirmed threat" in its reason, and never offered as a one-click close. The flag is set again after each import
+a confirmed threat" in its reason, and never offered as a one-click close. Traffic from the internet that was always blocked is flagged but keeps
+its tier: one confirmed scanner would otherwise turn every address it tried into a P1. The flag is set again after each import
 and each change to or from *TP resolved*. *Risk accepted* is never used as a template: it is scoped to its own host
 and approver.
 
