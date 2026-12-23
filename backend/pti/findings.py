@@ -5,7 +5,8 @@ them together. Every P1/P2 case of the period, and every P3 case with High or Cr
 finding; the first rule that matches wins:
 
 1. user:     one user looked up DEVICE_DOMAINS or more different malicious domains: the cause is on the device
-2. domain:   the same malicious domain was looked up by several users: the cause is shared
+2. domain:   the same malicious domain was looked up by several users: the cause is shared. Domains with only a few
+             users each are one finding, so they do not crowd out the rest of the report
 3. gap:      the traffic falls under a policy gap (G1 to G4): one policy change covers all of it
 4. outbound: other traffic that left the network and was let through
 5. category: the rest, per threat category
@@ -27,7 +28,8 @@ from .verdicts import NOT_A_THREAT, OPEN
 
 DEVICE_DOMAINS = 3     # malicious domains of one user that make it a finding about the device
 SHARED_CAUSE = 5       # users of one domain from which a shared page or application is the likely cause
-WORD_LIMIT = 6         # findings explained in the Word report; the others get a line there and their rows in Excel
+FEW_USERS = "domain:*"  # key of the finding that joins the domains of fewer than SHARED_CAUSE users
+WORD_LIMIT = 7         # findings explained in the Word report; the others get a line there and their rows in Excel
 NAMED = 3              # top values named where only the main ones matter, and in a title or a shortened list
 LIST_LIMIT = 20        # a longer list is shortened, and says which Excel sheet has all of it
 BAD_DOMAIN = {"dns-malware": "malware", "dns-phishing": "phishing", "dns-c2": "command and control"}
@@ -177,6 +179,19 @@ def _merge_target(key: str, merged: dict[str, str]) -> str:
     return key
 
 
+def _join_small_domains(groups: dict[str, list[dict]], edits: dict) -> dict[str, list[dict]]:
+    """Put the domains with only a few users in one finding, except those the analyst worked on."""
+    merged = edits.get("merged", {})
+    touched = {*merged, *merged.values(), *edits.get("texts", {}), *edits.get("placement", {})}
+    small = [k for k, members in groups.items() if k.startswith("domain:") and k not in touched
+             and len({c["entity"] for c in members}) < SHARED_CAUSE]
+    if len(small) < 2:
+        return groups
+    out = {k: members for k, members in groups.items() if k not in small}
+    out.setdefault(_merge_target(FEW_USERS, merged), []).extend(c for k in small for c in groups[k])
+    return out
+
+
 # ---- indicators -------------------------------------------------------------------------------------
 
 def _indicators(con, period: Period, cases: dict[str, dict]) -> list[dict]:
@@ -304,7 +319,11 @@ def _texts(f: dict, members: list[dict], gap: dict | None) -> tuple[str, str, st
     if kind == "domain":
         listed_as = listed(sorted({BAD_DOMAIN[c["category"]] for c in members if c["category"] in BAD_DOMAIN}))
         what = f"Prisma Access lists {listed(domains)} as {listed_as}. {_stopped(f)}{_seen(f)}{_intel(f)}"
-        if users >= SHARED_CAUSE:
+        per_domain = Counter(d for d, _ in {(c["domain"], c["entity"]) for c in members if c["domain"]})
+        if len(per_domain) > 1 and max(per_domain.values()) < SHARED_CAUSE:
+            meaning = ("Each of these domains was looked up by only a few users, so each may have its own cause, such as "
+                       "one web page, email or application.")
+        elif users >= SHARED_CAUSE:
             meaning = ("So many users with the same lookup suggest a shared cause, such as a web page or application "
                        f"that loads something from {'this domain' if len(domains) == 1 else 'these domains'}, rather than {users} infected devices.")
         else:
@@ -369,9 +388,12 @@ def _case_actions(f: dict, members: list[dict]) -> list[dict]:
                            "remove what made the lookups.",
                            "The cause is identified and removed; no new lookups for 7 days.", "P1"))
     elif confirmed and f["kind"] == "domain":
-        domains = listed(sorted({c["domain"] for c in members if c["domain"]}))
+        names = sorted({c["domain"] for c in members if c["domain"]})
+        domains = listed(names)
         out.append(_action(f"Find what these users have in common that loads {domains} (a web page, application "
-                           "or browser extension), and remove or replace it.",
+                           "or browser extension), and remove or replace it." if len(names) == 1 else
+                           f"For each of {domains}, find what its users have in common that loads it (a web page, "
+                           "application or browser extension), and remove or replace it.",
                            f"No device looks up {domains} any more.", f["priority"]))
     targets: dict[str, list] = {}
     hosts: dict[str, list] = {}
@@ -459,6 +481,7 @@ def build(con, report: dict, found_gaps: list[dict]) -> dict:
         if c["id"] in keys:
             key = f"split:{splits[c['id']]}" if c["id"] in splits else keys[c["id"]]
             groups.setdefault(_merge_target(key, merged), []).append(c)
+    groups = _join_small_domains(groups, edits)
     in_finding = {c["id"]: c for members in groups.values() for c in members}
     indicators = _indicators(con, period, in_finding)
 
@@ -484,7 +507,7 @@ def build(con, report: dict, found_gaps: list[dict]) -> dict:
            for key, members in groups.items()]
     out.sort(key=_urgency)
     word = n = 0
-    for f in out:
+    for f in sorted(out, key=lambda f: not f["allowed"]):   # what got through is explained before what was stopped
         default = "word" if (f["actions"] or (f["allowed"] and f["state"] != "closed")) and word < WORD_LIMIT else "excel"
         f["placement"] = edits.get("placement", {}).get(f["key"], default)
         word += f["placement"] == "word"
@@ -506,7 +529,8 @@ def build(con, report: dict, found_gaps: list[dict]) -> dict:
 
 def _urgency(f: dict) -> tuple:
     states = {"action": 0, "policy": 0, "review": 1, "closed": 2}
-    return (states[f["state"]], TIERS[f["priority"]], -f["high_allowed"], -f["users"], -f["logs"], f["key"])
+    return (states[f["state"]], TIERS[f["priority"]], -f["high_allowed"], -f["allowed"], -f["users"], -f["logs"],
+            f["key"])
 
 
 def _finding(con, period, key, members, indicators, gaps, extra_actions, edits) -> dict:

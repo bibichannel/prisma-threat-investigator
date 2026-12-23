@@ -264,7 +264,7 @@ def render(c: dict) -> bytes:
         para("Nothing this month.")
 
     # -- 3. what we found ---------------------------------------------------------------------------
-    doc.add_heading("3. What we found", level=1).paragraph_format.page_break_before = True
+    doc.add_heading("3. What we found", level=1)
     para("Cases with the same cause are reported as one finding. The Excel file holds the cases, indicators and logs "
          "behind each finding, plus locations, countries, methodology and glossary.")
     for f in c["findings"]:
