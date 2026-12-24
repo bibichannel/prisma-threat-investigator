@@ -57,9 +57,13 @@ export function App() {
       <SideNavSection title="Help">
         <SideNavItem label="How it works" icon={BookOpenIcon} isSelected={inDocs && !docSlug}
           onClick={() => go('docs')} collapsible={{isCollapsed: !docsOpen, onCollapsedChange: c => setDocsOpen(!c)}}>
-          {docPages.map(d => (
-            <SideNavItem key={d.slug} label={d.title} isSelected={docSlug === d.slug}
-              onClick={() => { window.location.hash = docsHref(d.slug); }} />
+          {[...new Set(docPages.map(d => d.group))].map(group => (
+            <SideNavItem key={group} label={group}>
+              {docPages.filter(d => d.group === group).map(d => (
+                <SideNavItem key={d.slug} label={d.title} isSelected={docSlug === d.slug}
+                  onClick={() => { window.location.hash = docsHref(d.slug); }} />
+              ))}
+            </SideNavItem>
           ))}
         </SideNavItem>
       </SideNavSection>

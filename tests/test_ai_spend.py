@@ -142,8 +142,8 @@ def test_cache_prices_default_from_the_input_price_unless_entered(client, model)
 
 def test_the_help_page_explains_the_spend_guard_with_its_defaults(client):
     from pti import ai
-    from test_docs import page
-    text = page(client, "ai-investigation")
+    from test_docs import ai_pages
+    text = ai_pages(client)
     assert f"{ai.TOKEN_CAP:,} tokens" in text and f"${ai.MONTHLY_BUDGET:.0f}" in text
     for words in ("Token cap per run", "Monthly budget", "input + output + cache write + cache read", "local time"):
         assert words in text, words

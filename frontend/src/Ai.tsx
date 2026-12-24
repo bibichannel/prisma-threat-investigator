@@ -128,7 +128,7 @@ export function AiTab({c, onRunning, onCaseChanged}: {c: CaseDetail; onRunning?:
           {usage?.over_budget && <Text type="supporting" color="secondary">This month's budget is used up: raise
             the monthly budget in <Link href="#settings">Settings</Link> or wait for next month.</Text>}
           <Text type="supporting" color="secondary">The agent reads this case with names replaced by aliases and proposes a
-            verdict. Nothing changes on the case. <Link href={docsHref('ai-investigation')}>What is sent out</Link></Text>
+            verdict. Nothing changes on the case. <Link href={docsHref('data', 'what-an-ai-investigation-sends')}>What is sent out</Link></Text>
         </VStack>
       </Card>
       {err && <Banner status="error" title="AI investigation" description={err} />}
@@ -452,7 +452,7 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
         <Heading level={4} accessibilityLevel={2}>AI investigation</Heading>
         <Text color="secondary">The agent calls an Anthropic-format endpoint, such as the company AI gateway. Left empty, the tool uses
           ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN (or ANTHROPIC_API_KEY) from the environment, like Claude Code. The TLS
-          verification setting below applies to these calls too. <Link href={docsHref('ai-investigation')}>How it works</Link></Text>
+          verification setting below applies to these calls too. <Link href={docsHref('settings', 'ai-gateway')}>How it works</Link></Text>
         {s.claude_code_settings && <Text type="supporting" color="secondary">Claude Code settings file found
           (~/.claude/settings.json): its ANTHROPIC_* values are used for any field left empty here and not set in the
           environment.</Text>}
@@ -605,7 +605,7 @@ function ExportRuns({u, models}: {u: AiMonthUsage; models: string[]}) {
           <DialogHeader title="Export runs (pseudonymized)" onOpenChange={setOpen} />
           <Text color="secondary">A JSON Lines file: a summary with accept / edit / reject rates by model, then one line per run.
             User names, internal addresses and hosts, rules, sites, the tenant and your account are aliases; the
-            pseudonymization secret is not in the file. <Link href={docsHref('ai-investigation')}>File format</Link></Text>
+            pseudonymization secret is not in the file. <Link href={docsHref('ai-reference', 'exporting-runs-for-analysis')}>File format</Link></Text>
           <Selector label="Month" value={month} options={monthOptions(u.month)} onChange={v => v && setMonth(v)} width={260} />
           <Selector label="Model" value={model} options={[{value: ALL, label: 'Every model'}, ...names.map(n => ({value: n, label: n}))]}
             onChange={v => v && setModel(v)} width={260} />

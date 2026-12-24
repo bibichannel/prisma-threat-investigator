@@ -58,7 +58,7 @@ export function Settings({tenant}: {tenant: string | null}) {
 
   return (
     <VStack gap={5}>
-      <PageHeader title="Settings" help="enrichment" sub="AI gateway and threat-intel sources. Tokens and keys are stored only in the local database file." />
+      <PageHeader title="Settings" help="settings/settings" sub="AI gateway and threat-intel sources. Tokens and keys are stored only in the local database file." />
       {msg && <Banner status={msg.ok ? 'success' : 'error'} title={msg.text} />}
       <AiSettingsCard onMessage={setMsg} />
       <Card>

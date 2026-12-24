@@ -53,7 +53,7 @@ export function Search({tenants}: {tenants: string[]}) {
   useEffect(() => { if (result) run(); }, [tenant, tier]);  // re-run when a filter changes
   return (
     <VStack gap={4}>
-      <PageHeader title="Search" help="pages/search" sub="IP, domain, URL, file hash, user, threat name or case ID, across cases and raw logs (incl. packet payloads)." />
+      <PageHeader title="Search" help="case/search" sub="IP, domain, URL, file hash, user, threat name or case ID, across cases and raw logs (incl. packet payloads)." />
       <Card>
         <VStack gap={3}>
           <HStack gap={2} vAlign="end" wrap="wrap">

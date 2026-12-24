@@ -47,7 +47,7 @@ export function StatusEditor({c, onSaved}: {c: CaseDetail; onSaved: (c: CaseDeta
       <TextArea label="Note" value={note} onChange={setNote} placeholder="What you checked, why this verdict…" />
       {VERDICT_HINT[status] && status !== c.status && (
         <Text type="supporting" color="secondary">
-          {VERDICT_HINT[status]} <Link href="#docs/triage-rules/how-to-close-a-case">How to choose a verdict</Link>
+          {VERDICT_HINT[status]} <Link href="#docs/closing/how-to-close-a-case">How to choose a verdict</Link>
         </Text>
       )}
       {err && <Banner status="error" title="Could not save" description={err} />}

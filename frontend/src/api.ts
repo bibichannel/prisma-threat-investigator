@@ -221,7 +221,7 @@ async function send<T>(method: string, path: string, body: unknown): Promise<T> 
   return res.json();
 }
 
-export type DocPage = {slug: string; title: string; summary: string};
+export type DocPage = {slug: string; group: string; title: string; summary: string};
 export type DocContent = {slug: string; title: string; markdown: string};
 
 export const api = {
