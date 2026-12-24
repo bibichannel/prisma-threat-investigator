@@ -40,10 +40,10 @@ Area labels name the component an issue touches, so dependencies between compone
 | Label | Component |
 | --- | --- |
 | `area: ingest` | CSV/XLSX import, tenants, retention (`ingest.py`, `tenants.py`, `retention.py`) |
-| `area: cases` | Case engine, users and domains, verdicts, allowlist, flow (`cases.py`, `domains.py`, `verdicts.py`, `allowlist.py`, `flow.py`) |
+| `area: cases` | Case engine, users and domains, verdicts, allowlist, flow, follow-up actions, AI investigation (`cases.py`, `domains.py`, `verdicts.py`, `allowlist.py`, `flow.py`, `topology.py`, `followup.py`, `ai.py`, `ai_export.py`, `outside.py`) |
 | `area: enrich` | Enrichment sources, keys, cache (`enrich.py`, `sources.py`) |
 | `area: insights` | Policy gaps, Insights page, trends (`gaps.py`, `insights.py`, `stats.py`) |
-| `area: reports` | Word/Excel reports and anonymised exports (`reports.py`, `report_word.py`, `report_excel.py`, `anonymize.py`) |
+| `area: reports` | Word/Excel reports and anonymised exports (`findings.py`, `reports.py`, `report_word.py`, `report_excel.py`, `anonymize.py`) |
 | `area: ui` | React + Astryx frontend |
 | `area: repo` | Repository housekeeping (licence, CI, docs) |
 

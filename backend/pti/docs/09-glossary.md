@@ -19,10 +19,13 @@
 | **Benign** | The detection was right and the activity happened, but it is expected and authorised (a scanner, a pentest, a sanctioned tool). Also called a benign true positive. |
 | **Finding** | Cases of a report month (P1, P2, and P3 with High or Critical events) that share a cause (one device, one domain, one policy gap), reported as one item with its actions. See [Reports](#docs/pages/reports). |
 | **Follow-up action** | The one-word next step for an indicator of a case: Block, Clean host, Investigate, Further review, Tune policy or No action. See [Follow-up actions](#docs/triage-rules/follow-up-actions). |
+| **Look-alike** | An open case that shares two or more signals with a closed one: offered for closing when that case was a false positive or benign, flagged when it was a confirmed threat. |
 | **Recurring** | A TP resolved case that received new logs after its verdict. |
 | **IOC / indicator** | Indicator of compromise: an IP, domain, URL or file hash linked to a threat. |
 | **Enrichment** | Looking an indicator up in threat-intel sources. See [Enrichment](#docs/enrichment). |
 | **Allowlist rule** | A combination of at least two signals that marks matching logs as harmless and closes cases fully explained by it. |
+| **AI proposal** | What an AI investigation of a case ends with: a verdict, the reasons, sources and follow-up actions. It changes nothing until you accept it. See [AI investigation](#docs/ai-investigation). |
+| **Alias** | The stable stand-in for a name or internal address (such as `user-3fa2c1`) in anonymised files and in what the AI is sent. See [Data and privacy](#docs/data). |
 | **Policy gap** | A pattern in the logs that points at a security policy to tighten (G1-G7). See [Policy gaps](#docs/policy-gaps). |
 | **Prisma Access location** | The Prisma Access site that processed the traffic (Mobile Users, Remote Networks, Service Connections). |
 | **MITRE ATT&CK** | The public catalogue of attacker techniques. Each threat category maps to one technique, for example `dns-c2` → T1071.004. |

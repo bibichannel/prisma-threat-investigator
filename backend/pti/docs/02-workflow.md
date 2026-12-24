@@ -37,8 +37,12 @@ signature across many users. For each case:
 2. Check the indicators and their enrichment results; use the lookup links for a deeper look.
 3. Follow the suggested playbook (EDR scan, isolate, reset password, confirm with the app owner...).
 4. Look at **related cases** (same indicator or same threat): often one finding explains several cases.
-5. Set a status and write a note: *Investigating*, then a verdict (*TP resolved*, *Benign*, *False positive*,
+5. Optional: on the **AI investigation** tab, let the AI agent propose a verdict, then accept, edit or reject it. See
+   [AI investigation](#docs/ai-investigation).
+6. Set a status and write a note: *Investigating*, then a verdict (*TP resolved*, *Benign*, *False positive*,
    *Risk accepted*). See [How to close a case](#docs/triage-rules/how-to-close-a-case) for which one to pick.
+7. Check the **follow-up action** of each indicator (Block, Clean host...) and change it where you know better. See
+   [Follow-up actions](#docs/triage-rules/follow-up-actions).
 
 Bulk actions save time: tick several cases (or a whole group) and set their status at once, or tick related cases
 from inside a case. If a case is harmless and will keep coming back (an internal scanner, a known business site),
@@ -47,12 +51,12 @@ create an **allowlist rule** from it instead of closing it every month.
 ## 4. Hunt and check
 
 Use [Search](#search) for any indicator from a ticket, a threat-intel feed or a colleague: IP, domain, URL, hash,
-user, threat name or case id, across cases and raw logs (including packet payloads).
+user, threat name or case id, across cases and raw logs (including packet payloads) of the last 3 months.
 
 ## 5. Look at the customer view
 
-[Insights](#insights) is the customer's view of the month: KPIs compared with last month, a 6-month trend, the policy
-gaps with evidence and recommendations, Prisma Access locations, a threat map and patterns by category, time and
+[Insights](#insights) is the customer's view of the month: KPIs compared with last month, a trend over the months
+whose raw logs are kept, the policy gaps with evidence and recommendations, Prisma Access locations, a threat map and patterns by category, time and
 MITRE technique.
 
 ## 6. Report

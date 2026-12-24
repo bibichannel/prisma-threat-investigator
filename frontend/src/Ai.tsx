@@ -533,8 +533,8 @@ export function AiSettingsCard({onMessage}: {onMessage: (m: {ok: boolean; text: 
           <TextInput label="Test query" width={220} value={query} onChange={setQuery} placeholder="example.com malware" />
           <Button label="Test web search" isLoading={searching} isDisabled={!query.trim()} onClick={runSearchTest} />
         </HStack>}
-        {search === 'gateway' && <Text type="supporting" color="secondary">The default is the first model whose name starts
-          with "claude", else the run's own model. Test web search uses saved settings.</Text>}
+        {search === 'gateway' && <Text type="supporting" color="secondary">The default is the run's own model. Test web
+          search uses saved settings: the chosen search model, else the first model in the list.</Text>}
         {search === 'gateway' && searchTest && ('failed' in searchTest
           ? <Banner status="error" title="Could not test" description={searchTest.failed} />
           : <VStack gap={1}>
