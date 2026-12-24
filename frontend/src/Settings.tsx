@@ -131,7 +131,7 @@ export function Settings({tenant}: {tenant: string | null}) {
           {status && Object.entries(status.errors).map(([k, v]) => <Text key={k} type="supporting" color="secondary">{k}: {v}</Text>)}
           {tenant && <HStack><Button label={`Enrich P1/P2 of ${tenant} now`} isDisabled={status?.running}
             onClick={() => api.enrichRun(tenant).then(setStatus)} /></HStack>}
-          <Text type="supporting" color="secondary">Free tiers are slow (VirusTotal: 4 lookups per minute), so a run waits between calls and uses at most 80% of each daily quota, leaving the rest for manual lookups. Up to 300 IOCs per run: P1 before P2, traffic that got through before blocked traffic, hashes and URLs before domains before IPs.</Text>
+          <Text type="supporting" color="secondary">Free tiers are slow (VirusTotal: 4 lookups per minute), so a run waits between calls and uses at most 80% of each daily quota, leaving the rest for manual lookups. GreyNoise Community is manual only (25 lookups a day): use Enrich now on the case. Up to 300 IOCs per run: P1 before P2, traffic that got through before blocked traffic, hashes and URLs before domains before IPs. IOCs that already have fresh answers from every source step aside, so the next run moves on to the rest; failed lookups are retried last.</Text>
         </VStack>
       </Card>
       {tenant && <AllowlistSettings tenant={tenant} />}

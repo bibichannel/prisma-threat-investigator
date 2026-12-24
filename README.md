@@ -102,8 +102,10 @@ Settings → API keys (stored in the local DuckDB file, never returned by the AP
 `PTI_KEY_ABUSEIPDB`, `PTI_KEY_OTX`, `PTI_KEY_ABUSECH`, `PTI_KEY_GREYNOISE`, `PTI_KEY_IPINFO`). Shodan InternetDB,
 RDAP, OTX and GreyNoise Community also work without a key. After each import the IOCs of P1/P2 cases are looked
 up in the background (up to 300 per run: P1 before P2, allowed before blocked traffic, hashes/URLs before
-domains before IPs; paced for free tiers and using at most 80% of each daily quota); any case can be enriched on
-demand. Answers are cached for 7 days.
+domains before IPs; paced for free tiers and using at most 80% of each daily quota). Indicators with fresh answers
+from every source step aside, so consecutive runs work through the whole list; GreyNoise Community is looked up
+only on demand (Enrich now), never by background runs. Any case can be enriched on demand. Answers are cached for
+7 days.
 
 What is sent: only public IPs, external domains, URLs and file hashes. Private/CGNAT addresses, single-label
 names and domains under the internal suffixes set in Settings (add the customer's AD/intranet domains there)
@@ -138,7 +140,7 @@ without packet captures, for tools or partners that need raw logs.)
 
 1. ✅ Import, case grouping, scoring, queue, case details, overview.
 2. ✅ TP/FP verdicts, linked escalation, search, 3-month retention, month-over-month.
-3. ✅ Automatic enrichment (VirusTotal, AbuseIPDB, OTX, abuse.ch, GreyNoise, Shodan InternetDB, RDAP, ipinfo).
+3. ✅ Automatic enrichment (VirusTotal, AbuseIPDB, OTX, abuse.ch, Shodan InternetDB, RDAP, ipinfo; GreyNoise on demand).
 4. ✅ Policy gaps, statistics + MITRE, English Word (.docx) + Excel reports.
 5. ✅ AI investigation of single cases, follow-up actions per indicator, report per finding.
 

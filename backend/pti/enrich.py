@@ -372,6 +372,13 @@ class Enricher:
                            [kind, value, self._now() - TTL]).fetchall()
         return {r[0] for r in rows}
 
+    def _failed(self, con, kind, value) -> set[str]:
+        """Sources whose most recent fresh answer is an error: retried after sources never asked (issue #107)."""
+        rows = con.execute("""SELECT source FROM enrichment
+                              WHERE kind = ? AND value = ? AND error IS NOT NULL AND fetched_at >= ?""",
+                           [kind, value, self._now() - TTL]).fetchall()
+        return {r[0] for r in rows}
+
     # -- results --
 
     def attach(self, con, iocs: list[dict]) -> list[dict]:
@@ -418,7 +425,7 @@ class Enricher:
                 runs = self._status["unverified_runs"]
                 runs.append({"tenant": tenant, "started_at": self._now().isoformat()})
                 del runs[:-UNVERIFIED_HISTORY]
-        skip: set[str] = set()
+        skip: set[str] = {"greynoise"}  # issue #107: GreyNoise is manual-only (25 free lookups/day)
         for ioc in iocs:
             if self._stop.is_set():
                 return
@@ -433,8 +440,14 @@ class Enricher:
     def tier_iocs(self, con, tenant: str) -> list[dict]:
         """Shareable IOCs of open P1/P2 cases, most urgent first, capped at JOB_LIMIT.
 
-        Order: P1 before P2, then traffic that was let through (alert/allow) before blocked traffic,
-        then hashes and URLs before domains before IPs, then the case score."""
+        IOCs whose every background source has a fresh answer are left out, so consecutive runs work
+        through the whole list instead of re-picking the same 300. Of the rest, IOCs that still have
+        a source never asked (or with an expired answer) come before IOCs whose only missing answers
+        are failed lookups, so a source that keeps failing cannot hold up the queue. Within each group
+        the order is: P1 before P2, then traffic that was let through (alert/allow) before blocked
+        traffic, then hashes and URLs before domains before IPs, then the case score. GreyNoise is
+        manual-only (issue #107) and plays no part in the background queue.
+        """
         priv = privacy(con)
         best: dict[tuple[str, str], tuple] = {}
         for c in cases.list_cases(con, tenant=tenant, status="open", limit=100000):
@@ -445,11 +458,27 @@ class Enricher:
                 k = (ioc["type"], ioc["value"])
                 if not priv.shareable(*k):
                     continue
-                rank = (AUTO_TIERS.index(c["tier"]), 0 if allowed else 1, TYPE_ORDER.get(ioc["type"], 9), -c["score"])
+                gap = self._background_gap(con, ioc)
+                if gap is None:
+                    continue
+                rank = (gap, AUTO_TIERS.index(c["tier"]), 0 if allowed else 1, TYPE_ORDER.get(ioc["type"], 9),
+                        -c["score"])
                 if k not in best or rank < best[k]:
                     best[k] = rank
         ordered = sorted(best, key=lambda k: (best[k], k))
         return [{"type": t, "value": v} for t, v in ordered[:JOB_LIMIT]]
+
+    def _background_gap(self, con, ioc: dict) -> int | None:
+        """0 when a background source was never asked (or its answer expired), 1 when only failed
+        lookups are missing, None when every background source has a fresh answer (issue #107).
+        GreyNoise is manual-only and is not a background source."""
+        sources = [s for s in SOURCES if s.name != "greynoise" and ioc["type"] in s.types
+                   and (api_key(con, s.key) or not s.key_required)]
+        unanswered = {s.name for s in sources} - self._fresh(con, ioc["type"], ioc["value"])
+        if not unanswered:
+            return None
+        failed = self._failed(con, ioc["type"], ioc["value"])
+        return 0 if any(name not in failed for name in unanswered) else 1
 
     def shutdown(self) -> None:
         self._stop.set()

@@ -282,3 +282,66 @@ def test_customer_ip_ranges_are_never_sent(client, web):
     wait_for_enrichment(client)
     assert all("198.51.100.7" not in str(r.url) for r in web.calls)
     assert client.put("/api/settings/enrichment", json={"customer_networks": ["nope"]}).status_code == 422
+
+
+def test_background_run_never_calls_greynoise_but_enrich_now_does(client, web):
+    """Issue #107: GreyNoise is manual-only; its free tier has 25 lookups a day."""
+    set_keys(client, greynoise="k")
+    upload(client, to_csv(high_allowed()))                       # P1 case IP 198.51.100.7
+    status = wait_for_enrichment(client)
+    assert "api.greynoise.io" not in web.hosts()
+    assert "greynoise" not in status["errors"]
+    web.on("https://api.greynoise.io/v3/community/198.51.100.7",
+           {"noise": True, "riot": False, "classification": "malicious", "last_seen": "2026-11-30"})
+    ioc = enriched(client, case_id(client, "corp\\dave"), force=True)[("ip", "198.51.100.7")]
+    assert "api.greynoise.io" in web.hosts()
+    assert source(ioc, "greynoise")["verdict"] == "malicious"
+
+
+def _p1_case(user, dst):
+    return Event(time="2026-11-05 11:00:00 UTC", severity="High", subtype="vulnerability",
+                 threat="Inline Cloud Analyzed CMD Injection Traffic Detection", threat_id="99951",
+                 category="inline-cloud-exploit", user=user, src="10.1.0.40", dst=dst,
+                 to_zone="untrust", port="443", app="web-browsing", action="alert",
+                 rule="Internet Access Rule")
+
+
+def test_answered_iocs_step_aside_so_the_next_run_moves_on(client, web, monkeypatch):
+    """Issue #107: the 300-IOC cap moves on — IOCs with fresh answers from every source step aside."""
+    from pti import enrich
+    monkeypatch.setattr(enrich, "JOB_LIMIT", 2)
+    web.on("https://internetdb.shodan.io/", {"ports": [], "vulns": [], "tags": [], "hostnames": []})
+    web.on("https://otx.alienvault.com/", {"pulse_info": {"count": 0}})
+    web.on("https://rdap.org/", {"events": [], "entities": []})
+    upload(client, to_csv([_p1_case("corp\\aa", "198.51.100.1"), _p1_case("corp\\bb", "198.51.100.2"),
+                           _p1_case("corp\\cc", "198.51.100.3")]))
+    first = wait_for_enrichment(client)
+    assert first["total"] == 2                                    # the cap: two of the three IOCs
+    web.calls.clear()
+    assert client.post("/api/enrich/run", json={"tenant": "tenant-a"}).status_code == 202
+    second = wait_for_enrichment(client)
+    assert second["total"] == 1                                    # the two answered IOCs step aside
+    assert web.calls and all("198.51.100.3" in r.url.path for r in web.calls)
+
+
+def test_failed_lookups_are_retried_after_never_asked_iocs(client, web, monkeypatch):
+    """Issue #107: a source that keeps failing cannot hold up the queue — it retries last."""
+    from pti import enrich
+    monkeypatch.setattr(enrich, "JOB_LIMIT", 1)
+    # Only 198.51.100.2 has working sources; 198.51.100.1's lookups fail (HTTP 500).
+    web.on("https://internetdb.shodan.io/198.51.100.1", {}, status=500)
+    web.on("https://otx.alienvault.com/api/v1/indicators/IPv4/198.51.100.1", {}, status=500)
+    web.on("https://rdap.org/ip/198.51.100.1", {}, status=500)
+    web.on("https://internetdb.shodan.io/198.51.100.2", {"ports": [], "vulns": [], "tags": [], "hostnames": []})
+    web.on("https://otx.alienvault.com/api/v1/indicators/IPv4/198.51.100.2", {"pulse_info": {"count": 0}})
+    web.on("https://rdap.org/ip/198.51.100.2", {"events": [], "entities": []})
+    upload(client, to_csv([_p1_case("corp\\aa", "198.51.100.1"), _p1_case("corp\\bb", "198.51.100.2")]))
+    wait_for_enrichment(client)                                    # run 1: 198.51.100.1, its lookups fail
+    web.calls.clear()
+    client.post("/api/enrich/run", json={"tenant": "tenant-a"})
+    wait_for_enrichment(client)                                    # run 2: the never-asked IOC goes first
+    assert web.calls and all("198.51.100.2" in r.url.path for r in web.calls)
+    web.calls.clear()
+    client.post("/api/enrich/run", json={"tenant": "tenant-a"})
+    wait_for_enrichment(client)                                    # run 3: the failed one is retried
+    assert web.calls and all("198.51.100.1" in r.url.path for r in web.calls)

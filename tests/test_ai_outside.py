@@ -113,7 +113,9 @@ def test_the_agent_enriches_the_case_indicators_not_enriched_yet_and_nothing_els
     assert second["summary"].startswith("0 looked up")  # cached now: not looked up twice
     vt_calls = [r for r in web.calls if r.url.host == "www.virustotal.com"]
     assert [str(r.url) for r in vt_calls] == [f"{VT}/ip_addresses/198.51.100.7"]
-    assert [r.url.host for r in web.calls] == ["www.virustotal.com"]  # the keyless answers were fresh
+    # The other keyless answers were fresh from the background run. GreyNoise is manual-only
+    # (issue #107), so the background run never cached it and the agent's lookup asks it.
+    assert [r.url.host for r in web.calls] == ["www.virustotal.com", "api.greynoise.io"]
     sent = tool_result(model, "enrich_iocs")
     assert sent.get("is_error")
     ioc = client.get(f"/api/cases/{case_id}").json()["iocs"]

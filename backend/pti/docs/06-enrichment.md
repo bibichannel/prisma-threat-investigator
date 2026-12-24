@@ -32,14 +32,21 @@ verdict across sources.
   cases are noise by definition and would waste quota.
 - **On demand** from any case, including P3, with "Refresh (ignore cache)" to skip the cache.
 
-The background run handles up to 300 indicators per import, in this order: P1 before P2, allowed before blocked
-traffic, then hashes, URLs, domains, IPs (most specific first). The rest waits for the next run.
+The background run handles up to 300 indicators per run, in this order: P1 before P2, allowed before blocked
+traffic, then hashes, URLs, domains, IPs (most specific first). Indicators that already have a fresh answer from
+every source step aside, so consecutive runs work through the whole list instead of re-picking the same 300;
+indicators whose only missing answers are failed lookups are retried last, so one failing source cannot hold up the
+queue. The rest waits for the next run.
+
+GreyNoise Community is **manual only**: background runs never call it, because its free tier allows 25 lookups a
+day and the background quota would use them up at once. Look it up on a case that deserves it with "Enrich now"
+(its cached answers still show on the case for 7 days).
 
 ## Quotas and cache
 
 - Answers are cached for 7 days, so the same indicator is not looked up twice in a week.
 - The background run is paced for free tiers and uses at most 80% of each source's daily quota (for example
-  VirusTotal 500, AbuseIPDB 1000, GreyNoise 25 per day), leaving the rest for manual lookups.
+  VirusTotal 500 and AbuseIPDB 1000 per day), leaving the rest for manual lookups.
 
 ## What is sent, and what never is
 
