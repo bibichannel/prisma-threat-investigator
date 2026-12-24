@@ -291,3 +291,29 @@ def test_an_outbound_finding_names_every_kind_of_event(client):
     [f] = by_kind(review(client, draft(client)["id"]), "outbound")
     listed = f["what"].split(": ", 1)[1].split(".")[0]
     assert len(listed.replace(" and ", ", ").split(", ")) == len(kinds), f["what"]
+
+
+def shared(domain, n, first=0):
+    return [e for i in range(first, first + n) for e in lookups(domain, f"corp\\p{i}")]
+
+
+def test_domains_of_a_few_users_share_one_finding_and_action(client):
+    load(client, shared("big.test", 5) + shared("small-a.test", 2, 10) + shared("small-b.test", 2, 20))
+    close(client, category="dns-malware")
+    rid = draft(client)["id"]
+    big, few = review(client, rid)["findings"]
+    assert big["title"] == "5 users looked up big.test" and few["title"] == "4 users looked up small-a.test and small-b.test"
+    assert len(few["actions"]) == 1 and "small-a.test and small-b.test" in few["actions"][0]["text"]
+    assert "So many users" not in few["what"] + few["meaning"]
+    edit(client, rid, merged={"domain:small-a.test": "domain:big.test"})          # the analyst's own merge wins
+    titles = [f["title"] for f in review(client, rid)["findings"]]
+    assert titles == ["7 users looked up big.test and small-a.test", "2 users looked up small-b.test"]
+
+
+def test_what_was_let_through_is_explained_before_what_was_stopped(client):
+    inbound = [replace(e, action="alert", severity="Medium") for e in inbound_blocked()]
+    load(client, [e for i in range(8) for e in shared(f"big-{i}.test", 5, 10 * i)] + inbound)
+    close(client, category="dns-malware")
+    result = review(client, draft(client)["id"])["findings"]
+    word = [f for f in result if f["placement"] == "word"]
+    assert len(word) == 7 and "G3" in [f["gap"] for f in word]

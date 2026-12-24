@@ -119,7 +119,8 @@ positive. They are grouped into **findings**: cases with the same cause. A stopp
 review needed*: it keeps its tier and needs no verdict. A case goes into the first group that fits:
 
 1. **Same user**: one user looked up 3 or more different malicious domains. The cause is on that device.
-2. **Same domain**: two or more users looked up the same malicious domain. The cause is shared.
+2. **Same domain**: two or more users looked up the same malicious domain. The cause is shared. Domains
+   with fewer than five users each are put together in one finding, unless you merged, edited or placed them yourself.
 3. **Same policy gap**: the case is explained by gap G1, G2, G3 or G4.
 4. **Outbound and let through**: other events that left the network, P3 cases included.
 5. **Same kind of threat**: the rest, by category.
@@ -129,7 +130,7 @@ On the review screen:
 - **Warnings** come first: a note that says no action is needed on a case whose finding asks for one, cases without a
   verdict (exported as *under review*), and a month whose logs stop early.
 - **Word + Excel / Excel only** decides whether Word explains the finding or gives it one line. The tool explains up to
-  6 findings that need something from the customer.
+  7 findings that need something from the customer, those that let traffic through first.
 - **Edit text and cases** changes the title, what was seen, what it means and the action, opens a case, or splits ticked
   cases into a finding of their own. Tick findings to merge them. Your edits stay when you import more logs.
 - **Policy changes**: untick one to leave it out of both files.
