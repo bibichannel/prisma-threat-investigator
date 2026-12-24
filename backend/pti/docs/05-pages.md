@@ -1,7 +1,7 @@
 # Page guide
 
 What each page is for, what you see on it and when to use it. Every page has a **How this works** link at the top
-that opens the matching section here.
+that opens the section or page of this guide that explains it best.
 
 ## Overview
 
@@ -27,16 +27,20 @@ Special IOCs, inbound targets, daily logs, top log sources and trends are on Ins
 
 - Cases are grouped **by user/host** (everything one person or machine did) or **by threat** (one signature across
   users). Groups with the worst case come first.
-- Filter by tier, search by user, threat, category, case id, queried domain, URL or source/destination IP.
+- Filter by tier, status (open cases by default), category and firewall action. Search by user, threat, category, case
+  id, queried domain, URL or source/destination IP.
 - A blue banner counts the open **look-alikes** of cases closed as false positive or benign. *Show only these* lists
   them (each with a *Like CASE-…* badge) and *Close N with the same verdict* closes the ones shown; inside a case,
   the banner names the closed case and closes this one in one click. A red banner counts the open cases that look
   like a confirmed threat (*TP resolved*); they are raised to P1 (except traffic from the internet that was always blocked)
   and can only be opened, not closed in one click.
 - Tick cases or whole groups to set their status in one go.
-- **Case details** shows: tier, score and reason; status, notes and history; MITRE technique; a daily timeline;
+- **Case details** shows: tier, score and reason; status, notes and history; the follow-up action of each indicator (see
+  [Follow-up actions](#docs/triage-rules/follow-up-actions)); MITRE technique; a daily timeline;
   a **traffic flow** diagram; indicators with enrichment verdicts and lookup links (VirusTotal, AbuseIPDB...); a
   suggested playbook; related cases; decoded packet captures; and the newest 200 evidence logs.
+- The **AI investigation** tab of the case lets an AI agent read the case and propose a verdict, which you accept, edit or
+  reject. See [AI investigation](#docs/ai-investigation).
 - **Related cases** (cases that share an indicator or the threat signature) open as a **topology** in three
   columns, read left to right like the traffic flow: 1 cases (this one outlined), 2 the threats they are about, 3 the
   indicators they share, with the threat-intel verdict. Lines from a case are coloured by what the firewall did
@@ -80,8 +84,11 @@ trips a signature, a known file.
 ## Search
 
 One box for an IP, domain, URL, file hash, user, threat name or case id. It searches cases and raw logs, including
-decoded packet payloads, across tenants. Filter by tenant, tier, action and dates. Raw logs are only searchable for
-the 3-month retention window; cases are searchable for good.
+decoded packet payloads, across tenants. Filter by tenant, tier, action and dates. 
+
+Search goes through the raw logs, which are kept for 3 months. A case whose logs have all been deleted is not found here,
+not even by its case id. The [Case queue](#docs/pages/case-queue) still finds it by user, threat, category or case id: set
+its filters to all tiers and all statuses.
 
 ## Insights
 
@@ -93,7 +100,8 @@ cover every log of the tenant; the month and location filters do not apply to th
 
 - **KPIs** compared with the month before: P1 and P2 cases, median time to verdict (hours from a case's first import
   to its verdict), false-positive rate.
-- **Trend**: P1+P2 cases, false-positive rate, median time to verdict.
+- **Trend**: P1+P2 cases, false-positive rate, benign rate, median time to verdict. A trend is worked out from the raw
+  logs, so it covers only the 92 days still kept; the oldest month in it is usually incomplete.
 - MITRE ATT&CK techniques (cases per technique).
 - **Rising since last month**: MITRE techniques and threat names (malware families) with logs this month and the
   month before, the change, and a *New* badge for entries the month before did not have. Biggest rise first. Noise
@@ -105,7 +113,8 @@ cover every log of the tenant; the month and location filters do not apply to th
 
 - **KPIs**: threat logs, High/Critical allowed and blocked, number of policy gaps.
 - **Trend**: threat logs, High/Critical allowed.
-- **Policy gaps** G1-G7 with evidence and recommendations (see [Policy gaps](#docs/policy-gaps)).
+- **Policy gaps** G1-G7 with evidence and recommendations, and the expected reduction if every fix had been in place
+  (see [Policy gaps](#docs/policy-gaps)).
 - **Where threats hit**: Prisma Access locations table, and a threat map of source countries of inbound attacks or
   destination countries of allowed threat traffic, from the SLS location columns.
 - **Statistics**: categories, weekday × hour pattern, severity × action, top users.
@@ -134,6 +143,7 @@ On the review screen:
 - **Edit text and cases** changes the title, what was seen, what it means and the action, opens a case, or splits ticked
   cases into a finding of their own. Tick findings to merge them. Your edits stay when you import more logs.
 - **Policy changes**: untick one to leave it out of both files.
+- **Title** and **Your own words**: the report's title, and an optional text shown on page 1 of Word under the summary.
 
 Then download:
 
@@ -158,14 +168,21 @@ skipped and rows too old for the retention window.
 
 ## Settings
 
+- **AI investigation**: the AI gateway, its token and headers, the models with their prices, the monthly budget and the
+  token cap per run, how the agent searches the web, this month's spend, and the export of runs. See
+  [AI investigation](#docs/ai-investigation).
 - **API keys** for the threat-intel sources (stored in the local database, never shown again).
-- **Enrich P1/P2 IOCs automatically after each import**, and the status of the background run.
-- **Internal domain suffixes**: the customer's AD and intranet domains. Indicators under them are never sent out.
-- **Customer IP ranges**: the customer's own public ranges. Never sent out, and anonymised in exports. Fill this in
-  before sharing anonymised files.
+- **Sources**: which threat-intel sources are active and which still need a key, with a link to sign up.
+- **Privacy and automation**:
+  - *Internal domain suffixes*: the customer's AD and intranet domains. Indicators under them are never sent out.
+  - *Customer IP ranges*: the customer's own public ranges. Never sent out, and anonymised in exports. Fill this in
+    before sharing anonymised files.
+  - *Enrich P1/P2 IOCs automatically after each import*.
 - **Pseudonymization secret**: the key behind every alias in anonymised exports, shown in plain text. Copy it to get the
   same aliases on another installation, generate a new one, or set your own (at least 8 characters). Changing it
   changes every alias from then on. See [Data and privacy](#docs/data).
 - **TLS verification**: how lookups check certificates (system trust store, a custom CA bundle, or off as a
-  temporary workaround behind a TLS-inspecting proxy). See [Enrichment](#docs/enrichment).
+  temporary workaround behind a TLS-inspecting proxy). It applies to the AI gateway too. See
+  [Enrichment](#docs/enrichment).
+- **Background run**: progress and errors of the automatic enrichment, and a button to start it now.
 - **Allowlist** rules of the tenant, with the option to remove them.

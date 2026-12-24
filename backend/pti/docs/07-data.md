@@ -27,7 +27,10 @@ gateway ([AI investigation](#docs/ai-investigation)).
 
 The window is measured from the data, not the clock, so re-opening an old export for a review does not empty it.
 When old logs are deleted, each case remembers how many logs it had and when it started, so its log count and first
-seen date stay correct and month-over-month numbers still work.
+seen date stay correct.
+
+What is worked out from the raw logs covers only the months still kept: the evidence of a case, [Search](#docs/pages/search),
+the statistics and trends on Insights, policy gaps and reports. Create and download a month's report before its logs are deleted.
 
 ## Sharing outside the team
 

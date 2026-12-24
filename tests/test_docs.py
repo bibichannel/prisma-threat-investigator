@@ -148,3 +148,37 @@ def test_the_ai_page_documents_custom_gateway_headers(client):
 def test_the_ai_page_documents_the_claude_code_settings_fallback(client):
     text = page(client, "ai-investigation")
     assert "~/.claude/settings.json" in text and "PTI_CLAUDE_SETTINGS" in text and "NODE_TLS_REJECT_UNAUTHORIZED" in text
+
+
+def test_every_settings_card_is_in_the_page_guide(client):
+    import re
+    from pathlib import Path
+    src = Path(__file__).resolve().parents[1] / "frontend" / "src"
+    cards = [h for f in ("Settings.tsx", "Ai.tsx", "Allowlist.tsx")
+             for h in re.findall(r"<Heading [^>]*accessibilityLevel=\{2\}>([^<{(]+)", (src / f).read_text(encoding="utf-8"))]
+    assert len(cards) >= 8, cards
+    settings = page(client, "pages").split("\n## Settings\n")[1].split("\n## ")[0]
+    for card in cards:
+        assert f"**{card.strip()}**" in settings, f"Settings card {card.strip()} missing from the page guide"
+
+
+def test_documented_limits_of_search_and_trend_after_retention(client):
+    """What the page guide says about cases and months whose raw logs were deleted is what the tool does."""
+    from conftest import upload
+    from fakelog import Event, to_csv
+
+    def seen(month, user):
+        return Event(time=f"2026-{month:02d}-28 10:00:00 UTC", severity="Medium", threat="generic:evil-cdn.test",
+                     category="dns-malware", user=user, file_name="evil-cdn.test", action="sinkhole")
+    upload(client, to_csv([seen(6, "corp\\old")]))
+    [old] = client.get("/api/cases", params={"tenant": "tenant-a"}).json()
+    upload(client, to_csv([seen(m, "corp\\new") for m in (7, 8, 9, 10, 11)]))
+    text = " ".join(page(client, "pages").split())
+    for q in (old["id"], "corp\\old"):
+        assert client.get("/api/search", params={"q": q}).json()["cases"] == []
+        groups = client.get("/api/queue", params={"tenant": "tenant-a", "q": q}).json()
+        assert [c["id"] for g in groups for c in g["cases"]] == [old["id"]]
+    assert "A case whose logs have all been deleted is not found here" in text
+    months = [m["month"] for m in client.get("/api/trend", params={"tenant": "tenant-a"}).json()]
+    assert months == ["2026-08", "2026-09", "2026-10", "2026-11"]      # June and July are gone
+    assert f"it covers only the {retention.KEEP_DAYS} days still kept" in text

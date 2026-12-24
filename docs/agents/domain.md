@@ -15,7 +15,7 @@ This repo is single-context and has **no root `GLOSSARY.md` or `GLOSSARY-MAP.md`
 
 When `/domain-modeling` (or any skill) resolves a new shared domain term, add a row to the `| Term | Meaning |` table in `backend/pti/docs/09-glossary.md` instead of writing a `GLOSSARY.md`. Keep the existing style: bold term, one or two plain sentences, no customer data. Add terms only when they are shared and new, never just to tick a step.
 
-The Word report's Appendix C (`GLOSSARY` in `backend/pti/reports.py`) is a separate, shorter customer-facing list. Update it only when the term matters to the report's reader.
+The Guide sheet of the Excel report (`GLOSSARY` in `backend/pti/report_excel.py`) is a separate, shorter customer-facing list. Update it only when the term matters to the report's reader.
 
 ## File structure
 
