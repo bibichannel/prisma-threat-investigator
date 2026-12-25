@@ -502,13 +502,28 @@ cs AS (
 )"""
 
 
+SAME_AS = "Same as CASE-"  # how the note of a case closed as a look-alike starts
+
+
+def close_note(done_id: str, note: str | None, ai_run: int | None, shared: list[str], logs: int, actions: str) -> str:
+    """The note of a case closed because it looks like another one: what the two share, and this case's own traffic.
+    The analyst's reason is repeated (it holds for both). An AI reasoning is not: it tells the other case's story, with
+    its user, times and counts, so the note points there instead."""
+    head = (f"Same as {done_id}, shares {', '.join(shared)}. This case: {logs} log{'' if logs == 1 else 's'} "
+            f"({', '.join(a for a in (actions or '').split(',') if a)}).")
+    if note and ai_run is None and not note.startswith(SAME_AS):
+        return f"{head} Reason: {note}"
+    return f"{head} Not investigated by itself, the reasoning is in {done_id}."
+
+
 def lookalikes(con, tenant: str, case_id: str | None = None) -> dict[str, dict]:
     """Open cases that share two or more signals with a case closed as false positive, benign or true positive.
 
     Signals are as for related cases: the threat signature and the indicators in the logs (attacking IP of inbound
     traffic, destination IP of other non-DNS traffic, queried domain, URL domain, file hash). One shared signal (often
     just the signature) is not enough. Returns, per open case id, the closed case it looks like: a confirmed threat
-    first, then the one sharing most signals, then the latest verdict; {"id", "status", "kind", "note", "shared"}."""
+    first, then the one sharing most signals, then one with a reason of its own rather than closed as a look-alike
+    itself, then the latest verdict; {"id", "status", "kind", "note", "shared", "close_note"}."""
     templates = list(LOOKALIKE_KINDS)
     only = "AND o.id = ?" if case_id else ""
     rows = con.execute(f"""
@@ -521,17 +536,20 @@ def lookalikes(con, tenant: str, case_id: str | None = None) -> dict[str, dict]:
             GROUP BY ALL HAVING count(DISTINCT o.k) >= ?
         )
         SELECT p.open_id, p.done_id, p.status, p.shared,
-               (SELECT note FROM case_events e WHERE e.case_id = p.done_id AND e.note IS NOT NULL
-                ORDER BY e.id DESC LIMIT 1),
-               (SELECT max(e.id) FROM case_events e WHERE e.case_id = p.done_id)
-        FROM pairs p
-        ORDER BY p.open_id, p.status = 'tp_resolved' DESC, len(p.shared) DESC, 6 DESC NULLS LAST, p.done_id
+               n.note, n.ai_run, o.log_count, o.actions,
+               (SELECT max(e.id) FROM case_events e WHERE e.case_id = p.done_id) AS latest
+        FROM pairs p JOIN cases o ON o.id = p.open_id
+        LEFT JOIN (SELECT case_id, note, ai_run FROM case_events WHERE note IS NOT NULL
+                   QUALIFY row_number() OVER (PARTITION BY case_id ORDER BY id DESC) = 1) n ON n.case_id = p.done_id
+        ORDER BY p.open_id, p.status = 'tp_resolved' DESC, len(p.shared) DESC,
+                 coalesce(starts_with(n.note, '{SAME_AS}'), false), latest DESC NULLS LAST, p.done_id
     """, [tenant, SAME_THREAT, SAME_THREAT, tenant, *verdicts.OPEN, *templates, *([case_id] if case_id else []),
           LOOKALIKE_MIN_SIGNALS]).fetchall()
     out: dict[str, dict] = {}
-    for open_id, done_id, status, shared, note, _ in rows:
+    for open_id, done_id, status, shared, note, ai_run, logs, actions, _ in rows:
         out.setdefault(open_id, {"id": done_id, "status": status, "kind": LOOKALIKE_KINDS[status], "note": note,
-                                 "shared": shared})
+                                 "shared": shared, "close_note": None if LOOKALIKE_KINDS[status] == "threat"
+                                 else close_note(done_id, note, ai_run, shared, logs, actions)})
     return out
 
 

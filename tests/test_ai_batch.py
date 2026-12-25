@@ -236,6 +236,10 @@ def test_near_identical_cases_are_represented_by_one_unless_included(client, mod
     accept(client, [proposals(client)[0]["id"]])
     likes = client.get("/api/lookalikes", params={"tenant": "tenant-a"}).json()
     assert {x["case_id"] for x in likes} == set(ids) - {rep}
+    # with a note about the case itself: the AI's reasoning tells the story of the one it investigated
+    for x in likes:
+        assert x["like"]["close_note"] == (f"Same as {rep}, shares evil-cdn.test, same threat. This case: 3 logs "
+                                           f"(sinkhole). Not investigated by itself, the reasoning is in {rep}.")
 
 
 def test_the_preview_names_what_is_left_out_and_estimates_the_cost(client, model):

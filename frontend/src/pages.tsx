@@ -21,7 +21,7 @@ import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/Segment
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {api, day, fmt, type AiBatch, type AiPending, type Group, type Lookalike, type Status, type ImportResult, type ImportRow, type Overview as OV, type Tier, type Triage as TriageData} from './api';
 import {BatchDialog, BatchProgress, Proposals} from './AiBatch';
-import {CasePanel, lookalikeNote} from './CasePanel';
+import {CasePanel} from './CasePanel';
 import {OverviewHead} from './OverviewHead';
 import {FollowUpBadges, PageHeader, STATUS, STATUS_OPTIONS, ScorePill, StatusBadge, TierBadge} from './ui';
 
@@ -94,7 +94,7 @@ export function Overview({tenant, go}: {tenant: string; go: (p: string) => void}
 }
 
 /** Open cases that share two or more signals with a case closed as false positive or benign: show only them, then
- * close them all with the verdict and note of the case each one looks like. */
+ * close them all with the verdict of the case each one looks like. */
 function LookalikesBanner({likes, visible, only, onShow, onDone}: {likes: {case_id: string; like: Lookalike}[];
   visible: Set<string>; only: boolean; onShow: (on: boolean) => void; onDone: () => void}) {
   const [busy, setBusy] = useState(false);
@@ -103,22 +103,18 @@ function LookalikesBanner({likes, visible, only, onShow, onDone}: {likes: {case_
   const shown = likes.filter(l => visible.has(l.case_id));  // only what the analyst can see is closed
   const closeAll = async () => {
     setBusy(true); setErr(null);
-    const byLike = new Map<string, {like: Lookalike; ids: string[]}>();
-    shown.forEach(({case_id, like}) => {
-      const g = byLike.get(like.id) ?? {like, ids: []};
-      g.ids.push(case_id); byLike.set(like.id, g);
-    });
     try {
-      for (const {like, ids} of byLike.values()) await api.bulkStatus(ids, like.status, lookalikeNote(like));
+      // one by one: each case gets a note about its own traffic
+      for (const {case_id, like} of shown) await api.bulkStatus([case_id], like.status, like.close_note);
       onShow(false); onDone();
-    } catch (e: any) { setErr(String(e.message ?? e)); }
+    } catch (e: any) { setErr(String(e.message ?? e)); onDone(); }
     finally { setBusy(false); }
   };
   return (
     <Banner status="info" collapsible={false}
       title={`${fmt(n)} open case${n > 1 ? 's look' : ' looks'} like cases you closed as false positive or benign`}
       description={<>Each shares two or more signals (threat, IP, domain, hash) with a closed case. Check them, then close
-        them with the same verdict and note.{err && <> Could not update the cases: {err}</>}</>}
+        them with the same verdict; each gets a note that names the closed case.{err && <> Could not update the cases: {err}</>}</>}
       endContent={<HStack gap={1}>
         <Button variant="ghost" size="sm" label={only ? 'Show all cases' : 'Show only these'} onClick={() => onShow(!only)} />
         {only && shown.length > 0 &&

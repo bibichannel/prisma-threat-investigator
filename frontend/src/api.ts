@@ -10,7 +10,9 @@ export type Case = {
 };
 /** A closed case that an open case shares two or more signals with: false positive or benign ("not_a_threat",
  * offered as a one-click close) or a resolved true positive ("threat", flagged and raised to P1). */
-export type Lookalike = {id: string; status: Status; kind: 'not_a_threat' | 'threat'; note: string | null; shared: string[]};
+export type Lookalike = {id: string; status: Status; kind: 'not_a_threat' | 'threat'; note: string | null; shared: string[];
+  /** The note to close the open case with; null for a threat. */
+  close_note: string | null};
 export type Status = 'new' | 'investigating' | 'tp_resolved' | 'benign' | 'false_positive' | 'risk_accepted';
 /** What the case keeps from its latest accepted or edited AI run; `applied` is false for follow-ups on hosts and
  * users, which have no row in the follow-up table (the Excel report's Follow-up column). */
