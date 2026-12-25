@@ -37,8 +37,7 @@ function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
 }
 
 /* ================= OVERVIEW (analyst: what needs doing now) ================= */
-function OldestOpen({t, cases, onOpen, go}: {t: TriageData; cases: Record<Tier, number>; onOpen: (id: string) => void; go: (p: string) => void}) {
-  const total = cases.P1 + cases.P2 + cases.P3;
+function OldestOpen({t, onOpen, go}: {t: TriageData; onOpen: (id: string) => void; go: (p: string) => void}) {
   return (
     <Card>
       <VStack gap={3}>
@@ -46,10 +45,7 @@ function OldestOpen({t, cases, onOpen, go}: {t: TriageData; cases: Record<Tier, 
           <VStack gap={1}>
             <Heading level={4} accessibilityLevel={2}>Oldest open P1/P2 cases</Heading>
             <Text type="supporting" color="secondary">
-              {`Showing ${fmt(t.oldest_open.length)} of ${fmt(t.open_p1_p2)} open P1/P2 cases. Sorted by tier (P1 first), then age, then risk score: cases from the same import have the same age, so the highest score comes first. Age counts from the import that first showed the case.`}
-            </Text>
-            <Text type="supporting" color="secondary">
-              {`${fmt(total)} cases in this tenant: ${fmt(cases.P1)} P1, ${fmt(cases.P2)} P2, ${fmt(cases.P3)} P3. The investigation queue lists every case.`}
+              {`${fmt(t.oldest_open.length)} of ${fmt(t.open_p1_p2)}, P1 first, then by age and score.`}
             </Text>
           </VStack>
           <Button label="See all cases in the queue" onClick={() => go('queue')} />
@@ -87,7 +83,7 @@ export function Overview({tenant, go}: {tenant: string; go: (p: string) => void}
           description="A single source producing most logs is usually noise (Proxy/VPN, misconfiguration). Check its cases in the queue." />
       )}
       {triage ? <OverviewHead t={triage} impact={ov.impact} /> : <Spinner />}
-      {triage && <OldestOpen t={triage} cases={ov.cases} onOpen={setOpen} go={go} />}
+      {triage && <OldestOpen t={triage} onOpen={setOpen} go={go} />}
       <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={900} padding={6}>
         {open && <CasePanel id={open} />}
       </Drawer>

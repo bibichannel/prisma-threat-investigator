@@ -224,6 +224,7 @@ def triage(con, tenant: str, now: datetime) -> dict:
         # The list above is capped; this says how many open P1/P2 cases there are in all.
         "open_p1_p2": sum(sum(open_counts[t].values()) for t in ("P1", "P2")),
         "new_last_import": new_last,
+        "decided": decided,
         "decided_pct": round(100 * decided / total, 1) if total else 0.0,
         "p1_p2_total": total,
     }

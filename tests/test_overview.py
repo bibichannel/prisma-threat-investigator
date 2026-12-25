@@ -45,3 +45,11 @@ def test_overview_lists_tenants_with_data(client):
     upload(client, to_csv(parked_noise()), tenant="tenant-b")
     tenants = client.get("/api/tenants").json()
     assert {t["tenant"]: t["logs"] for t in tenants} == {"tenant-a": 3, "tenant-b": 5}
+
+
+def test_triage_counts_p1_p2_cases_with_a_verdict(client):
+    upload(client, to_csv(malware_dns(user="corp\\bob") + high_allowed(user="corp\\dave") + parked_noise()))
+    cases = {c["entity"]: c["id"] for g in client.get("/api/queue", params={"tenant": "tenant-a"}).json() for c in g["cases"]}
+    client.post("/api/cases/status", json={"ids": [cases["corp\\bob"]], "status": "benign", "note": "test"})
+    t = client.get("/api/triage", params={"tenant": "tenant-a"}).json()
+    assert (t["open_p1_p2"], t["decided"], t["p1_p2_total"]) == (1, 1, 2)

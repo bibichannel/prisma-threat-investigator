@@ -7,17 +7,21 @@ Where the day starts: what needs doing now, and the list of cases to work throug
 
 *For the analyst: what needs doing now, in the selected tenant.*
 
-- **Triage** panel: open P1 and P2 cases (split into new and investigating), a bar with the share of P1/P2 cases
-  that have a verdict, and how many cases were new in the last import. **Open the queue** goes to the case queue.
-- **Exposure** panel:
-  - *Likely compromised hosts*: users/hosts with a P1 case, not counting inbound attacks that were blocked.
+- **P1/P2 cases**: a ring of the P1 and P2 cases with the number still open in the middle. The list beside it gives
+  the open P1 and P2 cases (each with how many are being investigated, if any) and the cases that have a
+  verdict. **Open the queue** goes to the case queue.
+- **Exposure**, a list of what reached the environment:
+  - *High/Critical logs let through*: serious traffic that reached its target, in red when there is any, next to how
+    much was blocked.
+  - *Likely compromised hosts*: users/hosts with a P1 case, not counting inbound attacks that were blocked. Cases that
+    already have a verdict count too, so this number can be higher than the open P1 cases.
   - *Assets attacked from the internet*: internal targets of inbound traffic and how many sources hit them.
-  - *High/Critical logs*: a bar split into allowed (red, reached the target) and blocked, so you see at a glance how
-    much serious traffic got through. **Compare months on Insights** opens the Insights page.
-- **Oldest open P1/P2 cases**: the 10 that have waited longest, so nothing waits forever. The heading says how many
-  open P1/P2 cases there are in all and how many cases the tenant has per tier. Order: P1 before P2, then the oldest
-  first, then the highest risk score. Cases first seen in the same import have the same age, so after one import
-  the list is in score order, not case-number order. **See all cases in the queue** opens the full list.
+  - **Compare months** opens the Insights page.
+- **Oldest open P1/P2 cases**: the 10 that have waited longest, so nothing waits forever. The line under the heading
+  says how many open P1/P2 cases there are in all. Order: P1 before P2, then the oldest
+  first, then the highest risk score. Age counts from the import that first showed the case. Cases first seen in the
+  same import have the same age, so after one import the list is in score order, not case-number order.
+  **See all cases in the queue** opens the full list.
 
 How the month compares with earlier ones is on Insights, not here.
 
