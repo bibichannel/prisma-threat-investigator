@@ -1,4 +1,5 @@
 // AI investigation: the "AI investigation" tab of the case panel and its Settings card (backend/pti/ai.py).
+import type React from 'react';
 import {useEffect, useState} from 'react';
 import {VStack} from '@astryxdesign/core/VStack';
 import {HStack} from '@astryxdesign/core/HStack';
@@ -24,7 +25,7 @@ import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/Segment
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {ACTIONS, api, fmt, type Action, type AiConnectionTest, type AiSearchTest, type AiDecision, type AiEdits, type AiModel, type AiProposal,
-  type AiRun, type AiRunStatus, type AiRunSummary, type AiSettings, type AiWebSearch, type AiMonthUsage, type AiModelUsage, type CaseDetail,
+  type AiRun, type AiRunStatus, type AiRunSummary, type AiSettings, type AiWebSearch, type AiMonthUsage, type AiModelUsage, type AiPending, type CaseDetail,
   type Status} from './api';
 import {Reasoning, STATUS_OPTIONS, StatusBadge, TierBadge} from './ui';
 import {ActionBadge} from './FollowUp';
@@ -33,10 +34,11 @@ import {docsHref} from './Docs';
 const RUN_STATUS: Record<AiRunStatus, {label: string; badge: 'neutral' | 'info' | 'success' | 'warning' | 'error'}> = {
   running: {label: 'Running', badge: 'info'}, done: {label: 'Proposal ready', badge: 'success'},
   failed: {label: 'Failed', badge: 'error'}, cancelled: {label: 'Cancelled', badge: 'warning'},
-  stopped: {label: 'Stopped', badge: 'warning'},
+  stopped: {label: 'Stopped', badge: 'warning'}, waiting: {label: 'Waiting', badge: 'neutral'},
+  skipped: {label: 'Not started', badge: 'neutral'},
 };
-const usd = (v: number) => `$${v > 0 && v < 0.1 ? v.toFixed(4) : v.toFixed(2)}`;
-const price = (m: {input: number; output: number}) => `$${m.input} / $${m.output}`;
+export const usd = (v: number) => `$${v > 0 && v < 0.1 ? v.toFixed(4) : v.toFixed(2)}`;
+export const price = (m: {input: number; output: number}) => `$${m.input} / $${m.output}`;
 const tokens = (u: AiRunSummary['usage']) => u.input_tokens + u.output_tokens + u.cache_write_tokens + u.cache_read_tokens;
 const when = (iso: string | null) => iso ? new Date(iso + 'Z').toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '—';
 const duration = (s: number | null) => s == null ? '—' : s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
@@ -45,6 +47,8 @@ const DECISION: Record<AiDecision['kind'], {label: string; badge: 'success' | 'i
 };
 const ms = (v?: number) => v == null ? undefined : v < 1000 ? `${v}ms` : `${(v / 1000).toFixed(1)}s`;
 type Names = 'real' | 'alias';
+/** Running, or waiting for its turn in a batch. */
+const isGoing = (r: {status: AiRunStatus}) => r.status === 'running' || r.status === 'waiting';
 
 /** This month's spend against the budget. */
 function SpendBar({u, label}: {u: AiMonthUsage; label: string}) {
@@ -59,7 +63,7 @@ function SpendBar({u, label}: {u: AiMonthUsage; label: string}) {
 }
 
 /** The case panel tab, top to bottom: start a run, the case's runs, the selected run. */
-export function AiTab({c, onRunning, onCaseChanged}: {c: CaseDetail; onRunning?: (running: boolean, count: number) => void;
+export function AiTab({c, startRun, onRunning, onCaseChanged}: {c: CaseDetail; startRun?: number; onRunning?: (running: boolean, count: number) => void;
   onCaseChanged?: () => void}) {
   const [settings, setSettings] = useState<AiSettings | null>(null);
   const [model, setModel] = useState<string | null>(null);
@@ -70,17 +74,17 @@ export function AiTab({c, onRunning, onCaseChanged}: {c: CaseDetail; onRunning?:
   const [busy, setBusy] = useState(false);
   const [usage, setUsage] = useState<AiMonthUsage | null>(null);
   const loadUsage = () => api.aiUsage().then(setUsage).catch(() => {});
-  const loadRuns = () => api.aiRuns(c.id).then(rs => { setRuns(rs); setSel(s => s ?? rs[0]?.id ?? null); return rs; });
+  const loadRuns = () => api.aiRuns(c.id).then(rs => { setRuns(rs); setSel(s => s ?? rs.find(r => r.id === startRun)?.id ?? rs[0]?.id ?? null); return rs; });
   useEffect(() => {
     api.aiSettings().then(s => { setSettings(s); setModel(m => m ?? s.models[0]?.name ?? null); }).catch(e => setErr(String(e.message ?? e)));
     setSel(null); setRun(null); loadRuns().catch(e => setErr(String(e.message ?? e)));
   }, [c.id]);
-  useEffect(() => { onRunning?.(runs.some(r => r.status === 'running'), runs.length); }, [runs]);
+  useEffect(() => { onRunning?.(runs.some(isGoing), runs.length); }, [runs]);
   // this month's spend, again whenever a run starts or ends
-  const runningCount = runs.filter(r => r.status === 'running').length;
+  const runningCount = runs.filter(isGoing).length;
   useEffect(() => { loadUsage(); }, [c.id, runningCount]);
   // the runs list, polled while any run is going (not only the selected one), so badges and the button follow
-  const anyRunning = runs.some(r => r.status === 'running');
+  const anyRunning = runs.some(isGoing);
   useEffect(() => {
     if (!anyRunning) return;
     const timer = setInterval(() => { loadRuns().catch(() => {}); }, 2000);
@@ -93,7 +97,7 @@ export function AiTab({c, onRunning, onCaseChanged}: {c: CaseDetail; onRunning?:
     const tick = () => api.aiRun(sel).then(r => {
       if (!alive) return;
       setRun(r);
-      if (r.status === 'running') timer = setTimeout(tick, 1000);
+      if (isGoing(r)) timer = setTimeout(tick, 1000);
       else loadRuns();
     }).catch(e => alive && setErr(String(e.message ?? e)));
     tick();
@@ -106,7 +110,7 @@ export function AiTab({c, onRunning, onCaseChanged}: {c: CaseDetail; onRunning?:
     catch (e: any) { setErr(String(e.message ?? e)); }
     finally { setBusy(false); }
   };
-  const going = runs.some(r => r.status === 'running');
+  const going = runs.some(isGoing);
   const options = (settings?.models ?? []).map(m => ({value: m.name, label: `${m.name} · ${price(m)}`}));
   const configured = settings && (settings.token_set || settings.token_from_env);
   const number = (id: number) => runs.length - runs.findIndex(r => r.id === id);
@@ -194,6 +198,16 @@ function RunDetail({run, n, c, onCancelled, onDecided}: {run: AiRun; n: number; 
           </HStack>
         </Card>
       )}
+      {run.status === 'waiting' && (
+        <Card padding={3}>
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            <Text weight="semibold">Waiting for its turn</Text>
+            <Text type="supporting" color="secondary">This case is one of several being investigated.</Text>
+            <Button size="sm" variant="ghost" label={cancelling ? 'Cancelling…' : 'Cancel run'} isDisabled={cancelling} onClick={cancel} />
+          </HStack>
+        </Card>
+      )}
+      {run.status === 'skipped' && <Banner status="info" collapsible={false} title="The run was not started" description={run.error ?? undefined} />}
       {run.status === 'failed' && <Banner status="error" collapsible={false} title="The run failed" description={run.error ?? undefined} />}
       {run.status === 'stopped' && <Banner status="warning" collapsible={false} title="Token cap reached"
         description={`${run.error ?? ''} Its usage is kept below; raise the token cap per run in Settings to let runs go further.`} />}
@@ -224,11 +238,13 @@ function RunDetail({run, n, c, onCancelled, onDecided}: {run: AiRun; n: number; 
   );
 }
 
-/** Accept / Edit… / Reject… under a proposal that is not decided yet. */
-function Decide({run, p, onDecided}: {run: AiRun; p: AiProposal; onDecided: (r: AiRun) => void}) {
+/** Accept / Edit… / Reject… under a proposal that is not decided yet; `brief` and `more` for a list of proposals. */
+export function Decide({run, p, onDecided, brief = false, more}: {run: AiRun | AiPending; p: AiProposal; onDecided: (r: AiRun) => void;
+  brief?: boolean; more?: React.ReactNode}) {
   const [dialog, setDialog] = useState<'edit' | 'reject' | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const size = brief ? 'sm' : 'md';
   useEffect(() => { setDialog(null); setErr(null); }, [run.id]);
   const decide = async (body: Parameters<typeof api.decideAiRun>[1]) => {
     setBusy(true); setErr(null);
@@ -241,11 +257,12 @@ function Decide({run, p, onDecided}: {run: AiRun; p: AiProposal; onDecided: (r: 
       {run.case_changed && <Banner status="warning" collapsible={false} title="The case changed since this run started"
         description="Someone set a status or wrote a note after the agent read the case. Check the Case tab before you accept." />}
       <HStack gap={2} vAlign="center" wrap="wrap">
-        <Button variant="primary" label={run.case_changed ? 'Accept anyway' : 'Accept'} isLoading={busy && !dialog}
+        <Button size={size} variant={brief ? 'secondary' : 'primary'} label={run.case_changed ? 'Accept anyway' : 'Accept'} isLoading={busy && !dialog}
           onClick={() => decide({decision: 'accept'})} />
-        <Button label="Edit…" onClick={() => setDialog('edit')} />
-        <Button variant="ghost" label="Reject…" onClick={() => setDialog('reject')} />
-        <Text type="supporting" color="secondary">Accept sets the status and follow-up actions, marked AI-assisted.</Text>
+        <Button size={size} variant={brief ? 'ghost' : 'secondary'} label="Edit…" onClick={() => setDialog('edit')} />
+        <Button size={size} variant="ghost" label="Reject…" onClick={() => setDialog('reject')} />
+        {more}
+        {!brief && <Text type="supporting" color="secondary">Accept sets the status and follow-up actions, marked AI-assisted.</Text>}
       </HStack>
       {err && !dialog && <Banner status="error" title="Could not decide" description={err} />}
       <EditDialog key={`edit-${run.id}`} p={p} isOpen={dialog === 'edit'} busy={busy} err={err} onClose={() => setDialog(null)}

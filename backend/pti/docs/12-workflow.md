@@ -36,8 +36,8 @@ signature across many users. For each case:
 2. Check the indicators and their enrichment results; use the lookup links for a deeper look.
 3. Follow the suggested playbook (EDR scan, isolate, reset password, confirm with the app owner...).
 4. Look at **related cases** (same indicator or same threat): often one finding explains several cases.
-5. Optional: on the **AI investigation** tab, let the AI agent propose a verdict, then accept, edit or reject it. See
-   [Investigate with AI](#docs/ai-investigation).
+5. Optional: on the **AI investigation** tab, let the AI agent propose a verdict, then accept, edit or reject it. From the
+   queue it can do several cases at once. See [Investigate with AI](#docs/ai-investigation).
 6. Set a status and write a note: *Investigating*, then a verdict (*TP resolved*, *Benign*, *False positive*,
    *Risk accepted*). See [How to close a case](#docs/closing/how-to-close-a-case) for which one to pick.
 7. Check the **follow-up action** of each indicator (Block, Clean host...) and change it where you know better. See

@@ -9,6 +9,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
+from typing import Callable
 from urllib.parse import quote
 
 from . import enrich
@@ -78,8 +79,9 @@ def _cut(text, n: int) -> str:
     return text if len(text) <= n else text[:n - 1] + "…"
 
 
-def community_context(con, http, p: Pseudonymizer, indicator: str) -> dict:
-    """VirusTotal community comments (with the VirusTotal key from Settings) and OTX pulse names and tags."""
+def community_context(con, http, p: Pseudonymizer, indicator: str, wait: Callable[[], None] = lambda: None) -> dict:
+    """VirusTotal community comments (with the VirusTotal key from Settings) and OTX pulse names and tags. `wait` returns
+    when VirusTotal may be asked: its free-tier pace is shared with the enrichment lookups."""
     value = (indicator or "").strip()
     kind = check_indicator(con, p, value)
     sent = outbound_url(value) if kind == "url" else value
@@ -90,6 +92,7 @@ def community_context(con, http, p: Pseudonymizer, indicator: str) -> dict:
         out["virustotal"] = {"error": "no VirusTotal API key in Settings; comments not looked up"}
     else:
         api, gui = _vt_path(kind, sent)
+        wait()
         try:
             r = _get(http, f"https://www.virustotal.com/api/v3/{api}/comments", params={"limit": MAX_COMMENTS},
                      headers={"x-apikey": key})

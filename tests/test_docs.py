@@ -217,3 +217,10 @@ def test_documented_limits_of_search_and_insights_after_retention(client):
         "/api/months", params={"tenant": "tenant-a", "month": "2026-11", "months": 12}).json()["months"]]
     assert months == ["2026-08", "2026-09", "2026-10", "2026-11"]      # June and July are gone
     assert f"it covers only the logs still kept: {retention.KEEP_DAYS} days unless Settings says longer" in text
+
+
+def test_the_help_page_explains_investigating_several_cases_with_the_real_limit(client):
+    from pti import ai_batch
+    text = page(client, "ai-investigation")
+    assert "several-cases-at-once" in heading_ids(text)
+    assert f"{ai_batch.AT_ONCE} cases at a time" in text

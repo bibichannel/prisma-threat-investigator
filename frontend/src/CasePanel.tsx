@@ -36,7 +36,7 @@ const EVIDENCE_COLS: [string, string, number | 'flex'][] = [
   ['destination_port', 'Port', 60], ['file_name', 'File / domain', 'flex'], ['url_domain', 'URL', 'flex'],
   ['action', 'Action', 90], ['severity', 'Severity', 100], ['rule', 'Rule', 'flex'], ['application', 'App', 110],
 ];
-export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () => void}) {
+export function CasePanel({id: start, onChanged, run}: {id: string; onChanged?: () => void; run?: number}) {  // run: open on this AI run
   const [id, setId] = useState(start);  // a related case opens in the same panel
   const [c, setC] = useState<CaseDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -44,7 +44,7 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
   const [allowing, setAllowing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [pick, setPick] = useState<FlowPick | null>(null);
-  const [tab, setTab] = useState('case');
+  const [tab, setTab] = useState(run ? 'ai' : 'case');
   const [ai, setAi] = useState<{running: boolean; count: number}>({running: false, count: 0});
   const reload = () => api.caseDetail(id).then(setC).catch(e => setErr(String(e.message ?? e)));
   useEffect(() => { setId(start); }, [start]);
@@ -82,7 +82,7 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
           : ai.count ? <Badge variant="neutral" label={String(ai.count)} /> : undefined} />
       </TabList>
       <div style={{display: tab === 'ai' ? 'block' : 'none'}}>
-        <AiTab c={c} onRunning={(running, count) => setAi({running, count})} onCaseChanged={() => { reload(); onChanged?.(); }} />
+        <AiTab c={c} startRun={run} onRunning={(running, count) => setAi({running, count})} onCaseChanged={() => { reload(); onChanged?.(); }} />
       </div>
       <div style={{display: tab === 'ai' ? 'none' : 'contents'}}>
       <Banner status={c.tier === 'P1' ? 'error' : c.tier === 'P2' ? 'warning' : 'info'} collapsible={false}
@@ -135,9 +135,6 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
   );
 }
 
-/** Note recorded on a case closed because it looks like an earlier one. */
-export const lookalikeNote = (like: Lookalike) => `Same as ${like.id}${like.note ? `: ${like.note}` : ''}`;
-
 /** This open case shares two or more signals with a closed case. False positive or benign: offer the same verdict in
  * one click, with that case's note, instead of investigating again. Resolved true positive: warn, never close. */
 function LookalikeBanner({caseId, raised, like, onOpen, onSaved}: {caseId: string; raised: boolean; like: Lookalike; onOpen: (id: string) => void;
@@ -154,13 +151,13 @@ function LookalikeBanner({caseId, raised, like, onOpen, onSaved}: {caseId: strin
   );
   const apply = async () => {
     setBusy(true); setErr(null);
-    try { onSaved(await api.setStatus(caseId, like.status, lookalikeNote(like))); }
+    try { onSaved(await api.setStatus(caseId, like.status, like.close_note)); }
     catch (e: any) { setErr(String(e.message ?? e)); setBusy(false); }
   };
   return (
     <Banner status="info" collapsible={false} title={`Looks like ${like.id}, closed as ${verdict}`}
       description={<>Shares {like.shared.join(', ')}.{like.note && <> Its note: “{like.note}”</>}
-        {err && <> Could not update the case: {err}</>}</>}
+        {' '}This case gets a note of its own that refers to {like.id}.{err && <> Could not update the case: {err}</>}</>}
       endContent={<HStack gap={1}>
         <Button variant="ghost" size="sm" label={`Open ${like.id}`} onClick={() => onOpen(like.id)} />
         <Button size="sm" label={`Close as ${verdict}`} isLoading={busy} onClick={apply} />
