@@ -435,7 +435,8 @@ class Enricher:
 
         IOCs with a fresh answer from every background source are left out, so each run moves on to the next ones.
         Those that only miss answers from failed lookups come last: a source that keeps failing must not hold up the
-        rest. Within both groups the order is: P1 before P2, then traffic that was let through (alert/allow) before
+        rest. Within both groups the busiest IOCs of every case (ENRICH_LIMIT) come before the rest of any case, so one
+        large case does not delay the others. Then the order is: P1 before P2, then traffic that was let through (alert/allow) before
         blocked traffic, then hashes and URLs before domains before IPs, then the case score."""
         priv = privacy(con)
         best: dict[tuple[str, str], tuple] = {}
@@ -443,11 +444,12 @@ class Enricher:
             if c["tier"] not in AUTO_TIERS:
                 continue
             allowed = bool(set(ALLOWED) & set(c["actions"]))
-            for ioc in cases.case_iocs(con, c["id"])[:cases.ENRICH_LIMIT]:
+            for n, ioc in enumerate(cases.case_iocs(con, c["id"])):
                 k = (ioc["type"], ioc["value"])
                 if not priv.shareable(*k):
                     continue
-                rank = (AUTO_TIERS.index(c["tier"]), 0 if allowed else 1, TYPE_ORDER.get(ioc["type"], 9), -c["score"])
+                rank = (n >= cases.ENRICH_LIMIT, AUTO_TIERS.index(c["tier"]), 0 if allowed else 1,
+                        TYPE_ORDER.get(ioc["type"], 9), -c["score"])
                 if k not in best or rank < best[k]:
                     best[k] = rank
         retry = self._pending_lookups(con)

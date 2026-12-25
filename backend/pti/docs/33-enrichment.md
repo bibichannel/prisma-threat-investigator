@@ -33,7 +33,8 @@ verdict across sources.
 - **On demand** from any case, including P3: see [Look up one case](#docs/enrichment/look-up-one-case).
 
 The background run handles up to 300 indicators, in this order: P1 before P2, allowed before blocked traffic, then
-hashes, URLs, domains, IPs (most specific first). Indicators that already have a fresh answer from every background
+hashes, URLs, domains, IPs (most specific first). The 50 busiest indicators of every case come before the rest of any
+case, so one case with hundreds of attacking IPs does not hold up the others. Indicators that already have a fresh answer from every background
 source are left out, so the next run continues with the rest. Failed lookups are retried after the indicators that
 were never checked. A run starts after an import or from Settings, not by itself on the next day.
 
@@ -55,7 +56,8 @@ limited. "Enrich now" then asks only OTX and GreyNoise; "Refresh" asks all of th
 
 Both look up the 50 busiest indicators of the case. They do not wait between calls as the background run does, so on a
 case with many indicators a source can answer "rate limited" (VirusTotal allows 4 lookups a minute, GreyNoise 25 a day).
-Press "Enrich now" again later: it asks only for what is still missing.
+Press "Enrich now" again later: it asks only for what is still missing. Indicators after the 50 busiest are looked up
+by the background runs, if the case is an open P1 or P2.
 
 ## Quotas and cache
 
