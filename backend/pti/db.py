@@ -158,7 +158,8 @@ CREATE OR REPLACE MACRO pti_user(u) AS (
 
 def connect(path: Path | str) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(str(path))
-    con.execute("SET TimeZone = 'UTC'")  # current_timestamp defaults store UTC, like the app clock
+    # global so cursors, which the API uses, also store current_timestamp defaults in UTC like the app clock
+    con.execute("SET GLOBAL TimeZone = 'UTC'")
     con.execute(SCHEMA)
     con.execute(MACROS)
     return con
