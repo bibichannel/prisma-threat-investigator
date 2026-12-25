@@ -211,7 +211,7 @@ async function send<T>(method: string, path: string, body: unknown): Promise<T> 
 export type RetentionSettings = {periods: number[]; default: number;
   tenants: {tenant: string; months: number; logs: number; oldest: string | null; newest: string | null; deletes: Record<string, number>}[]};
 
-export type DocPage = {slug: string; title: string; summary: string};
+export type DocPage = {slug: string; group: string; title: string; summary: string};
 export type DocContent = {slug: string; title: string; markdown: string};
 
 export const api = {

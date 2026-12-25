@@ -6,6 +6,8 @@
 - Tests go through the HTTP API (`tests/conftest.py` client + `upload` helper). Write the failing test first.
 - Backend: FastAPI + DuckDB in `backend/pti`. Frontend: React + Astryx in `frontend` (run `npx astryx` CLI
   for component docs), built into `backend/pti/static`.
+- User docs are the in-app pages in `backend/pti/docs`, grouped by first digit (`docs.py`). Each fact has one home there;
+  the README only links to them. Update the page in the same PR as the behaviour.
 - All repo content (UI text, docs, comments, reports) is English. Chat with the user is Vietnamese.
 - Every change starts from a GitHub issue, also bugs and fixes the user reports in chat while using the tool:
   file the issue first (see "Every change goes through an issue" in `docs/agents/issue-tracker.md`), then open a
@@ -25,5 +27,5 @@ The five default triage roles, label string equal to role name. See `docs/agents
 
 ### Domain docs
 
-Single-context. Glossary: `backend/pti/docs/09-glossary.md` (also the in-app Help page; no root `GLOSSARY.md`).
+Single-context. Glossary: `backend/pti/docs/44-glossary.md` (also the in-app Help page; no root `GLOSSARY.md`).
 `docs/adr/` at the repo root, created lazily. See `docs/agents/domain.md`.

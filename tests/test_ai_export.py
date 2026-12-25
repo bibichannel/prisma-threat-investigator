@@ -148,7 +148,7 @@ def test_a_model_without_proposals_has_no_rates(client, model):
 
 def test_the_help_page_explains_the_export(client):
     from test_docs import page
-    text = page(client, "ai-investigation")
+    text = page(client, "ai-reference")
     for words in ("Export runs (pseudonymized)", "JSON Lines", "/api/ai/runs/export", "accepted_rate",
                   "same secret", "proposal"):
         assert words in text, words

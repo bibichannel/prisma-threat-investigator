@@ -13,14 +13,14 @@ server, no login and no cloud copy. Git ignores the file, so it is never pushed.
   database too.
 
 Two features send data out, both only when you use them: enrichment sends public indicators to threat-intel
-sources ([Enrichment](#docs/enrichment)), and an AI investigation sends the pseudonymized case to the configured AI
-gateway ([AI investigation](#docs/ai-investigation)).
+sources ([What enrichment sends](#docs/data/what-enrichment-sends)), and an AI investigation sends the pseudonymized case to the configured AI
+gateway ([What an AI investigation sends](#docs/data/what-an-ai-investigation-sends)).
 
 ## Retention
 
 | Data | Kept |
 | --- | --- |
-| Raw logs | 92 days (3 months) back from the **newest log of each tenant**, or 6, 12 or 24 months or everything, set per tenant in Settings → Raw log retention |
+| Raw logs | 92 days (3 months) back from the **newest log of each tenant**, or 6, 12 or 24 months or everything, set per tenant in [Settings](#docs/settings/settings) → Raw log retention |
 | Cases, statuses, verdicts, notes, history | For good |
 | Allowlist rules, saved tenants, settings | For good |
 | Enrichment answers | 7 days (cache) |
@@ -33,8 +33,45 @@ A shorter period deletes the older logs as soon as you save it. A longer one onl
 do not come back, and importing their file again skips them, because the case has already counted them. So choose a
 longer period **before** the import that would push old logs out.
 
-What is worked out from the raw logs covers only the months still kept: the evidence of a case, the logs in [Search](#docs/pages/search),
-the month comparison on Insights, policy gaps and reports. Create and download a month's report before its logs are deleted.
+What is worked out from the raw logs covers only the months still kept: the evidence of a case, the logs in
+[Search](#docs/case/search), the month comparison on Insights, policy gaps and reports. Create and download a month's report before its logs are deleted.
+
+## What enrichment sends
+
+Only **public** indicators leave the machine: public IPs, external domains, URLs and file hashes. These are never
+sent:
+
+- private, CGNAT and other non-routable addresses;
+- the customer's own public ranges (Settings → Customer IP ranges);
+- single-label host names and domains under the internal suffixes in Settings (add the customer's AD and intranet
+  domains before the first real run);
+- user names, rule names, tenant names or anything else from the logs.
+
+Such indicators are marked "Internal · not sent" in the case.
+
+## What an AI investigation sends
+
+Only what the tools return, and only after pseudonymization (see
+[Pseudonymization secret](#docs/data/pseudonymization-secret)): user names,
+internal IP addresses (as subnet + host aliases), internal host names, firewall rule names, site names and the tenant
+name are replaced by aliases before anything leaves the machine. Public indicators (internet IPs, external domains,
+URLs, hashes) and threat names are sent as they are: they are what the agent needs to judge. Packet captures are not
+sent; payload text is cut to 500 characters.
+
+The proposal comes back with aliases. The tool maps them back for display; the **Real names / As sent to the
+model** switch shows either version.
+
+Free-text notes are pseudonymized with every user, address, rule and site the tool knows from the case and its
+related cases. A name the tool cannot recognise in a note (for example a colleague's first name) is sent as written,
+so keep personal details out of case notes.
+
+**What goes to a search engine** is the query the agent writes. The agent is told to search only public indicators
+and threat names. With every provider, every query is checked before anything is sent: a query that holds an
+alias (user-, net-, host-, rule-, site-), a user name (`DOMAIN\user`), an internal IP address (private ranges and
+the customer networks in Settings), a host under an internal suffix, a rule or site name of the case, or the tenant
+name is **refused**, and nothing is sent. `community_context` applies the same check to its indicator. Both check
+the query or indicator exactly as the agent wrote it: it is never mapped back from aliases to real names first. With
+`gateway`, the search model gets the checked query and nothing of the case.
 
 ## Sharing outside the team
 
@@ -53,6 +90,9 @@ An internal address gets a two-part alias such as `net-3fa2c1.h-91b0e4`: the `ne
 /24 of an IPv4 address, the /64 of an IPv6 address) and the `h-` part for the host itself. Two hosts in the same
 subnet share the `net-` part, so a reader (or the AI agent) can still see "same subnet" without learning the
 address.
+
+For tools or partners that need raw logs, `GET /api/export/logs.csv?tenant=<name>&date_from=…&date_to=…` returns the logs
+of a period as an anonymised CSV, without packet captures.
 
 ### Pseudonymization secret
 

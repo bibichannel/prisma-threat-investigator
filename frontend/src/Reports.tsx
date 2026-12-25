@@ -45,7 +45,7 @@ export function Reports({tenant}: {tenant: string}) {
   if (editing) return <Editor report={editing} onClose={() => { setEditing(null); reload(); }} />;
   return (
     <VStack gap={5}>
-      <PageHeader title="Reports" help="pages/reports" sub={`Monthly customer report for ${tenant}: a two-page Word overview (edit it freely before sending) and an Excel workbook with the detail.`} />
+      <PageHeader title="Reports" help="insights-reports/reports" sub={`Monthly customer report for ${tenant}: a two-page Word overview (edit it freely before sending) and an Excel workbook with the detail.`} />
       {err && <Banner status="error" title="Something went wrong" description={err} />}
       <Card>
         <HStack gap={3} vAlign="end" wrap="wrap">

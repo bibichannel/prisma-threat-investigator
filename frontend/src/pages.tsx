@@ -79,7 +79,7 @@ export function Overview({tenant, go}: {tenant: string; go: (p: string) => void}
   const topShare = top && ov.logs ? (100 * top.logs) / ov.logs : 0;
   return (
     <VStack gap={6}>
-      <PageHeader title="Overview" help="pages/overview" sub={`What needs attention in ${tenant} · logs ${day(ov.period[0])} → ${day(ov.period[1])}. How the months compare is on Insights.`}
+      <PageHeader title="Overview" help="overview/overview" sub={`What needs attention in ${tenant} · logs ${day(ov.period[0])} → ${day(ov.period[1])}. How the months compare is on Insights.`}
         end={<Button variant="primary" label="Open P1 queue" onClick={() => go('queue')} />} />
       {topShare >= 20 && (
         <Banner status="warning" collapsible={false}
@@ -171,7 +171,7 @@ export function Queue({tenant, find = ''}: {tenant: string; find?: string}) {
   const reload = () => setRev(r => r + 1);
   return (
     <VStack gap={4}>
-      <PageHeader title="Investigation queue" help="triage-rules"
+      <PageHeader title="Investigation queue" help="overview/case-queue"
         sub={byThreat ? 'Cases are grouped by threat so one verdict can cover every user it hit.' : 'Cases are grouped by user/host so each machine is handled once.'} />
       <HStack gap={3} vAlign="end" wrap="wrap">
         <SegmentedControl label="Priority" value={tier} onChange={setTier}>

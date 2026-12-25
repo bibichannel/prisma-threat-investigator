@@ -1,7 +1,7 @@
 """In-app documentation: Markdown pages shipped with the package and served to the UI.
 
-Pages live in `docs/` as `NN-slug.md`; the number sets the reading order and the first
-`# ` heading is the title. tests/test_docs.py checks that the pages keep up with the rules
+Pages live in `docs/` as `NN-slug.md`; the number sets the reading order, its first digit the group in the Help
+menu, and the first `# ` heading is the title. A fact lives on one page; other pages link to it. tests/test_docs.py checks that the pages keep up with the rules
 in the code (tiers, policy gaps, enrichment sources, retention).
 """
 from __future__ import annotations
@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 DOCS = Path(__file__).parent / "docs"
+GROUPS = {"1": "Get started", "2": "Do the work", "3": "How the tool decides", "4": "Set up and data"}
 _NAME = re.compile(r"^\d+-([a-z0-9-]+)\.md$")
 
 
@@ -35,7 +36,7 @@ def pages() -> list[dict]:
         text = f.read_text(encoding="utf-8")
         paragraphs = [p.strip() for p in text.split("\n\n")[1:] if p.strip() and not p.startswith("#")]
         summary = " ".join(paragraphs[0].split()) if paragraphs else ""
-        out.append({"slug": slug, "title": _title(text, slug), "summary": summary})
+        out.append({"slug": slug, "group": GROUPS[f.name[0]], "title": _title(text, slug), "summary": summary})
     return out
 
 

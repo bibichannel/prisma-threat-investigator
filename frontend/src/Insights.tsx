@@ -76,7 +76,7 @@ export function Insights({tenant}: {tenant: string}) {
   const names = new Set([...(location === ALL ? [] : [location]), ...sites.map(s => s.location)]);
   return (
     <VStack gap={5}>
-      <PageHeader title="Insights" help="pages/insights" sub={view ? describe(view) : `${name(month, 'long')} against the months before it.`}
+      <PageHeader title="Insights" help="insights-reports/insights" sub={view ? describe(view) : `${name(month, 'long')} against the months before it.`}
         end={<HStack gap={2} wrap="wrap">
           <Selector label="Months to compare" isLabelHidden value={range} onChange={v => setRange(v ?? '6')} options={RANGES} width={160} />
           <Selector label="Prisma Access location" isLabelHidden value={location} onChange={v => setLocation(v ?? ALL)} width={200}

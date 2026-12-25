@@ -70,7 +70,7 @@ export function FollowUpSection({c, onSaved}: {c: CaseDetail; onSaved: (c: CaseD
       </HStack>
       <Text type="supporting" color="secondary">
         What the customer should do per indicator; this is the Follow-up column of the Excel report.{' '}
-        <Link href="#docs/triage-rules/follow-up-actions">How actions are suggested</Link>
+        <Link href="#docs/closing/follow-up-actions">How actions are suggested</Link>
       </Text>
       {c.followup.rows.some(r => r.still_allowed) &&
         <Banner status="error" collapsible={false} title="A block recommended earlier is not in effect"

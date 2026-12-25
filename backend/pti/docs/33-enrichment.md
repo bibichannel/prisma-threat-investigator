@@ -47,36 +47,6 @@ run on the case asks it too. No GreyNoise line on an indicator means it was not 
 - The background run is paced for free tiers and uses at most 80% of each source's daily quota (for example
   VirusTotal 500, AbuseIPDB 1000 per day), leaving the rest for manual lookups.
 
-## What is sent, and what never is
-
-Only **public** indicators leave the machine: public IPs, external domains, URLs and file hashes. These are never
-sent:
-
-- private, CGNAT and other non-routable addresses;
-- the customer's own public ranges (Settings → Customer IP ranges);
-- single-label host names and domains under the internal suffixes in Settings (add the customer's AD and intranet
-  domains before the first real run);
-- user names, rule names, tenant names or anything else from the logs.
-
-Such indicators are marked "Internal · not sent" in the case.
-
-## TLS verification (corporate proxies)
-
-On a network that inspects HTTPS, a proxy re-signs every site with the company's own root CA. Lookups then fail
-with a certificate error unless the tool trusts that CA. The **TLS verification** setting in Settings chooses how
-certificates are checked:
-
-| Mode | Value | When to use |
-| --- | --- | --- |
-| System trust store | `system` | Default. Uses the operating system's trust store, where IT usually already installed the company CA. |
-| Custom CA bundle | `ca_bundle` | The company CA is not in the system store. Point the tool to a PEM file that holds it. |
-| Off | `off` | Temporary workaround only. Answers can be read or changed by anyone on the network path. |
-
-The environment variables `PTI_TLS_VERIFY` (`system`, `ca_bundle` or `off`) and `PTI_CA_BUNDLE` (path of a PEM
-file; setting it alone selects `ca_bundle`) win over the setting. A CA bundle path that does not exist or is not a
-PEM file is refused when saved; one given by environment variable falls back to the system trust store and Settings
-shows why. Changing the setting takes effect at once, without restarting the tool.
-
-When verification is off, Settings and the background run status show a warning, and the status keeps a list of
-the runs that went unverified. When a lookup fails on a certificate, the source's error says to change this
-setting instead of showing the raw SSL message.
+Only public indicators are sent, never user names or internal addresses: see
+[What enrichment sends](#docs/data/what-enrichment-sends). Behind a proxy that inspects HTTPS, see
+[TLS verification](#docs/settings/tls-verification).

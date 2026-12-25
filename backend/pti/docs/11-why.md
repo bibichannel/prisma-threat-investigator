@@ -33,7 +33,8 @@ last month's decisions, and leaves the customer with a list of logs instead of a
   live in a local DuckDB file. Two features send data out: enrichment sends public indicators to threat-intel sources,
   and an AI investigation, if you set it up and start one, sends that case to your AI gateway with user names, internal
   addresses and other internal names replaced by aliases. See [Data and privacy](#docs/data).
-- **Rules you can read.** Tiers and policy gaps are plain rules, written down on the next pages, so every
+- **Rules you can read.** Tiers and policy gaps are plain rules, written down in [How logs become cases](#docs/triage-rules) and
+  [Policy gaps](#docs/policy-gaps), so every
   decision the tool makes can be explained to the customer. There is no black-box scoring; an AI proposal changes
   nothing until you accept it.
 - **Cases are remembered, logs are not.** Raw logs are kept for three months unless you choose longer; cases, verdicts and their history

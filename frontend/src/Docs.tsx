@@ -48,7 +48,7 @@ export function Docs({route, pages}: {route: string; pages: DocPage[]}) {
   return (
     <HStack gap={8} vAlign="start">
       <VStack gap={6} ref={top} style={{flex: 1, minWidth: 0}}>
-        <Text type="supporting" color="secondary">How it works · {index + 1} of {pages.length}</Text>
+        <Text type="supporting" color="secondary">How it works · {pages[index]?.group} · {index + 1} of {pages.length}</Text>
         <Markdown contentWidth={760}>{doc.markdown}</Markdown>
         <HStack hAlign="between" gap={3} style={{maxWidth: 760}}>
           {prev ? <Button variant="secondary" label={`← ${prev.title}`} onClick={() => { window.location.hash = docsHref(prev.slug); }} /> : <span />}
