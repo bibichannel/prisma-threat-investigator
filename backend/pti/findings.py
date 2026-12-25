@@ -311,6 +311,12 @@ def _intel(f: dict, domains: list[str] | None = None) -> str:
     return f" {by[0].upper()}{by[1:]}: {listed([i['value'] for i in flagged], 'Indicators')}."
 
 
+def _relay(f: dict) -> str:
+    """Apple devices look up iCloud Private Relay on their own, so those lookups say nothing about the user."""
+    n = sum(i["logs"] for i in f["indicators"] if i["type"] == "domain" and (base_domain(i["value"]) or "") == "icloud.com")
+    return f" {n:,} of the lookups {'is' if n == 1 else 'are'} for Apple iCloud Private Relay, which Apple devices use on their own." if n else ""
+
+
 def _texts(f: dict, members: list[dict], gap: dict | None) -> tuple[str, str, str]:
     """Default title, what was seen and what it means. No user is named here: Word names a user only in an action."""
     kind, users, unit = f["kind"], f["users"], f["unit"]
@@ -323,8 +329,10 @@ def _texts(f: dict, members: list[dict], gap: dict | None) -> tuple[str, str, st
                 + "Several unrelated bad domains from one user point to a cause on the device itself, such as adware "
                   "or a browser extension.")
     if kind == "domain":
-        listed_as = listed(sorted({BAD_DOMAIN[c["category"]] for c in members if c["category"] in BAD_DOMAIN}))
-        what = f"Prisma Access lists {listed(domains)} as {listed_as}.{_intel(f, domains)} {_stopped(f)}{_seen(f)}"
+        by_kind = {k: sorted({c["domain"] for c in members if c["domain"] and BAD_DOMAIN.get(c["category"]) == k})
+                   for k in sorted(set(BAD_DOMAIN.values()))}
+        listed_as = listed([f"{listed(names)} as {k}" for k, names in by_kind.items() if names])
+        what = f"Prisma Access lists {listed_as}.{_intel(f, domains)} {_stopped(f)}{_seen(f)}"
         per_domain = Counter(d for d, _ in {(c["domain"], c["entity"]) for c in members if c["domain"]})
         if len(per_domain) > 1 and max(per_domain.values()) < SHARED_CAUSE:
             meaning = ("Each of these domains was looked up by only a few users, so each may have its own cause, such as "
@@ -339,7 +347,7 @@ def _texts(f: dict, members: list[dict], gap: dict | None) -> tuple[str, str, st
         return f"{plural(users, 'user')} looked up {named}", what, meaning
     if kind == "gap" and gap:
         titles = {"G1": "High or Critical threats were let through",
-                  "G2": f"{plural(users, 'user or device', 'users or devices')} tried to use a proxy or VPN",
+                  "G2": f"{plural(users, 'user or device', 'users or devices')} looked up proxy or VPN services",
                   "G3": "Threats from the internet were let through",
                   "G4": "Encrypted traffic could not be inspected"}
         meanings = {
@@ -355,7 +363,7 @@ def _texts(f: dict, members: list[dict], gap: dict | None) -> tuple[str, str, st
             top[c["threat"]] += c["logs"]
         most = f" Most frequent: {top.most_common(1)[0][0]}." if top else ""
         whats = {"G1": f"{_stopped(f)}{most}",
-                 "G2": f"The devices looked for proxy and VPN services. {_stopped(f)}",
+                 "G2": f"{_stopped(f)}{_relay(f)}",
                  "G3": f"{_stopped(f)}{most}",
                  "G4": gap["evidence"]}
         if gap["id"] in titles:
@@ -364,14 +372,14 @@ def _texts(f: dict, members: list[dict], gap: dict | None) -> tuple[str, str, st
     if kind == "outbound":
         top = Counter(label(c["category"]) for c in members for _ in range(c["allowed"])).most_common()
         where = f" Main destinations: {listed([f'{n} ({k:,})' for n, k in f['countries']])}." if f["countries"] else ""
-        return ("Suspicious outbound traffic was let through",
+        return ("Flagged outbound connections were let through",
                 f"{plural(f['allowed'], 'event')} from {plural(users, 'user or device', 'users or devices')}: "
                 f"{listed([name for name, _ in top])}.{where}{_intel(f)}",
-                "The firewall flagged this traffic but did not block it, so it reached its destination."
-                + (" We are checking whether it was legitimate." if f["open_cases"] else ""))
+                "The firewall flagged these connections, on what was sent or received, but did not block them."
+                + (" We are checking whether they were legitimate." if f["open_cases"] else ""))
     if f["key"] == "category:inbound":
         return ("Attacks from the internet were stopped",
-                f"{plural(f['logs'], 'event')} against {plural(f['targets'], 'internal system')}. {_stopped(f)}"
+                f"{plural(f['logs'], 'event')} against {plural(f['targets'], 'target address', 'target addresses')}. {_stopped(f)}"
                 f"{_severe(f, members)}",
                 "The firewall blocked every event, so none of them reached its target.")
     names = listed(list(dict.fromkeys(label(c["category"]) for c in members)))

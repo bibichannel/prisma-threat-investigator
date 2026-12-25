@@ -144,7 +144,7 @@ def scope(f: dict) -> str:
         parts.append(plural(f["users"], "user or device", "users or devices") if f["kind"] != "domain"
                      else plural(f["users"], "user"))
     if f["targets"]:
-        parts.append(plural(f["targets"], "internal system"))
+        parts.append(plural(f["targets"], "target address", "target addresses"))
     if f["case_ids"]:
         parts.append(plural(len(f["case_ids"]), "case"))
     parts.append(plural(f["logs"], f["unit"]) + (f", {f['allowed']:,} let through" if f["allowed"] else ""))
