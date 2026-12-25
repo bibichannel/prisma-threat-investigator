@@ -255,6 +255,7 @@ class Enricher:
         self._worker: threading.Thread | None = None
         self._stop = threading.Event()
         self._last_call: dict[str, float] = {}  # per source, for free-tier pacing across a whole run
+        self._pace: dict[str, threading.Lock] = {}  # per source, held while waiting for its next turn
         self._status = {"running": False, "tenant": None, "done": 0, "total": 0, "errors": {}, "finished_at": None,
                         "verified": None, "tls_warning": None, "unverified_runs": []}
 
@@ -304,11 +305,19 @@ class Enricher:
                                                 f"({self._quota(src.name, share)}); the rest waits for tomorrow")
                     continue
                 if throttle and src.min_interval:
-                    wait = src.min_interval - (time.monotonic() - self._last_call.get(src.name, -1e9))
-                    if wait > 0:
-                        self.sleep(wait)
+                    self._wait_turn(src)
                 self._last_call[src.name] = time.monotonic()
                 self._lookup(con, src, ioc["type"], ioc["value"], key, skip, errors)
+
+    def _wait_turn(self, src: Source) -> None:
+        """Wait until the source may be asked again; callers at the same time (two AI runs) go one after the other."""
+        with self._lock:
+            turn = self._pace.setdefault(src.name, threading.Lock())
+        with turn:
+            wait = src.min_interval - (time.monotonic() - self._last_call.get(src.name, -1e9))
+            if wait > 0:
+                self.sleep(wait)
+            self._last_call[src.name] = time.monotonic()
 
     def _lookup(self, con, src: Source, kind, value, key, skip, errors) -> None:
         verdict = summary = link = error = None

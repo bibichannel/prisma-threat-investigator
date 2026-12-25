@@ -24,7 +24,7 @@ STATIC = Path(__file__).parent / "static"
 from .columns import SLS_COLUMNS, db_name
 from .period import InvalidPeriod, Period
 from . import anonymize as anonymizer
-from . import ai, ai_export, allowlist, cases, db, docs, enrich, followup, gaps, ingest, insights, packets, report_excel, report_word, reports, retention, search, stats, tenants, topology, verdicts
+from . import ai, ai_batch, ai_export, allowlist, cases, db, docs, enrich, followup, gaps, ingest, insights, packets, report_excel, report_word, reports, retention, search, stats, tenants, topology, verdicts
 from . import months as months_view
 
 
@@ -87,6 +87,16 @@ class AiRunRequest(BaseModel):
     model: str
 
 
+class AiBatchRequest(BaseModel):
+    case_ids: list[str]
+    model: str
+    include_similar: bool = False  # also investigate cases near-identical to another one of the selection
+
+
+class AiAcceptTogether(BaseModel):
+    runs: list[int]
+
+
 class AiDecision(BaseModel):
     decision: str  # accept, edit or reject
     reason: str | None = None  # required to reject
@@ -122,6 +132,7 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     lock = threading.Lock()
     enricher = enrich.Enricher(con, http_factory=http_factory, clock=clock, **({"sleep": sleep} if sleep else {}))
     ai_runner = ai.Runner(con, llm_factory=llm_factory, clock=clock, enricher=enricher)
+    ai_batches = ai_batch.Batches(con, ai_runner)
 
     likes_cache: dict[str, tuple[tuple, dict]] = {}
 
@@ -153,6 +164,7 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     @asynccontextmanager
     async def lifespan(_app):
         yield
+        ai_batches.shutdown()  # first, so that no waiting run starts while the others end
         enricher.shutdown()
         ai_runner.shutdown()
 
@@ -406,41 +418,91 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
             raise HTTPException(status_code=404, detail="Run not found")
         return run
 
+    def decide_locked(c, run_id: int, body: AiDecision) -> dict:
+        """Check a decision, apply it to the case and record it; the caller holds `lock`."""
+        plan = ai.plan_decision(c, run_id, body.decision, reason=body.reason, edits=body.edits, confirm=body.confirm)
+        by, case_id = verdicts.analyst(), plan["run"]["case_id"]
+        if plan["kind"] != "rejected":
+            set_status_locked(c, [case_id], plan["status"], plan["note"], ai_run=run_id)
+            for f in plan["followups"]:
+                followup.set_override(c, case_id, f["kind"], f["value"], f["action"], ai.ai_assisted(by, run_id), now())
+        return ai.record_decision(c, plan, by, now())
+
     @app.post("/api/ai/runs/{run_id}/decision")
     def decide_ai_run(run_id: int, body: AiDecision):
         """Accept, edit or reject the run's proposal. Accept and edit set the status, note and follow-up actions
         through the same paths as a manual change, marked AI-assisted with the run id; returns the run."""
         with lock:
-            c = con.cursor()
             try:
-                plan = ai.plan_decision(c, run_id, body.decision, reason=body.reason, edits=body.edits,
-                                        confirm=body.confirm)
+                return decide_locked(con.cursor(), run_id, body)
             except LookupError as e:
                 raise HTTPException(status_code=404, detail=str(e))
             except ai.CannotDecide as e:
                 raise HTTPException(status_code=409, detail=str(e))
-            except ai.InvalidDecision as e:
+            except (ai.InvalidDecision, verdicts.InvalidStatus) as e:
                 raise HTTPException(status_code=422, detail=str(e))
-            by, case_id = verdicts.analyst(), plan["run"]["case_id"]
-            if plan["kind"] != "rejected":
-                try:
-                    set_status_locked(c, [case_id], plan["status"], plan["note"], ai_run=run_id)
-                except verdicts.InvalidStatus as e:
-                    raise HTTPException(status_code=422, detail=str(e))
-                for f in plan["followups"]:
-                    followup.set_override(c, case_id, f["kind"], f["value"], f["action"], ai.ai_assisted(by, run_id),
-                                          now())
-            try:
-                return ai.record_decision(c, plan, by, now())
-            except ai.CannotDecide as e:
-                raise HTTPException(status_code=409, detail=str(e))
+
+    @app.get("/api/ai/proposals")
+    def list_ai_proposals(tenant: str):
+        """The proposals on the tenant's open cases that wait for a decision."""
+        return ai_batch.proposals(con.cursor(), tenant)
+
+    @app.post("/api/ai/proposals/accept")
+    def accept_ai_proposals(body: AiAcceptTogether):
+        """Accept several proposals as they are: benign and false positive ones, on cases that did not change since.
+        The others are left alone and returned with the reason."""
+        accepted, skipped = [], []
+        with lock:
+            c = con.cursor()
+            for run_id in dict.fromkeys(body.runs):
+                run = ai.get_run(c, run_id)
+                why = "Run not found" if run is None else None if run["decision"] else ai_batch.together(run)
+                if why is None:
+                    try:
+                        decide_locked(c, run_id, AiDecision(decision="accept"))
+                    except (LookupError, ai.CannotDecide, ai.InvalidDecision, verdicts.InvalidStatus) as e:
+                        why = str(e)
+                if why is None:
+                    accepted.append(run_id)
+                else:
+                    skipped.append({"run": run_id, "case_id": run and run["case_id"], "reason": why})
+        return {"accepted": accepted, "skipped": skipped}
+
+    @app.post("/api/ai/batches/preview")
+    def preview_ai_batch(body: AiBatchRequest):
+        """What a selection of cases would come to: nothing is started."""
+        return ai_batch.plan(con.cursor(), body.case_ids, body.model, body.include_similar, ai_runner.clock())
+
+    @app.post("/api/ai/batches", status_code=202)
+    def start_ai_batch(body: AiBatchRequest):
+        """Investigate several cases in the background, a few at a time; poll GET /api/ai/batches/latest."""
+        try:
+            return ai_batches.start(body.case_ids, body.model, body.include_similar)
+        except (ai.CannotRun, ai_batch.NothingToRun) as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+    @app.get("/api/ai/batches/latest")
+    def latest_ai_batch(tenant: str):
+        """The tenant's latest batch, null when there was none."""
+        return ai_batch.progress(con.cursor(), tenant)
+
+    @app.post("/api/ai/batches/{batch_id}/cancel")
+    def cancel_ai_batch(batch_id: int):
+        """Take the cases that still wait out of the line; the runs that are going finish."""
+        c = con.cursor()
+        row = c.execute("SELECT c.tenant FROM ai_runs r JOIN cases c ON c.id = r.case_id WHERE r.batch_id = ? LIMIT 1",
+                        [batch_id]).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Batch not found")
+        ai_batches.cancel_waiting(batch=batch_id)
+        return ai_batch.progress(c, row[0])
 
     @app.post("/api/ai/runs/{run_id}/cancel")
     def cancel_ai_run(run_id: int):
         run = ai.get_run(con.cursor(), run_id)
         if run is None:
             raise HTTPException(status_code=404, detail="Run not found")
-        if not ai_runner.cancel(run_id):
+        if not ai_batches.cancel_waiting(run_id=run_id) and not ai_runner.cancel(run_id):
             raise HTTPException(status_code=409, detail=f"Run {run_id} is not running")
         return ai.get_run(con.cursor(), run_id)
 
@@ -470,14 +532,15 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     def get_queue(tenant: str | None = None, tier: str | None = None, q: str | None = None,
                   status: str | None = None, category: str | None = None, action: str | None = None,
                   date_from: str | None = None, date_to: str | None = None, group_by: str = "entity",
-                  lookalike: str | None = None):
+                  lookalike: str | None = None, ai_proposal: bool = False):
         if group_by not in cases.GROUP_BY:
             raise HTTPException(status_code=422, detail=f"group_by must be one of {', '.join(cases.GROUP_BY)}")
         if lookalike and lookalike not in set(cases.LOOKALIKE_KINDS.values()):
             raise HTTPException(status_code=422, detail="lookalike must be not_a_threat or threat")
         return cases.queue(con.cursor(), tenant=tenant, tier=tier, q=q, status=status, category=category, action=action,
                            date_from=date_from, date_to=date_to, group_by=group_by, lookalike=lookalike,
-                           likes=tenant_lookalikes(tenant) if tenant else {})
+                           likes=tenant_lookalikes(tenant) if tenant else {},
+                           only=ai_batch.undecided(con.cursor()) if ai_proposal else None)
 
     @app.get("/api/lookalikes")
     def get_lookalikes(tenant: str):

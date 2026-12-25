@@ -1,3 +1,4 @@
+import type React from 'react';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {VStack} from '@astryxdesign/core/VStack';
 import {HStack} from '@astryxdesign/core/HStack';
@@ -18,7 +19,8 @@ import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import {api, day, fmt, type Group, type Lookalike, type Status, type ImportResult, type ImportRow, type Overview as OV, type Tier, type Triage as TriageData} from './api';
+import {api, day, fmt, type AiBatch, type AiPending, type Group, type Lookalike, type Status, type ImportResult, type ImportRow, type Overview as OV, type Tier, type Triage as TriageData} from './api';
+import {BatchDialog, BatchProgress, Proposals} from './AiBatch';
 import {CasePanel, lookalikeNote} from './CasePanel';
 import {OverviewHead} from './OverviewHead';
 import {FollowUpBadges, PageHeader, STATUS, STATUS_OPTIONS, ScorePill, StatusBadge, TierBadge} from './ui';
@@ -138,12 +140,17 @@ export function Queue({tenant, find = ''}: {tenant: string; find?: string}) {
   const [rev, setRev] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [aiOnly, setAiOnly] = useState(false);  // the cases with an AI proposal to decide on
+  const [asking, setAsking] = useState(false);
+  const [batch, setBatch] = useState<AiBatch | null>(null);
+  const [pending, setPending] = useState<AiPending[]>([]);
+  const [dismissed, setDismissed] = useState(Number(localStorage.getItem(`pti.ai-batch-seen.${tenant}`)) || 0);
   useEffect(() => { const t = setTimeout(() => setDebounced(q), 250); return () => clearTimeout(t); }, [q]);
   const {data: groups, err} = useLoad<Group[]>(
     () => api.queue(tenant, tier === 'all' ? undefined : tier, debounced || undefined, status === 'all' ? undefined : status,
       {category: category.trim() || undefined, action: action.trim() || undefined, group_by: groupBy,
-        lookalike: onlyLike ?? undefined}),
-    [tenant, tier, debounced, status, category, action, groupBy, onlyLike, rev]);
+        lookalike: onlyLike ?? undefined, ai_proposal: aiOnly ? 'true' : undefined}),
+    [tenant, tier, debounced, status, category, action, groupBy, onlyLike, aiOnly, rev]);
   const {data: likes} = useLoad(() => api.lookalikes(tenant), [tenant, rev]);
   const threatLikes = likes?.filter(l => l.like.kind === 'threat') ?? [];
   const closeLikes = likes?.filter(l => l.like.kind === 'not_a_threat') ?? [];
@@ -165,18 +172,38 @@ export function Queue({tenant, find = ''}: {tenant: string; find?: string}) {
   });
   const byThreat = groupBy === 'threat';
   const reload = () => setRev(r => r + 1);
+  // the batch, polled while it goes on; a run that ended may have brought a proposal
+  useEffect(() => { api.aiBatch(tenant).then(setBatch).catch(() => {}); }, [tenant, rev]);
+  useEffect(() => {
+    if (!batch?.active) return;
+    const t = setTimeout(() => { api.aiBatch(tenant).then(setBatch).catch(() => setBatch({...batch})); }, 2000);
+    return () => clearTimeout(t);
+  }, [batch]);
+  const investigated = batch ? `${batch.id}:${batch.done}` : '';
+  useEffect(() => { if (aiOnly && investigated) reload(); }, [investigated]);
+  useEffect(() => { api.aiProposals(tenant).then(setPending).catch(() => {}); }, [tenant, rev, investigated]);
+  const showProposals = (on: boolean) => {
+    setAiOnly(on);
+    if (on) { setTier('all'); setStatus('open'); setOnlyLike(null); }
+  };
+  const closeCase = () => { setOpen(null); reload(); };  // a run started inside may have ended with a proposal
+  const dismiss = (id: number) => { localStorage.setItem(`pti.ai-batch-seen.${tenant}`, String(id)); setDismissed(id); };
   return (
     <VStack gap={4}>
       <PageHeader title="Investigation queue" help="overview/case-queue"
-        sub={byThreat ? 'Cases are grouped by threat so one verdict can cover every user it hit.' : 'Cases are grouped by user/host so each machine is handled once.'} />
+        sub={aiOnly ? 'Proposals of the AI that wait for your decision. Nothing changes on a case until you accept.' : byThreat ? 'Cases are grouped by threat so one verdict can cover every user it hit.' : 'Cases are grouped by user/host so each machine is handled once.'} />
       <HStack gap={3} vAlign="end" wrap="wrap">
         <SegmentedControl label="Priority" value={tier} onChange={setTier}>
           {(['P1', 'P2', 'P3'] as Tier[]).map(t => <SegmentedControlItem key={t} value={t} label={ov ? `${t} (${fmt(ov.cases[t])})` : t} />)}
           <SegmentedControlItem value="all" label={ov ? `All (${fmt(ov.cases.P1 + ov.cases.P2 + ov.cases.P3)})` : 'All'} />
         </SegmentedControl>
-        <SegmentedControl label="Group by" value={groupBy} onChange={v => setGroupBy(v as 'entity' | 'threat')}>
+        {!aiOnly && <SegmentedControl label="Group by" value={groupBy} onChange={v => setGroupBy(v as 'entity' | 'threat')}>
           <SegmentedControlItem value="entity" label="User / host" />
           <SegmentedControlItem value="threat" label="Threat" />
+        </SegmentedControl>}
+        <SegmentedControl label="AI" value={aiOnly ? 'proposals' : 'all'} onChange={v => showProposals(v === 'proposals')}>
+          <SegmentedControlItem value="all" label="All cases" />
+          <SegmentedControlItem value="proposals" label={`AI proposals (${fmt(pending.length)})`} />
         </SegmentedControl>
         <Selector label="Status" isLabelHidden value={status} onChange={v => setStatus(v ?? 'open')} width={200}
           options={[{value: 'open', label: 'Open (new + investigating)'}, ...STATUS_OPTIONS, {value: 'all', label: 'All statuses'}]} />
@@ -184,7 +211,9 @@ export function Queue({tenant, find = ''}: {tenant: string; find?: string}) {
         <TextInput label="Category" isLabelHidden placeholder="Category, e.g. dns-c2" value={category} onChange={setCategory} width={190} hasClear />
         <TextInput label="Action" isLabelHidden placeholder="Action, e.g. alert" value={action} onChange={setAction} width={160} hasClear />
       </HStack>
-      {threatLikes.length > 0 && (
+      {batch && (batch.active || (batch.problems.length > 0 && batch.id > dismissed)) &&
+        <BatchProgress batch={batch} onChange={setBatch} onDismiss={() => dismiss(batch.id)} />}
+      {!aiOnly && threatLikes.length > 0 && (
         <Banner status="error" collapsible={false}
           title={threatLikes.length > 1 ? `${fmt(threatLikes.length)} open cases look like confirmed threats`
             : '1 open case looks like a confirmed threat'}
@@ -194,18 +223,23 @@ export function Queue({tenant, find = ''}: {tenant: string; find?: string}) {
           endContent={<Button variant="ghost" size="sm" label={onlyLike === 'threat' ? 'Show all cases' : 'Show only these'}
             onClick={() => showLikes('threat')(onlyLike !== 'threat')} />} />
       )}
-      {closeLikes.length > 0 && (
+      {!aiOnly && closeLikes.length > 0 && (
         <LookalikesBanner likes={closeLikes} only={onlyLike === 'not_a_threat'} onShow={showLikes('not_a_threat')} onDone={reload}
           visible={new Set(groups?.flatMap(g => g.cases.map(c => c.id)) ?? [])} />
       )}
-      {picked.size > 0 && (
+      {!aiOnly && picked.size > 0 && (
         <Card padding={3}>
           <BulkStatus ids={[...picked]} label={`Set status of ${fmt(picked.size)} selected case${picked.size > 1 ? 's' : ''}`}
-            onDone={() => { setPicked(new Set()); reload(); }} onClear={() => setPicked(new Set())} />
+            onDone={() => { setPicked(new Set()); reload(); }} onClear={() => setPicked(new Set())}
+            more={<Button variant="secondary" label="Investigate with AI…" onClick={() => setAsking(true)} />} />
         </Card>
       )}
       {err && <Banner status="error" title="Could not load the queue" description={err} />}
-      {!groups ? <Spinner /> : groups.length === 0 ? (
+      {asking && <BatchDialog ids={[...picked]} onClose={() => setAsking(false)}
+        onStarted={b => { setAsking(false); setPicked(new Set()); setBatch(b); }} />}
+      {!groups ? <Spinner /> : aiOnly ? (
+        <Proposals groups={groups} pending={pending} onOpen={setOpen} onDecided={reload} />
+      ) : groups.length === 0 ? (
         <EmptyState title="No cases" description="Try another priority, status or search term." />
       ) : (
         <>
@@ -260,14 +294,15 @@ export function Queue({tenant, find = ''}: {tenant: string; find?: string}) {
           </VStack>
         </>
       )}
-      <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={900} padding={6}>
-        {open && <CasePanel id={open} onChanged={reload} />}
+      <Drawer isOpen={!!open} onOpenChange={o => !o && closeCase()} label="Case details" width={900} padding={6}>
+        {open && <CasePanel id={open} onChanged={reload} startTab={aiOnly ? 'ai' : 'case'} />}
       </Drawer>
     </VStack>
   );
 }
 
-function BulkStatus({ids, label, onDone, onClear}: {ids: string[]; label: string; onDone: () => void; onClear?: () => void}) {
+function BulkStatus({ids, label, onDone, onClear, more}: {ids: string[]; label: string; onDone: () => void; onClear?: () => void;
+  more?: React.ReactNode}) {
   const [status, setStatus] = useState<Status>('investigating');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -284,6 +319,7 @@ function BulkStatus({ids, label, onDone, onClear}: {ids: string[]; label: string
         <Selector label={label} value={status} options={STATUS_OPTIONS} onChange={v => v && setStatus(v as Status)} width={260} />
         <TextInput label="Note" value={note} onChange={setNote} placeholder="Optional" width={280} />
         <Button label={`Apply to ${ids.length} case${ids.length > 1 ? 's' : ''}`} isLoading={busy} onClick={apply} />
+        {more}
         {onClear && <Button label="Clear selection" variant="secondary" onClick={onClear} />}
       </HStack>
       {err && <Banner status="error" title="Could not update the cases" description={err} />}

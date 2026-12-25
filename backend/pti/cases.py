@@ -479,6 +479,29 @@ LOOKALIKE_KINDS = {**{s: "not_a_threat" for s in verdicts.NOT_A_THREAT}, "tp_res
 THREAT_LOOKALIKE = "a confirmed threat"
 
 
+# Every case (cs) of a tenant with its signals: the threat signature and the indicators in its logs. One row per case and
+# signal; `k` is equal for two cases that share it. Parameters: tenant, SAME_THREAT, SAME_THREAT, tenant.
+CASE_SIGNALS = f"""g AS ({GROUPED_LOGS} WHERE tenant = ?),
+sig AS (
+    SELECT DISTINCT entity, category, threat, ? AS signal FROM g WHERE category <> 'dns-proxy'
+    UNION SELECT entity, category, threat, source_address FROM g WHERE inbound
+    UNION SELECT entity, category, threat, destination_address FROM g WHERE NOT inbound AND category NOT LIKE 'dns%'
+    UNION SELECT entity, category, threat, file_name FROM g WHERE category LIKE 'dns%'
+    UNION SELECT entity, category, threat, url_domain FROM g
+    UNION SELECT entity, category, threat, file_hash FROM g
+),
+-- the signature counts only between cases of the same threat; the other signals are values
+keyed AS (
+    SELECT entity, category, threat, signal,
+           CASE WHEN signal = ? THEN 'threat:' || threat ELSE signal END AS k
+    FROM sig WHERE coalesce(signal, '') <> ''
+),
+cs AS (
+    SELECT c.id, c.status, k.signal, k.k FROM keyed k JOIN cases c
+      ON c.tenant = ? AND c.entity = k.entity AND c.category = k.category AND c.threat = k.threat
+)"""
+
+
 def lookalikes(con, tenant: str, case_id: str | None = None) -> dict[str, dict]:
     """Open cases that share two or more signals with a case closed as false positive, benign or true positive.
 
@@ -489,25 +512,7 @@ def lookalikes(con, tenant: str, case_id: str | None = None) -> dict[str, dict]:
     templates = list(LOOKALIKE_KINDS)
     only = "AND o.id = ?" if case_id else ""
     rows = con.execute(f"""
-        WITH g AS ({GROUPED_LOGS} WHERE tenant = ?),
-        sig AS (
-            SELECT DISTINCT entity, category, threat, ? AS signal FROM g WHERE category <> 'dns-proxy'
-            UNION SELECT entity, category, threat, source_address FROM g WHERE inbound
-            UNION SELECT entity, category, threat, destination_address FROM g WHERE NOT inbound AND category NOT LIKE 'dns%'
-            UNION SELECT entity, category, threat, file_name FROM g WHERE category LIKE 'dns%'
-            UNION SELECT entity, category, threat, url_domain FROM g
-            UNION SELECT entity, category, threat, file_hash FROM g
-        ),
-        -- the signature counts only between cases of the same threat; the other signals are values
-        keyed AS (
-            SELECT entity, category, threat, signal,
-                   CASE WHEN signal = ? THEN 'threat:' || threat ELSE signal END AS k
-            FROM sig WHERE coalesce(signal, '') <> ''
-        ),
-        cs AS (
-            SELECT c.id, c.status, k.signal, k.k FROM keyed k JOIN cases c
-              ON c.tenant = ? AND c.entity = k.entity AND c.category = k.category AND c.threat = k.threat
-        ),
+        WITH {CASE_SIGNALS},
         pairs AS (
             SELECT o.id AS open_id, d.id AS done_id, d.status, list(DISTINCT o.signal ORDER BY o.signal) AS shared
             FROM cs o JOIN cs d ON d.k = o.k AND d.id <> o.id
@@ -527,6 +532,23 @@ def lookalikes(con, tenant: str, case_id: str | None = None) -> dict[str, dict]:
     for open_id, done_id, status, shared, note, _ in rows:
         out.setdefault(open_id, {"id": done_id, "status": status, "kind": LOOKALIKE_KINDS[status], "note": note,
                                  "shared": shared})
+    return out
+
+
+def near_identical(con, tenant: str, case_ids: list[str]) -> dict[str, set[str]]:
+    """For each of these cases, the others among them it shares two or more signals with: the rule of lookalikes(),
+    between cases that are still open."""
+    if len(case_ids) < 2:
+        return {}
+    marks = ", ".join("?" * len(case_ids))
+    rows = con.execute(f"""
+        WITH {CASE_SIGNALS}, mine AS (SELECT id, k FROM cs WHERE id IN ({marks}))
+        SELECT a.id, b.id FROM mine a JOIN mine b ON a.k = b.k AND a.id <> b.id
+        GROUP BY ALL HAVING count(DISTINCT a.k) >= ?
+    """, [tenant, SAME_THREAT, SAME_THREAT, tenant, *case_ids, LOOKALIKE_MIN_SIGNALS]).fetchall()
+    out: dict[str, set[str]] = {}
+    for a, b in rows:
+        out.setdefault(a, set()).add(b)
     return out
 
 
@@ -647,13 +669,16 @@ def _cases_with_logs_matching(con, needle: str, tenant: str | None) -> set[tuple
     """, [*([tenant] if tenant else []), like, like, like, like, like]).fetchall())
 
 
-def queue(con, tenant=None, tier=None, q=None, group_by="entity", lookalike=None, likes=None, **filters) -> list[dict]:
+def queue(con, tenant=None, tier=None, q=None, group_by="entity", lookalike=None, likes=None, only=None,
+          **filters) -> list[dict]:
     """Cases grouped by user/host (or by threat, across users), worst group first. Filters as in list_cases;
     `lookalike` ("not_a_threat" or "threat") keeps only the open cases that look like a closed case of that kind
-    (`likes`, as from lookalikes(), when the caller has them).
+    (`likes`, as from lookalikes(), when the caller has them); `only` keeps the cases with these ids.
 
     The group label is returned as "entity" whichever grouping is used."""
     cases = list_cases(con, tenant=tenant, tier=tier, limit=100000, **filters)
+    if only is not None:
+        cases = [c for c in cases if c["id"] in only]
     if likes is None:
         likes = lookalikes(con, tenant) if tenant else {}
     for c in cases:

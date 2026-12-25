@@ -36,7 +36,7 @@ const EVIDENCE_COLS: [string, string, number | 'flex'][] = [
   ['destination_port', 'Port', 60], ['file_name', 'File / domain', 'flex'], ['url_domain', 'URL', 'flex'],
   ['action', 'Action', 90], ['severity', 'Severity', 100], ['rule', 'Rule', 'flex'], ['application', 'App', 110],
 ];
-export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () => void}) {
+export function CasePanel({id: start, onChanged, startTab = 'case'}: {id: string; onChanged?: () => void; startTab?: 'case' | 'ai'}) {
   const [id, setId] = useState(start);  // a related case opens in the same panel
   const [c, setC] = useState<CaseDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -44,7 +44,7 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
   const [allowing, setAllowing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [pick, setPick] = useState<FlowPick | null>(null);
-  const [tab, setTab] = useState('case');
+  const [tab, setTab] = useState<string>(startTab);
   const [ai, setAi] = useState<{running: boolean; count: number}>({running: false, count: 0});
   const reload = () => api.caseDetail(id).then(setC).catch(e => setErr(String(e.message ?? e)));
   useEffect(() => { setId(start); }, [start]);

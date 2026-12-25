@@ -41,6 +41,10 @@ class CannotRun(ValueError):
     pass
 
 
+class OverBudget(CannotRun):
+    """This month's budget is used up: no run starts, whatever the case."""
+
+
 # ---- settings ------------------------------------------------------------------------------------
 
 CLAUDE_MODEL_VARS = ("ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL")
@@ -383,7 +387,7 @@ def no_decisions() -> dict:
 def check_budget(con, now: datetime) -> None:
     u = month_usage(con, now)
     if u["over_budget"]:
-        raise CannotRun(f"This month's AI budget is used up: ${u['spent_usd']:.2f} of ${u['budget_usd']:.2f} spent in "
+        raise OverBudget(f"This month's AI budget is used up: ${u['spent_usd']:.2f} of ${u['budget_usd']:.2f} spent in "
                         f"{u['label']}. Raise the monthly budget in Settings or wait for next month.")
 
 
@@ -1001,7 +1005,8 @@ def case_changed(con, run: dict) -> bool:
 
 
 def list_runs(con, case_id: str) -> list[dict]:
-    rows = con.execute(f"SELECT {', '.join(RUN_COLUMNS)} FROM ai_runs WHERE case_id = ? ORDER BY id DESC",
+    rows = con.execute(f"SELECT {', '.join(RUN_COLUMNS)} FROM ai_runs WHERE case_id = ? AND status <> 'skipped' "
+                       "ORDER BY id DESC",
                        [case_id]).fetchall()
     return [_run_dict(r, full=False) for r in rows]
 
@@ -1031,12 +1036,18 @@ class Runner:
         self._lock = threading.Lock()
         self._cancel: dict[int, threading.Event] = {}
         self._threads: dict[int, threading.Thread] = {}
+        self.on_end: Callable[[], None] | None = None  # called after each run, when its place is free again
 
     def _now(self) -> datetime:
         t = self.clock()
         return t.astimezone(timezone.utc).replace(tzinfo=None) if t.tzinfo else t
 
-    def start(self, case_id: str, model: str) -> dict:
+    def going(self, run_id: int) -> bool:
+        with self._lock:
+            return run_id in self._threads
+
+    def start(self, case_id: str, model: str, waiting: int | None = None) -> dict:
+        """Start a run on the case, or (`waiting`) the run of a batch that waited for its turn."""
         c = self.con.cursor()
         if not verdicts.exists(c, case_id):
             raise LookupError("Case not found")
@@ -1049,11 +1060,22 @@ class Runner:
             busy = c.execute("SELECT id FROM ai_runs WHERE case_id = ? AND status = 'running'", [case_id]).fetchone()
             if busy and busy[0] in self._threads:
                 raise CannotRun(f"Run {busy[0]} on this case is still going; wait for it or cancel it.")
-            run_id = c.execute("""INSERT INTO ai_runs (case_id, model, status, started_at, started_by, price_input,
-                                  price_output, tool_calls, case_event_id) VALUES (?, ?, 'running', ?, ?, ?, ?, '[]',
-                                  (SELECT coalesce(max(id), 0) FROM case_events WHERE case_id = ?)) RETURNING id""",
-                               [case_id, model, self._now(), verdicts.analyst(), price["input"],
-                                price["output"], case_id]).fetchone()[0]
+            if waiting is None and c.execute("SELECT 1 FROM ai_runs WHERE case_id = ? AND status = 'waiting'",
+                                             [case_id]).fetchone():
+                raise CannotRun("This case waits for its turn in the investigation of several cases; cancel that first.")
+            if waiting is not None:
+                run_id = waiting
+                if not c.execute("""UPDATE ai_runs SET status = 'running', started_at = ?, price_input = ?,
+                                    price_output = ?, case_event_id = (SELECT coalesce(max(id), 0) FROM case_events
+                                    WHERE case_id = ?) WHERE id = ? AND status = 'waiting' RETURNING id""",
+                                 [self._now(), price["input"], price["output"], case_id, run_id]).fetchall():
+                    raise CannotRun("Cancelled by the analyst before it started.")
+            else:
+                run_id = c.execute("""INSERT INTO ai_runs (case_id, model, status, started_at, started_by, price_input,
+                                      price_output, tool_calls, case_event_id) VALUES (?, ?, 'running', ?, ?, ?, ?, '[]',
+                                      (SELECT coalesce(max(id), 0) FROM case_events WHERE case_id = ?)) RETURNING id""",
+                                   [case_id, model, self._now(), verdicts.analyst(), price["input"],
+                                    price["output"], case_id]).fetchone()[0]
             stop = self._cancel[run_id] = threading.Event()
             t = self._threads[run_id] = threading.Thread(target=self._work, args=(run_id, case_id, price, conn, stop),
                                                          daemon=True, name=f"ai-run-{run_id}")
@@ -1109,6 +1131,8 @@ class Runner:
                 self._cancel.pop(run_id, None)
                 self._threads.pop(run_id, None)
             con.close()
+            if self.on_end:
+                self.on_end()
 
     def _loop(self, con, case_id, price, conn, stop, state, save, finish) -> None:
         tenant = json.loads(con.execute("SELECT case_key FROM cases WHERE id = ?", [case_id]).fetchone()[0])[0]

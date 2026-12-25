@@ -1,8 +1,9 @@
 # Investigate with AI
 
-An AI agent can investigate one case and propose a verdict. You start it by hand, case by case, from the
-**AI investigation** tab of the case details. The agent only reads; nothing about the case changes until you accept,
-edit or reject its proposal.
+An AI agent can investigate a case and propose a verdict. You start it by hand: on one case from the
+**AI investigation** tab of the case details, or on several from the case queue (see
+[Several cases at once](#docs/ai-investigation/several-cases-at-once)). The agent only reads; nothing about a case
+changes until you accept, edit or reject its proposal.
 
 It needs an AI gateway: see [AI gateway](#docs/settings/ai-gateway). What leaves the machine is in
 [Data and privacy](#docs/data/what-an-ai-investigation-sends).
@@ -20,6 +21,36 @@ input + output + cache write + cache read tokens, summed over every model call o
 each model call: a reply that reaches the cap with a valid proposal still ends the run with that proposal; otherwise
 the run ends as **Stopped** ("Token cap reached"), keeps its usage and cost, and has no proposal. Each model call
 resends the conversation so far (mostly as cache reads), so a long investigation uses tokens faster than it seems.
+
+## Several cases at once
+
+Tick cases in the [case queue](#docs/overview/case-queue) and choose **Investigate with AI…**. Before anything starts,
+a dialog shows:
+
+- **What is investigated**: 2 cases at a time, worst first; the others wait in line. They share the threat-intel
+  sources' free-tier pace, so more at once would not be faster.
+- **Near-identical cases, left out.** When ticked cases share two or more signals (the rule for look-alikes), only the
+  worst of them is investigated. Close it as benign or false positive and the queue offers the others for closing the
+  same way; resolve it as a true positive and they are flagged. After any other outcome (rejected, risk accepted) they
+  simply stay open. **Include them** gives each its own run.
+- **Other cases left out**, with the reason: a case with a verdict, with a run going or waiting, or with a proposal that
+  waits for your decision.
+- **The expected cost**, from the average of the model's earlier runs, and what is left of the monthly budget.
+
+The queue then shows the progress, whatever page you visit in between. A run that fails does not stop the others.
+**Cancel the waiting cases** leaves the runs that are going alone. Cases you add meanwhile join the same line.
+
+The budget is checked before each case starts. Once it is used up, the waiting cases are not started and the queue says
+so; the runs that are going finish, so the month can end a little over budget. If the tool stops, the waiting cases do
+not start again by themselves: tick them again.
+
+**AI proposals** at the top of the queue lists the open cases whose newest proposal waits for your decision, also those
+from a run you started on a single case. Each shows its summary; **Full proposal** opens the rest. Accept, edit or
+reject there as described in [Deciding on a proposal](#docs/ai-investigation/deciding-on-a-proposal).
+
+**Accept N ticked** accepts several at once, each with its own verdict and reasoning. Only benign and false positive
+proposals can be ticked. A true positive or an accepted risk, and any case that changed since its run started, is
+decided on by itself. No verdict is ever set without you.
 
 ## The proposal
 

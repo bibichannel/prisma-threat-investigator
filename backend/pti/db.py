@@ -135,6 +135,10 @@ ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS learned VARCHAR;
 ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS decision_sent VARCHAR;
 -- a case event set by accepting an AI proposal carries the run's id
 ALTER TABLE case_events ADD COLUMN IF NOT EXISTS ai_run INTEGER;
+-- the batch a run was started in (issue #131), NULL when started from its case. A run of a batch is 'waiting' (no
+-- started_at yet) until its turn, and 'skipped' (error says why) when it never started
+ALTER TABLE ai_runs ADD COLUMN IF NOT EXISTS batch_id INTEGER;
+UPDATE ai_runs SET status = 'skipped', error = 'The tool stopped before this case was investigated.' WHERE status = 'waiting';
 -- a run that was going when the tool stopped will never finish
 UPDATE ai_runs SET status = 'failed', error = 'The tool stopped while the run was going.' WHERE status = 'running';
 """
