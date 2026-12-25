@@ -216,7 +216,7 @@ function Track({view}: {view: MonthView}) {
       <Table density="compact" idKey="key" textOverflow="truncate" data={shown.map(r => ({...r, key: `${r.kind} ${r.name}`})) as any}
         emptyState={<EmptyState title="Nothing stands out" isCompact />} columns={[
           ...(compared ? [{key: 'status', header: 'Status', width: pixel(125), renderCell: (r: any) => <StatusBadge t={r} />}] : []),
-          {key: 'name', header: 'What', width: proportional(1), renderCell: (r: any) => <div title={r.name} style={{overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}><Link href={queueLink(r.name)}>{r.name}</Link></div>},
+          {key: 'name', header: 'What', width: proportional(1), renderCell: (r: any) => <span title={r.name}><Link href={queueLink(r.name)} display="block" maxLines={1}>{r.name}</Link></span>},
           {key: 'what', header: 'Details', width: proportional(1), renderCell: (r: any) => <span title={r.what}><Text color="secondary">{r.what}</Text></span>},
           {key: 'counted', header: 'Counted', width: pixel(85), renderCell: (r: any) => <Text color="secondary">{KINDS.find(k => k.value === r.kind)!.counted}</Text>},
           ...view.months.map(({month}, i) => ({key: month, header: name(month), align: 'center', width: pixel(view.months.length > 6 ? 62 : 76),
