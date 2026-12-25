@@ -1,4 +1,6 @@
 """Global search over cases and raw logs, and the queue filters."""
+from dataclasses import replace
+
 from conftest import upload
 from fakelog import (high_allowed, inbound_blocked, inbound_exploit_with_packet, malware_dns, parked_noise,
                      proxy_noise, to_csv)
@@ -89,3 +91,34 @@ def test_queue_filters_by_category_action_and_period(client):
 def test_ip_search_also_matches_packet_payloads(client):
     upload(client, to_csv(inbound_exploit_with_packet(n=2)))
     assert search(client, "198.51.100.9")["total_logs"] == 2
+
+
+def load_with_deleted_logs(client):
+    """An old user case and an old inbound case whose logs retention deleted, and a newer case that has its logs."""
+    old = malware_dns(user="corp\\old", n=2, day=4) + inbound_blocked(n=4)
+    upload(client, to_csv([replace(e, time=e.time.replace("2026-11", "2026-06")) for e in old]))
+    upload(client, to_csv(malware_dns(user="corp\\new", n=1, day=20)))
+    return {c["entity"]: c for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()}
+
+
+def test_cases_whose_logs_were_deleted_are_found_by_what_the_case_keeps(client):
+    cases = load_with_deleted_logs(client)
+    old, target = cases["corp\\old"], cases["Internet → 192.0.2.10"]
+    for q, found in ((old["id"].lower(), old), ("corp\\old", old), ("192.0.2.10", target), (target["threat"], target)):
+        r = search(client, q)
+        assert ([c["id"] for c in r["cases"]], r["total_logs"], r["logs"]) == ([found["id"]], 0, []), q
+    r = search(client, old["threat"])
+    assert {c["entity"] for c in r["cases"]} == {"corp\\old", "corp\\new"}
+    assert {l["source_user"] for l in r["logs"]} == {"corp\\new"}
+    assert search(client, "192.0.2.1")["cases"] == []  # an address is matched whole
+
+
+def test_filters_apply_to_cases_whose_logs_were_deleted(client):
+    old = load_with_deleted_logs(client)["corp\\old"]
+    found = lambda **p: [c["id"] for c in search(client, "corp\\old", **p)["cases"]]
+    same = {"tenant": "tenant-a", "tier": old["tier"], "action": old["actions"][0],
+            "date_from": "2026-06-01", "date_to": "2026-06-30"}
+    assert found(**same) == [old["id"]]
+    for other in ({"tenant": "tenant-b"}, {"tier": "P1" if old["tier"] != "P1" else "P3"}, {"action": "alert"},
+                  {"date_from": "2026-07-01"}, {"date_to": "2026-05-31"}):
+        assert found(**{**same, **other}) == [], other

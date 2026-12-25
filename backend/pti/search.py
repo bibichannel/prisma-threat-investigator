@@ -47,6 +47,31 @@ def _log_match(kind: str, q: str) -> tuple[str, list]:
     return "(" + " OR ".join(f"{f} ILIKE ?" for f in fields) + ")", [like] * len(fields)
 
 
+def _deleted_logs_match(kind: str, q: str) -> tuple[str, list]:
+    """What a case itself keeps once retention deleted its logs: id, user/host (or target address), threat name."""
+    if kind == "case":
+        return "c.id = upper(?)", [q]
+    if kind == "ip":
+        return "c.entity IN (?, 'Internet → ' || ?)", [q, q]
+    if kind == "hash":
+        return "false", []
+    return "(contains(lower(c.entity), lower(?)) OR contains(lower(c.threat), lower(?)))", [q, q]
+
+
+def _cases_with_deleted_logs(kind, q, *, tenant, date_from, date_to, tier, action, category) -> tuple[str, list]:
+    """SQL for the ids of cases that lost logs to retention and match by what they keep; a period keeps the cases
+    active inside it."""
+    cond, params = _deleted_logs_match(kind, q)
+    where = [cond]
+    for clause, value in (("c.tenant = ?", tenant), ("CAST(c.last_ts AS DATE) >= CAST(? AS DATE)", date_from),
+                          ("CAST(c.first_ts AS DATE) <= CAST(? AS DATE)", date_to), ("c.tier = ?", tier),
+                          ("list_contains(string_split(c.actions, ','), ?)", action), ("c.category = ?", category)):
+        if value:
+            where.append(clause); params.append(value)
+    return f"""SELECT c.id FROM cases c JOIN purged USING (tenant, entity, category, threat)
+               WHERE {' AND '.join(where)}""", params
+
+
 def search(con, q: str, *, tenant=None, date_from=None, date_to=None, tier=None, action=None, category=None) -> dict:
     q = (q or "").strip()
     if not q:
@@ -73,10 +98,12 @@ def search(con, q: str, *, tenant=None, date_from=None, date_to=None, tier=None,
     cur = con.execute(f"SELECT {', '.join(LOG_COLUMNS)}, case_id FROM ({base}) ORDER BY ts DESC LIMIT ?",
                       params + [LOG_LIMIT])
     logs = [dict(zip([*LOG_COLUMNS, "case_id"], r)) for r in cur.fetchall()]
+    deleted, deleted_params = _cases_with_deleted_logs(kind, q, tenant=tenant, date_from=date_from, date_to=date_to,
+                                                       tier=tier, action=action, category=category)
     case_rows = con.execute(f"""
         SELECT {', '.join(CASE_FIELDS)} FROM cases
-        WHERE id IN (SELECT DISTINCT case_id FROM ({base}))
+        WHERE id IN (SELECT DISTINCT case_id FROM ({base})) OR id IN ({deleted})
         ORDER BY score DESC, log_count DESC, id LIMIT ?
-    """, params + [CASE_LIMIT]).fetchall()
+    """, params + deleted_params + [CASE_LIMIT]).fetchall()
     return {"query": q, "kind": kind, "total_logs": total, "logs": logs,
             "cases": [_case_dict(r) for r in case_rows]}

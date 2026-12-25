@@ -56,8 +56,8 @@ step with the rules in the code.
    month at a glance, actions with their done-when, findings) and an **Excel workbook** with everything behind it
    (Actions, Findings, Cases, Indicators, Evidence logs, Policy changes, Statistics, Trend, Locations, Countries).
 5. **Search**: one box for IP, domain, URL, file hash, user, threat name or case ID, across cases and raw logs
-   (including decoded packet payloads), filtered by tenant, tier, action and dates. It looks through the raw logs, so
-   it does not find a case whose logs have all been deleted after 3 months; the case queue still does.
+   (including decoded packet payloads), filtered by tenant, tier, action and dates.
+   A case whose logs have all been deleted after 3 months is still found by case ID, user/host or threat name.
 6. **Case queue**: cases grouped by user/host or by threat, filtered by tier, searchable by user/threat/case ID.
    Tick cases (or a whole group) to change their status in one go without opening them.
    Open a case to see why it got its tier, MITRE mapping, IOCs (with VirusTotal, AbuseIPDB… lookup links),
