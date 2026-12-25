@@ -10,7 +10,6 @@ import {List, ListItem} from '@astryxdesign/core/List';
 import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
 import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import {ResponsiveContainer, BarChart, Bar, Tooltip, XAxis} from 'recharts';
 import {Button} from '@astryxdesign/core/Button';
 import {Pagination} from '@astryxdesign/core/Pagination';
 import {Selector} from '@astryxdesign/core/Selector';
@@ -27,6 +26,7 @@ import {StatusEditor} from './StatusEditor';
 import {Iocs} from './Iocs';
 import {ActionBadge, AiResultSection, FollowUpSection} from './FollowUp';
 import {Packets} from './Packets';
+import {DailyActivity} from './DailyActivity';
 import {TrafficFlow, type FlowPick} from './Flow';
 import {Tab, TabList} from '@astryxdesign/core/TabList';
 import {AiTab} from './Ai';
@@ -60,7 +60,6 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
   }));
   const shown = pick ? c.evidence.filter(e => e.flow?.[pick.column] === pick.name) : c.evidence;
   const rows = shown.map((e, i) => ({id: String(i), ...e, flow: undefined}));
-  const timeline = Object.entries(c.timeline).map(([d, v]) => ({d, v}));
   return (
     <VStack gap={5}>
       <VStack gap={2}>
@@ -112,18 +111,7 @@ export function CasePanel({id: start, onChanged}: {id: string; onChanged?: () =>
           </MetadataListItem>
         )}
       </MetadataList>
-      {timeline.length > 0 && (
-        <VStack gap={2}>
-          <Heading level={4} accessibilityLevel={3}>Daily activity</Heading>
-          <ResponsiveContainer width="100%" height={70}>
-            <BarChart data={timeline} margin={{top: 2, right: 0, left: 0, bottom: 0}}>
-              <XAxis dataKey="d" hide />
-              <Tooltip formatter={(v: number) => [fmt(v), 'log']} />
-              <Bar dataKey="v" fill="var(--color-data-categorical-blue)" radius={[2, 2, 0, 0]} maxBarSize={24} isAnimationActive={false} />
-            </BarChart>
-          </ResponsiveContainer>
-        </VStack>
-      )}
+      <DailyActivity timeline={c.timeline} />
       <TrafficFlow flow={c.flow} iocs={c.iocs} inbound={c.inbound} isDns={c.category.startsWith('dns')} entity={c.entity}
         pick={pick} onPick={setPick} />
       <Iocs c={c} onEnriched={setC} />
