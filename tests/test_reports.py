@@ -410,3 +410,15 @@ def test_outbound_alerts_are_not_called_scanning(client):
     leaks = [replace(e, category="info-leak", severity="Informational") for e in high_allowed()]
     upload(client, to_csv(leaks))
     assert "2 were let through, mainly flagged outbound connections (2)." in text_of(word(client, draft(client)["id"]))
+
+
+def test_the_workbook_reads_well_on_its_own(client):
+    requests = [replace(e, threat=name, category="dns-benign", severity="High") for name in ("Header missing, ", "Bad host, ")
+                for e in inbound_blocked()]
+    upload(client, to_csv(malware_dns() + requests))
+    confirm(client, *[c["id"] for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()])
+    wb = workbook(client, draft(client)["id"])
+    texts = [c.value for ws in wb for row in ws.iter_rows() for c in row if isinstance(c.value, str)]
+    assert not [t for t in texts if ", ," in t or t.endswith(",") or "Excel, sheet" in t]
+    assert "Confirmed threat" in texts and "Header missing" in texts
+    assert "Rising this month" not in texts          # nothing to compare with in the first month

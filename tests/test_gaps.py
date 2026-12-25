@@ -1,4 +1,6 @@
 """Policy gaps found in the logs, with evidence and a recommendation."""
+from dataclasses import replace
+
 from conftest import upload
 from fakelog import Event, high_allowed, inbound_blocked, malware_dns, parked_noise, proxy_noise, to_csv
 
@@ -46,7 +48,8 @@ def test_traffic_that_looks_undecrypted(client):
 
 
 def test_noise_categories_dominating(client):
-    upload(client, to_csv(parked_noise(n=8) + malware_dns(n=2)))
+    invalid_requests = [replace(e, category="dns-benign", action="drop") for e in inbound_blocked()]   # not lookups
+    upload(client, to_csv(parked_noise(n=8) + malware_dns(n=2) + invalid_requests))
     g = gaps(client)["G5"]
     assert g["severity"] == "Low" and g["logs"] == 8
 

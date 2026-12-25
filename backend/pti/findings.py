@@ -37,6 +37,7 @@ MEMBER_GAPS = ("G1", "G2", "G3", "G4")   # gaps whose logs are one kind of traff
 NO_FINDING_GAPS = ("G5",)                # log noise: a tuning tip for the Policy changes sheet, not a finding
 PLACEMENTS = ("word", "excel")
 TEXT_FIELDS = ("title", "what", "meaning", "action", "done")
+RELAY = {"icloud.com", "apple-dns.net"}    # mask.icloud.com, mask.apple-dns.net: iCloud Private Relay
 QUIET_DAYS = 7      # days without a lookup before the newest log: the cause may be gone already
 EDIT_KEYS = ("texts", "placement", "merged", "splits")
 TIERS = {"P1": 0, "P2": 1, "P3": 2}
@@ -289,7 +290,7 @@ def _severe(f: dict, members: list[dict]) -> str:
     top = Counter()
     for c in members:
         top[c["threat"]] += c["high"]
-    names = [name for name, n in top.most_common() if n]
+    names = [name.rstrip(", ") for name, n in top.most_common() if n]
     return f" {f['high']:,} {'was' if f['high'] == 1 else 'were'} High or Critical: {listed(names)}."
 
 
@@ -314,7 +315,7 @@ def _intel(f: dict, domains: list[str] | None = None) -> str:
 
 def _relay(f: dict) -> str:
     """Apple devices look up iCloud Private Relay on their own, so those lookups say nothing about the user."""
-    n = sum(i["logs"] for i in f["indicators"] if i["type"] == "domain" and (base_domain(i["value"]) or "") == "icloud.com")
+    n = sum(i["logs"] for i in f["indicators"] if i["type"] == "domain" and (base_domain(i["value"]) or "") in RELAY)
     return f" {n:,} of the lookups {'is' if n == 1 else 'are'} for Apple iCloud Private Relay, which Apple devices use on their own." if n else ""
 
 
@@ -362,7 +363,7 @@ def _texts(f: dict, members: list[dict], gap: dict | None) -> tuple[str, str, st
         top = Counter()
         for c in members:
             top[c["threat"]] += c["logs"]
-        most = f" Most frequent: {top.most_common(1)[0][0]}." if top else ""
+        most = f" Most frequent: {top.most_common(1)[0][0].rstrip(', ')}." if top else ""
         whats = {"G1": f"{_stopped(f)}{most}",
                  "G2": f"{_stopped(f)}{_relay(f)}",
                  "G3": f"{_stopped(f)}{most}",
