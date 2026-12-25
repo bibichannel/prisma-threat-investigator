@@ -71,7 +71,7 @@ A verdict remembers the case's log count at that moment, so later imports stay v
 
 Benign and false-positive cases are left out of the report. Only TP resolved cases ask the customer for an action; open
 cases are shown as under review. The Trend sheet of the Excel report has the false-positive rate per month. Benign cases
-do not count in it, so a noisy signature is not mixed up with known, expected activity.
+count as decided there, not as false positives, so known, expected activity does not make a signature look noisy.
 
 ## Follow-up actions
 
