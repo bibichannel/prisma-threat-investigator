@@ -22,7 +22,7 @@ and noise cases: a case that touches several hosts of one site lists the site on
 subdomains, so VPN services do not flood the list or the enrichment quota. Threat cases (malware, C2, phishing...)
 keep every host, because a C2 subdomain on an otherwise clean site is the indicator. Hosts under the internal
 suffixes set in Settings are never folded into a site. IOCs and domain counts cover every log of the case, not only
-the evidence shown; "Enrich now" and reports take the 50 busiest.
+the evidence shown; "Enrich now" takes the 50 busiest, and background runs look those up first.
 
 Because a case spans all time, next month's logs for the same user and threat land in the same case, which keeps its
 id, status and history.

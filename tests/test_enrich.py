@@ -329,3 +329,18 @@ def test_failed_lookups_are_retried_after_iocs_never_checked(client, web, monkey
     web.calls.clear()
     run_background(client)                                     # nothing new left: now the failed ones
     assert rdap_ips(web) == first
+
+
+def test_background_runs_reach_the_iocs_after_the_busiest_of_a_case(client, web, monkeypatch):
+    from dataclasses import replace
+
+    from fakelog import inbound_blocked
+    from pti import cases
+    monkeypatch.setattr(cases, "ENRICH_LIMIT", 2)
+    p1 = [replace(high_allowed(n=1)[0], dst=f"198.51.100.{i}") for i in range(1, 6)]
+    upload(client, to_csv(p1 + inbound_blocked(n=3)))                 # one P1 and one P2 case
+    wait_for_enrichment(client)
+    asked = rdap_ips(web)
+    assert sorted(asked) == sorted([f"198.51.100.{i}" for i in range(1, 6)] + [f"203.0.113.{i}" for i in range(1, 4)])
+    # the busiest of every case first, the P1 case before the P2 case; then the rest in the same order
+    assert [ip.split(".")[0] for ip in asked] == ["198"] * 2 + ["203"] * 2 + ["198"] * 3 + ["203"]
