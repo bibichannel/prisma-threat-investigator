@@ -14,7 +14,7 @@ in `backend/pti/enrich.py` and `backend/pti/sources.py`.
 | URLhaus (abuse.ch) | URL, domain, IP, hash | Yes (abuse.ch Auth-Key) |
 | ThreatFox (abuse.ch) | URL, domain, IP, hash | Yes (abuse.ch Auth-Key) |
 | MalwareBazaar (abuse.ch) | hash | Yes (abuse.ch Auth-Key) |
-| GreyNoise Community | IP | No (key optional) |
+| GreyNoise Community (on demand only) | IP | No (key optional) |
 | Shodan InternetDB | IP | No |
 | RDAP (registration) | domain, IP | No |
 | IPinfo Lite | IP | Yes |
@@ -32,14 +32,20 @@ verdict across sources.
   cases are noise by definition and would waste quota.
 - **On demand** from any case, including P3, with "Refresh (ignore cache)" to skip the cache.
 
-The background run handles up to 300 indicators per import, in this order: P1 before P2, allowed before blocked
-traffic, then hashes, URLs, domains, IPs (most specific first). The rest waits for the next run.
+The background run handles up to 300 indicators, in this order: P1 before P2, allowed before blocked traffic, then
+hashes, URLs, domains, IPs (most specific first). Indicators that already have a fresh answer from every background
+source are left out, so the next run continues with the rest. Failed lookups are retried after the indicators that
+were never checked. A run starts after an import or from Settings, not by itself on the next day.
+
+**GreyNoise is on demand only.** Its free tier allows 25 lookups a day, too few for a background run: a handful of
+IPs would get an answer and the rest would not. When a case deserves it, open the case and press "Enrich now"; an AI
+run on the case asks it too. No GreyNoise line on an indicator means it was not asked, not that the IP is clean.
 
 ## Quotas and cache
 
 - Answers are cached for 7 days, so the same indicator is not looked up twice in a week.
 - The background run is paced for free tiers and uses at most 80% of each source's daily quota (for example
-  VirusTotal 500, AbuseIPDB 1000, GreyNoise 25 per day), leaving the rest for manual lookups.
+  VirusTotal 500, AbuseIPDB 1000 per day), leaving the rest for manual lookups.
 
 Only public indicators are sent, never user names or internal addresses: see
 [What enrichment sends](#docs/data/what-enrichment-sends). Behind a proxy that inspects HTTPS, see
