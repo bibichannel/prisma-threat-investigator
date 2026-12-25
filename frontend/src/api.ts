@@ -130,35 +130,21 @@ export type Gap = {
   effort: 'Low' | 'Medium' | 'High'; reduction: Reduction;
 };
 export type Reduction = {events: number; allowed: number; high_allowed: number; cases: number};
-export type RisingRow = {logs: number; previous_logs: number; change: number; change_pct: number | null; new: boolean};
-export type Rising = {
-  month: string; previous: string | null;
-  techniques: (RisingRow & {technique: string; name: string; cases: number})[];
-  threats: (RisingRow & {threat: string; category: string})[];
-};
+/** Insights: a month against the months before it (backend/pti/months.py). Arrays follow `months`; null = not compared. */
+export type MonthState = {month: string; state: 'ok' | 'missing' | 'incomplete'};
+export type Measure = {id: string; label: string; values: (number | null)[]; change: number | null; note: string | null};
+export type Tracked = {kind: 'user' | 'domain' | 'threat'; name: string; what: string; tier: Tier; counts: (number | null)[];
+  status: 'new' | 'back' | 'every' | 'repeat' | 'gone' | 'not_yet' | null; streak: number};
+export type Fix = Gap & {fix: string; months_open: number};
+export type PlaceRow = {name: string; now: number; before: number | null};
+export type MonthView = {month: string; months: MonthState[]; days: number | null; noise: number; measures: Measure[];
+  track: {rows: Tracked[]; totals: Partial<Record<Tracked['kind'], number>>};
+  fixes: Fix[]; locations: PlaceRow[]; countries: PlaceRow[]};
 export type LocationRow = {location: string; logs: number; users: number; high_allowed: number; high_blocked: number; allowed_pct: number; cases: {P1: number; P2: number}};
-export type Geo = {
-  inbound: {country: string; logs: number; sources: number; allowed: number}[];
-  outbound_allowed: {country: string; logs: number; users: number; high: number}[];
-  other: {code: string; label: string; logs: number}[];
-};
-export type TrendMonth = {
-  month: string; logs: number; high_allowed: number; cases: Record<Tier, number>; decided: number;
-  false_positive_rate: number | null; benign_rate: number | null; mttr_hours: number | null; gaps: string[];
-};
 export type Triage = {
   open: Record<Tier, {new: number; investigating: number}>;
   oldest_open: {id: string; entity: string; threat: string; tier: Tier; status: Status; logs: number; score: number; opened_at: string | null; age_days: number | null}[];
   open_p1_p2: number; new_last_import: number; decided_pct: number; p1_p2_total: number;
-};
-export type PeriodStats = {
-  tenant: string; date_from: string | null; date_to: string | null;
-  kpis: {logs: number; high_allowed: number; high_blocked: number; cases: Record<Tier, number>};
-  categories: {category: string; logs: number; cases: number; allowed: number}[];
-  hour_of_week: number[][];
-  top_users: {entity: string; logs: number}[];
-  mitre: Impact['mitre'];
-  severity_action: Impact['severity_action'];
 };
 export type Report = {
   id: number; tenant: string; date_from: string; date_to: string; location: string | null; created_at: string; updated_at: string;
@@ -274,14 +260,10 @@ export const api = {
     post<AiRun>(`ai/runs/${id}/decision`, body),
   enrichRun: (tenant: string) => post<EnrichStatus>('enrich/run', {tenant}),
   enrichStatus: () => get<EnrichStatus>('enrich/status'),
+  months: (tenant: string, month: string, months: number, location?: string) => get<MonthView>('months', {tenant, month, months: String(months), location}),
   gaps: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Gap[]>('gaps', {tenant, date_from, date_to, location}),
-  gapReduction: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Reduction>('gaps/reduction', {tenant, date_from, date_to, location}),
-  stats: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<PeriodStats>('stats', {tenant, date_from, date_to, location}),
   cases: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Case[]>('cases', {tenant, date_from, date_to, location}),
   locations: (tenant: string, date_from?: string, date_to?: string) => get<LocationRow[]>('locations', {tenant, date_from, date_to}),
-  geo: (tenant: string, date_from?: string, date_to?: string, location?: string) => get<Geo>('geo', {tenant, date_from, date_to, location}),
-  rising: (tenant: string, month: string, location?: string) => get<Rising>('rising', {tenant, month, location}),
-  trend: (tenant: string, location?: string) => get<TrendMonth[]>('trend', {tenant, location}),
   triage: (tenant: string) => get<Triage>('triage', {tenant}),
   reports: (tenant: string) => get<Report[]>('reports', {tenant}),
   newReport: (tenant: string, month: string, location?: string | null) => post<Report>('reports', {tenant, month, location: location || null}),

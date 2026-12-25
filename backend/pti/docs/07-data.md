@@ -30,7 +30,7 @@ When old logs are deleted, each case remembers how many logs it had and when it 
 seen date stay correct.
 
 What is worked out from the raw logs covers only the months still kept: the evidence of a case, the logs in [Search](#docs/pages/search),
-the statistics and trends on Insights, policy gaps and reports. Create and download a month's report before its logs are deleted.
+the month comparison on Insights, policy gaps and reports. Create and download a month's report before its logs are deleted.
 
 ## Sharing outside the team
 
