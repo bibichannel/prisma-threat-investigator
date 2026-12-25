@@ -418,7 +418,7 @@ class Enricher:
                 runs = self._status["unverified_runs"]
                 runs.append({"tenant": tenant, "started_at": self._now().isoformat()})
                 del runs[:-UNVERIFIED_HISTORY]
-        skip: set[str] = set()
+        skip = {s.name for s in SOURCES if s.on_demand}
         for ioc in iocs:
             if self._stop.is_set():
                 return
@@ -431,10 +431,12 @@ class Enricher:
                 self._status["done"] += 1
 
     def tier_iocs(self, con, tenant: str) -> list[dict]:
-        """Shareable IOCs of open P1/P2 cases, most urgent first, capped at JOB_LIMIT.
+        """Shareable IOCs of open P1/P2 cases that still need a lookup, most urgent first, capped at JOB_LIMIT.
 
-        Order: P1 before P2, then traffic that was let through (alert/allow) before blocked traffic,
-        then hashes and URLs before domains before IPs, then the case score."""
+        IOCs with a fresh answer from every background source are left out, so each run moves on to the next ones.
+        Those that only miss answers from failed lookups come last: a source that keeps failing must not hold up the
+        rest. Within both groups the order is: P1 before P2, then traffic that was let through (alert/allow) before
+        blocked traffic, then hashes and URLs before domains before IPs, then the case score."""
         priv = privacy(con)
         best: dict[tuple[str, str], tuple] = {}
         for c in cases.list_cases(con, tenant=tenant, status="open", limit=100000):
@@ -448,8 +450,27 @@ class Enricher:
                 rank = (AUTO_TIERS.index(c["tier"]), 0 if allowed else 1, TYPE_ORDER.get(ioc["type"], 9), -c["score"])
                 if k not in best or rank < best[k]:
                     best[k] = rank
-        ordered = sorted(best, key=lambda k: (best[k], k))
+        retry = self._pending_lookups(con)
+        ordered = sorted((k for k in best if retry(k) is not None), key=lambda k: (retry(k), best[k], k))
         return [{"type": t, "value": v} for t, v in ordered[:JOB_LIMIT]]
+
+    def _pending_lookups(self, con) -> Callable[[tuple[str, str]], bool | None]:
+        """For an IOC (type, value): None when every background source has a fresh answer, True when all that is
+        missing are failed lookups to retry, False when a source was never asked or its answer expired."""
+        usable = [s for s in SOURCES if not s.on_demand and (not s.key_required or api_key(con, s.key))]
+        oldest = self._now() - TTL
+        fresh, failed = set(), set()
+        for kind, value, source, fetched_at, error in con.execute(
+                "SELECT kind, value, source, fetched_at, error FROM enrichment").fetchall():
+            if error is not None:
+                failed.add((kind, value, source))
+            elif fetched_at >= oldest:
+                fresh.add((kind, value, source))
+
+        def retry(ioc: tuple[str, str]) -> bool | None:
+            missing = [(*ioc, s.name) for s in usable if ioc[0] in s.types and (*ioc, s.name) not in fresh]
+            return all(m in failed for m in missing) if missing else None
+        return retry
 
     def shutdown(self) -> None:
         self._stop.set()

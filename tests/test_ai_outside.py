@@ -113,7 +113,8 @@ def test_the_agent_enriches_the_case_indicators_not_enriched_yet_and_nothing_els
     assert second["summary"].startswith("0 looked up")  # cached now: not looked up twice
     vt_calls = [r for r in web.calls if r.url.host == "www.virustotal.com"]
     assert [str(r.url) for r in vt_calls] == [f"{VT}/ip_addresses/198.51.100.7"]
-    assert [r.url.host for r in web.calls] == ["www.virustotal.com"]  # the keyless answers were fresh
+    # the keyless answers were fresh, except GreyNoise: it is on demand only, so the import's run did not ask it
+    assert sorted(r.url.host for r in web.calls) == ["api.greynoise.io", "www.virustotal.com"]
     sent = tool_result(model, "enrich_iocs")
     assert sent.get("is_error")
     ioc = client.get(f"/api/cases/{case_id}").json()["iocs"]

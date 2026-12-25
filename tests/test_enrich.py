@@ -282,3 +282,50 @@ def test_customer_ip_ranges_are_never_sent(client, web):
     wait_for_enrichment(client)
     assert all("198.51.100.7" not in str(r.url) for r in web.calls)
     assert client.put("/api/settings/enrichment", json={"customer_networks": ["nope"]}).status_code == 422
+
+
+def run_background(client):
+    """Start a background run and wait for its final status."""
+    assert client.post("/api/enrich/run", json={"tenant": "tenant-a"}).status_code == 202
+    return wait_for_enrichment(client)
+
+
+def rdap_ips(web):
+    return [r.url.path.rsplit("/", 1)[-1] for r in web.calls if r.url.host == "rdap.org"]
+
+
+def test_greynoise_is_only_asked_on_demand(client, web):
+    web.on("https://api.greynoise.io/v3/community/198.51.100.7",
+           {"classification": "malicious", "noise": True, "riot": False, "name": "unknown"})
+    upload(client, to_csv(high_allowed()))
+    status = wait_for_enrichment(client)
+    assert "rdap.org" in web.hosts() and "api.greynoise.io" not in web.hosts()
+    assert "greynoise" not in status["errors"]
+    assert source(enriched(client, case_id(client, "corp\\dave"))[IP], "greynoise")["verdict"] == "malicious"
+    assert web.hosts().count("api.greynoise.io") == 1
+
+
+def test_background_runs_work_through_every_ioc_when_there_are_more_than_the_cap(client, web, monkeypatch):
+    from fakelog import inbound_blocked
+    from pti import enrich
+    monkeypatch.setattr(enrich, "JOB_LIMIT", 2)
+    upload(client, to_csv(inbound_blocked(n=5)))
+    wait_for_enrichment(client)
+    assert [run_background(client)["total"] for _ in range(3)] == [2, 1, 0]
+    assert sorted(rdap_ips(web)) == [f"203.0.113.{i}" for i in range(1, 6)]     # each one once
+
+
+def test_failed_lookups_are_retried_after_iocs_never_checked(client, web, monkeypatch):
+    from fakelog import inbound_blocked
+    from pti import enrich
+    monkeypatch.setattr(enrich, "JOB_LIMIT", 2)
+    web.on("https://rdap.org/", {}, status=500)                # a source that keeps failing
+    upload(client, to_csv(inbound_blocked(n=4)))
+    wait_for_enrichment(client)
+    first = rdap_ips(web)
+    web.calls.clear()
+    run_background(client)
+    assert len(first) == 2 and not set(rdap_ips(web)) & set(first)
+    web.calls.clear()
+    run_background(client)                                     # nothing new left: now the failed ones
+    assert rdap_ips(web) == first
