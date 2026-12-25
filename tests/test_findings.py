@@ -317,3 +317,34 @@ def test_what_was_let_through_is_explained_before_what_was_stopped(client):
     result = review(client, draft(client)["id"])["findings"]
     word = [f for f in result if f["placement"] == "word"]
     assert len(word) == 7 and "G3" in [f["gap"] for f in word]
+
+
+def test_a_few_events_let_through_are_not_a_difference_between_locations(client):
+    stray = [replace(e, action="alert") for e in lookups("shared-cdn.test", USERS[0], n=1, day=9)]
+    load(client, at_location(shared("shared-cdn.test", 5) + SHARED + stray, "Region A")
+         + at_location(lookups("shared-cdn.test", "corp\\zed"), "Region B"))
+    [f] = review(client, draft(client)["id"])["findings"]
+    assert f["allowed"] == 1 and f["actions"] == []
+
+
+def test_the_inbound_action_names_only_rules_that_let_medium_through(client):
+    [scan] = inbound_blocked(n=1)
+    load(client, [replace(scan, action="alert", severity="Medium", rule="Web Rule", session="1"),
+                  replace(scan, action="alert", severity="Informational", rule="Other Rule", session="2")])
+    [f] = review(client, draft(client)["id"])["findings"]
+    assert "Rules: Web Rule." in f["actions"][0]["text"]
+
+
+def test_icloud_private_relay_is_told_apart_from_vpn_use(client):
+    relay = [replace(e, threat="Proxy:mask.icloud.com", file_name="mask.icloud.com") for e in proxy_noise(n=3)]
+    load(client, proxy_noise(user="corp\\dan", n=2) + relay)
+    [f] = review(client, draft(client)["id"])["findings"]
+    assert "looked up proxy or VPN services" in f["title"]
+    assert "3 of the lookups are for Apple iCloud Private Relay" in f["what"]
+
+
+def test_domains_are_named_per_category(client):
+    phish = [e for u in USERS[:2] for e in lookups("phish.test", u, category="dns-phishing")]
+    load(client, phish + [e for u in USERS[2:4] for e in lookups("mal.test", u)])
+    [f] = review(client, draft(client)["id"])["findings"]
+    assert "Prisma Access lists mal.test as malware and phish.test as phishing." in f["what"]
