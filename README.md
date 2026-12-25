@@ -45,16 +45,11 @@ step with the rules in the code.
 2. **Overview** (analyst, "what needs doing now"): open P1/P2 cases (new vs investigating), the oldest open
    cases with their age, cases new in the last import, the share of P1/P2 cases with a verdict, and exposure
    (likely compromised hosts, assets attacked from the internet, High/Critical allowed vs blocked).
-3. **Insights** (customer, "is it getting better"): per month and optionally per Prisma Access location, KPIs
-   compared with the month before, a trend over the months whose raw logs are kept (threat logs, High/Critical
-   allowed, P1+P2 cases, false-positive and benign rate, median hours from a case's first import to its verdict),
-   the policy gaps (High/Critical only alerted, proxy/VPN
-   only sinkholed, inbound threats only alerted, undecrypted TLS, noise categories, an indicator blocked in one
-   place but allowed in another, a threat blocked at one Prisma Access location but allowed at another) with
-   evidence and a recommendation, a table of Prisma Access locations, a threat map (source countries of inbound
-   attacks, or destination countries of allowed threat traffic, from the SLS location columns), categories,
-   weekday × hour pattern, severity × action, MITRE techniques, top users, special IOCs, inbound targets, daily
-   logs per tier and top log sources.
+3. **Insights** (analyst, "how does this month compare"): the chosen month against the 3, 6 or 12 months before it,
+   as far as raw logs are kept, optionally per Prisma Access location: High/Critical and other threats let through,
+   P1 cases and affected users per month; which users, malicious domains and threats are new, keep coming back or
+   are gone; the policy gaps with the fix that stops the most first; locations and attacking countries. Noise
+   (proxy/VPN lookups, low-value DNS, invalid proxy requests) is left out of the figures and counted in one line.
 4. **Reports**: pick a month, and optionally a Prisma Access location for a site report, to get a draft (P1 and
    P2 cases of the month grouped into findings by cause). Review the findings: fix the warnings, merge or split,
    edit the wording, choose what Word explains. Then download an English **Word document** of about two pages (the

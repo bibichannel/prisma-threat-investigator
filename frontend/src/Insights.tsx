@@ -1,4 +1,5 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useState} from 'react';
+import type React from 'react';
 import {VStack} from '@astryxdesign/core/VStack';
 import {HStack} from '@astryxdesign/core/HStack';
 import {Grid} from '@astryxdesign/core/Grid';
@@ -9,21 +10,20 @@ import {Badge} from '@astryxdesign/core/Badge';
 import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
 import {Drawer} from '@astryxdesign/core/Drawer';
+import {Link} from '@astryxdesign/core/Link';
 import {Selector} from '@astryxdesign/core/Selector';
 import {Spinner} from '@astryxdesign/core/Spinner';
 import {Token} from '@astryxdesign/core/Token';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import {TabList, Tab} from '@astryxdesign/core/TabList';
-import {ResponsiveContainer, LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip} from 'recharts';
-import {api, day, fmt, type Gap, type Geo, type LocationRow, type Overview as OV, type PeriodStats, type Reduction, type Rising, type RisingRow, type Tier, type TrendMonth} from './api';
-import {ThreatMap} from './ThreatMap';
+import {api, fmt, type Fix, type Gap, type LocationRow, type Measure, type MonthState, type MonthView, type PlaceRow, type Reduction, type Tracked} from './api';
 import {CasePanel} from './CasePanel';
-import {InboundTargets, Mitre, SeverityAction, SpecialIocs} from './Impact';
-import {LegendItem, PageHeader, Stat, TIER} from './ui';
+import {PageHeader} from './ui';
 
 const GAP_BADGE: Record<Gap['severity'], 'error' | 'warning' | 'neutral'> = {High: 'error', Medium: 'warning', Low: 'neutral'};
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const ALL = '__all__';
+const RANGES = [3, 6, 12].map(n => ({value: String(n), label: `Last ${n} months`}));
+const PER_GROUP = 2;  // rows per kind and status while every kind is shown
 
 function monthRange(m: string): [string, string] {
   const [y, mo] = m.split('-').map(Number);
@@ -31,291 +31,242 @@ function monthRange(m: string): [string, string] {
   return [`${m}-01`, `${m}-${String(last).padStart(2, '0')}`];
 }
 
-const ALL = '__all__';
-const monthShort = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleString('en-US', {month: 'short', timeZone: 'UTC'});
-const axis = {fontSize: 11, fill: 'var(--color-text-secondary)'};
+const name = (m: string, month: 'short' | 'long' = 'short') =>
+  new Date(`${m}-01T00:00:00Z`).toLocaleString('en-US', {month, timeZone: 'UTC'});
+const signed = (n: number) => n === 0 ? 'Same' : `${n > 0 ? '+' : '−'}${fmt(Math.abs(n))}`;
+const queueLink = (q: string) => `#queue/${encodeURIComponent(q)}`;
+const countries = new Intl.DisplayNames(['en'], {type: 'region'});
 
-function change(now: number | null | undefined, before: number | null | undefined) {
-  if (now == null || before == null) return undefined;
-  if (before === 0) return now ? 'none the month before' : 'same as the month before';
-  const pct = Math.round((100 * (now - before)) / before);
-  return `${pct > 0 ? '+' : ''}${pct}% vs the month before`;
-}
-
+/** The chosen month against the months before it: what changed, what gets through and which fix stops it. */
 export function Insights({tenant}: {tenant: string}) {
   const [months, setMonths] = useState<string[] | null>(null);
   const [month, setMonth] = useState<string | null>(null);
+  const [range, setRange] = useState('6');
   const [location, setLocation] = useState<string>(ALL);
-  const [sites, setSites] = useState<LocationRow[] | null>(null);
-  const [gaps, setGaps] = useState<Gap[] | null>(null);
-  const [stats, setStats] = useState<PeriodStats | null>(null);
-  const [geo, setGeo] = useState<Geo | null>(null);
-  const [trend, setTrend] = useState<TrendMonth[] | null>(null);
-  const [rising, setRising] = useState<Rising | null>(null);
-  const [cut, setCut] = useState<Reduction | null>(null);
+  const [sites, setSites] = useState<LocationRow[]>([]);
+  const [view, setView] = useState<MonthView | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [gap, setGap] = useState<Fix | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const [ov, setOv] = useState<OV | null>(null);
-  const [view, setView] = useState<string>('cases');
-  const loc = location === ALL ? undefined : location;
+  const fail = (e: any) => setErr(String(e.message ?? e));
   useEffect(() => {
     api.overview(tenant).then(o => {
-      setOv(o);
       const ms = o.months.map(m => m.month).reverse();
-      setMonths(ms); setMonth(ms[0] ?? null); setLocation(ALL);
-    }).catch(e => setErr(String(e.message ?? e)));
+      setMonths(ms); setMonth(ms[0] ?? null);
+    }).catch(fail);
   }, [tenant]);
   useEffect(() => {
     if (!month) return;
-    const [from, to] = monthRange(month);
     let alive = true;
-    api.locations(tenant, from, to).then(s => alive && setSites(s)).catch(e => setErr(String(e.message ?? e)));
+    api.locations(tenant, ...monthRange(month)).then(s => alive && setSites(s)).catch(fail);
     return () => { alive = false; };
   }, [tenant, month]);
   useEffect(() => {
     if (!month) return;
-    const [from, to] = monthRange(month);
-    setGaps(null); setStats(null); setGeo(null); setRising(null); setCut(null);
     let alive = true;  // a slower answer for an earlier choice must not overwrite the current one
-    Promise.all([api.gaps(tenant, from, to, loc), api.stats(tenant, from, to, loc), api.geo(tenant, from, to, loc), api.rising(tenant, month, loc), api.gapReduction(tenant, from, to, loc)])
-      .then(([g, s, m, r, c]) => { if (alive) { setGaps(g); setStats(s); setGeo(m); setRising(r); setCut(c); } }).catch(e => setErr(String(e.message ?? e)));
+    setView(null);
+    api.months(tenant, month, Number(range), location === ALL ? undefined : location)
+      .then(v => alive && setView(v)).catch(e => alive && fail(e));
     return () => { alive = false; };
-  }, [tenant, month, loc]);
-  useEffect(() => {
-    setTrend(null);
-    let alive = true;
-    api.trend(tenant, loc).then(t => alive && setTrend(t)).catch(e => setErr(String(e.message ?? e)));
-    return () => { alive = false; };
-  }, [tenant, loc]);
+  }, [tenant, month, range, location]);
 
   if (err) return <Banner status="error" title="Could not load insights" description={err} />;
   if (!months) return <Spinner />;
-  if (!months.length) return <EmptyState title="No logs for this tenant yet" />;
-  const upTo = (trend ?? []).filter(m => !month || m.month <= month);
-  const cur = upTo[upTo.length - 1];
-  const prev = upTo.length > 1 ? upTo[upTo.length - 2] : undefined;
-  const fixed = cur && prev ? prev.gaps.filter(g => !cur.gaps.includes(g)) : [];
-  const siteOptions = [{value: ALL, label: 'All locations'}, ...(sites ?? []).map(s => ({value: s.location, label: s.location}))];
+  if (!months.length || !month) return <EmptyState title="No logs for this tenant yet" />;
+  const names = new Set([...(location === ALL ? [] : [location]), ...sites.map(s => s.location)]);
   return (
-    <VStack gap={6}>
-      <PageHeader title="Insights" help="pages/insights" sub={`How ${tenant} is doing. Cases and Logs are separate tabs. Material for the customer report.`}
+    <VStack gap={5}>
+      <PageHeader title="Insights" help="pages/insights" sub={view ? describe(view) : `${name(month, 'long')} against the months before it.`}
         end={<HStack gap={2} wrap="wrap">
-          <Selector label="Prisma Access location" isLabelHidden value={location} onChange={v => setLocation(v ?? ALL)} options={siteOptions} width={220} />
-          <Selector label="Month" isLabelHidden value={month} onChange={setMonth} options={months} width={140} />
+          <Selector label="Months to compare" isLabelHidden value={range} onChange={v => setRange(v ?? '6')} options={RANGES} width={160} />
+          <Selector label="Prisma Access location" isLabelHidden value={location} onChange={v => setLocation(v ?? ALL)} width={200}
+            options={[{value: ALL, label: 'All locations'}, ...[...names].map(l => ({value: l, label: l}))]} />
+          <Selector label="Month" isLabelHidden value={month} onChange={setMonth} options={months} width={130} />
         </HStack>} />
-      <TabList value={view} onChange={setView} hasDivider>
-        <Tab value="cases" label="Cases" endContent={stats ? <Text type="supporting" color="secondary">{fmt(stats.kpis.cases.P1 + stats.kpis.cases.P2 + stats.kpis.cases.P3)}</Text> : undefined} />
-        <Tab value="logs" label="Logs" endContent={stats ? <Text type="supporting" color="secondary">{fmt(stats.kpis.logs)}</Text> : undefined} />
-      </TabList>
-      {!gaps || !stats || !geo ? <Spinner /> : view === 'cases' ? (
+      {!view ? <Spinner /> : (
         <>
-          <Section sub="Cases opened from this month's logs: how many, how fast they got a verdict, and what they involve." />
-          <Grid columns={{minWidth: 180, max: 4, repeat: 'fit'}} gap={4}>
-            <Stat label="P1 cases" value={fmt(stats.kpis.cases.P1)} hint={change(cur?.cases.P1, prev?.cases.P1)} />
-            <Stat label="P2 cases" value={fmt(stats.kpis.cases.P2)} hint={change(cur?.cases.P2, prev?.cases.P2)} />
-            <Stat label="Median time to verdict" value={cur?.mttr_hours == null ? '—' : `${cur.mttr_hours} h`}
-              hint={cur ? `${fmt(cur.decided)} cases decided` : undefined} />
-            <Stat label="False positive rate" value={cur?.false_positive_rate == null ? '—' : `${cur.false_positive_rate}%`}
-              hint="Share of decided cases closed as false positive" />
+          <Grid columns={{minWidth: 230, max: 4, repeat: 'fit'}} gap={4}>
+            {view.measures.map(m => <MeasureCard key={m.id} m={m} months={view.months} />)}
           </Grid>
-          <Trend months={upTo} charts={CASE_TRENDS} />
-          <Mitre rows={stats.mitre} />
-          {rising && <RisingTables rising={rising} />}
-          {ov && <>
-            <AllLogsNote ov={ov} />
-            <SpecialIocs iocs={ov.impact.special_iocs} />
-          </>}
-        </>
-      ) : (
-        <>
-          <Section sub="What this month's threat logs show: volume, policy gaps, where threats hit and when." />
-          <Grid columns={{minWidth: 180, max: 4, repeat: 'fit'}} gap={4}>
-            <Stat label="Threat logs" value={fmt(stats.kpis.logs)} hint={change(cur?.logs, prev?.logs)} />
-            <Stat label="High/Critical allowed" value={fmt(stats.kpis.high_allowed)} hint={change(cur?.high_allowed, prev?.high_allowed)} />
-            <Stat label="High/Critical blocked" value={fmt(stats.kpis.high_blocked)} hint="Stopped by the firewall" />
-            <Stat label="Policy gaps" value={fmt(gaps.length)} hint={fixed.length ? `${fixed.join(', ')} no longer seen` : undefined} />
+          <Track view={view} />
+          <Fixes fixes={view.fixes} month={month} onOpen={setGap} />
+          <Grid columns={{minWidth: 380, max: 2, repeat: 'fit'}} gap={4}>
+            <Places title="Locations" sub="Threats let through per Prisma Access location. Pick one to see only that site." head="Location" unit="Let through"
+              rows={view.locations} previous={previous(view)} cell={r => <Button size="sm" variant="ghost" label={r.name} onClick={() => setLocation(r.name)} />} />
+            <Places title="Attacks from the internet" sub="Source country: a hint, not proof of who is behind an attack." head="Country" unit="Events"
+              rows={view.countries} previous={previous(view)} cell={r => <Text>{countries.of(r.name) ?? r.name}</Text>} />
           </Grid>
-          <Trend months={upTo} charts={LOG_TRENDS} />
-          <VStack gap={3}>
-            <Heading level={4} accessibilityLevel={3}>Policy gaps</Heading>
-            {gaps.length === 0 && <Text color="secondary">No policy gap found for this month.</Text>}
-            {gaps.length > 0 && cut && <ReductionSummary total={cut} logs={stats.kpis.logs} highAllowed={stats.kpis.high_allowed} />}
-            {gaps.map(g => <GapCard key={g.id} gap={g} onOpen={setOpen} />)}
-          </VStack>
-          <Heading level={4} accessibilityLevel={3}>Where threats hit</Heading>
-          {!loc && sites && sites.length > 1 && <Locations rows={sites} onPick={setLocation} />}
-          <ThreatMap geo={geo} />
-          <Heading level={4} accessibilityLevel={3}>Statistics</Heading>
-          <Categories rows={stats.categories} />
-          <HourOfWeek week={stats.hour_of_week} />
-          <SeverityAction cells={stats.severity_action} />
-          <Card>
-            <VStack gap={2}>
-              <Heading level={4} accessibilityLevel={3}>Top users / hosts</Heading>
-              <Table density="compact" idKey="entity" data={stats.top_users as any} columns={[
-                {key: 'entity', header: 'User / host', width: proportional(1)},
-                {key: 'logs', header: 'Logs', align: 'end', width: pixel(120), renderCell: (r: any) => fmt(r.logs)},
-                {key: 's', header: '% of month', align: 'end', width: pixel(110), renderCell: (r: any) => `${((100 * r.logs) / Math.max(1, stats.kpis.logs)).toFixed(1)}%`},
-              ] as any} />
-            </VStack>
-          </Card>
-          {ov && <>
-            <AllLogsNote ov={ov} />
-            <InboundTargets rows={ov.impact.inbound_targets} />
-            <LogVolume ov={ov} />
-          </>}
+          <Text type="supporting" color="secondary">
+            {`Left out as noise: ${fmt(view.noise)} events (proxy/VPN lookups, low-value DNS, protocol anomalies and invalid requests to the proxy). Full statistics are in the Excel report.`}
+          </Text>
         </>
       )}
-      <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={760} padding={6}>
+      <Drawer isOpen={!!gap && !open} onOpenChange={o => !o && setGap(null)} label="Policy gap" width={760} padding={6}>
+        {gap && <GapCard gap={gap} onOpen={setOpen} />}
+      </Drawer>
+      <Drawer isOpen={!!open} onOpenChange={o => !o && setOpen(null)} label="Case details" width={900} padding={6}>
         {open && <CasePanel id={open} />}
       </Drawer>
     </VStack>
   );
 }
 
-function Section({sub}: {sub: string}) {
-  return <Text type="supporting" color="secondary">{sub}</Text>;
+/** The month before the chosen one when it can be compared, for "vs Nov". */
+function previous(v: MonthView): string | null {
+  const p = v.months[v.months.length - 2];
+  return p?.state === 'ok' ? p.month : null;
 }
 
-/** Marks where the cards that cover every log of the tenant start: the month and location filters don't apply to them. */
-function AllLogsNote({ov}: {ov: OV}) {
-  return (
-    <HStack gap={2} vAlign="center" wrap="wrap">
-      <Badge variant="neutral" label="All months" />
-      <Text type="supporting" color="secondary">{`The cards below cover all logs of the tenant, ${day(ov.period[0])} → ${day(ov.period[1])}. The month and location filters do not apply.`}</Text>
-    </HStack>
-  );
+/** What is compared, and what is not and why. */
+function describe(v: MonthView): string {
+  if (!v.months.length) return 'No logs for this month.';
+  const first = v.months[0].month, now = name(v.month, 'long');
+  if (v.months.length === 1) return `Only ${now}: there are no logs from the months before it to compare with.`;
+  const parts = [`${name(first, 'long')} to ${now}.`];
+  if (v.days) parts.push(`${now} logs stop on day ${v.days}, so charts, locations and countries count days 1–${v.days} of every month.`);
+  const cut = v.months.find(m => m.state === 'incomplete');
+  if (cut) parts.push(`${name(cut.month, 'long')} is left out of the charts: part of its logs is past the retention time.`);
+  return parts.join(' ');
 }
 
-/** Daily logs per tier and the busiest log sources, over every log of the tenant. */
-function LogVolume({ov}: {ov: OV}) {
-  const barAxis = {fontSize: 12, fill: 'var(--color-text-secondary)'};
-  return (
+const Panel = ({title, sub, end, children}: {title: string; sub: string; end?: React.ReactNode; children: React.ReactNode}) => (
+  <Card padding={5}>
     <VStack gap={4}>
-      <VStack gap={3}>
-        <Heading level={4} accessibilityLevel={3}>Daily logs by priority</Heading>
-        <Grid columns={{minWidth: 300, max: 3, repeat: 'fit'}} gap={4}>
-          {(['P1', 'P2', 'P3'] as Tier[]).map(t => (
-            <Card key={t}>
-              <VStack gap={2}>
-                <HStack hAlign="between"><LegendItem color={TIER[t].color} label={TIER[t].label} /><Text type="supporting" color="secondary">{fmt(ov.tier_logs[t])} logs</Text></HStack>
-                <ResponsiveContainer width="100%" height={140}>
-                  <BarChart data={ov.daily} margin={{top: 5, right: 4, left: 0, bottom: 0}}>
-                    <CartesianGrid vertical={false} stroke="var(--color-border)" />
-                    <XAxis dataKey="day" tick={barAxis} axisLine={false} tickLine={false} tickFormatter={d => d.slice(5)} minTickGap={24} />
-                    <YAxis tick={barAxis} axisLine={false} tickLine={false} width={48} tickFormatter={fmt} />
-                    <Tooltip formatter={(v: number) => [fmt(v), t]} cursor={{fill: 'var(--color-background-muted)'}} />
-                    <Bar dataKey={t} fill={TIER[t].color} radius={[3, 3, 0, 0]} isAnimationActive={false} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </VStack>
-            </Card>
-          ))}
-        </Grid>
-        <Text type="supporting" color="secondary">Each chart has its own scale.</Text>
-      </VStack>
-      <Card>
-        <VStack gap={3}>
-          <Heading level={4} accessibilityLevel={3}>Top log sources</Heading>
-          <Table density="compact" idKey="entity" data={ov.top_entities as any} columns={[
-            {key: 'entity', header: 'User / host'},
-            {key: 'logs', header: 'Logs', align: 'end', width: pixel(120), renderCell: (r: any) => fmt(r.logs)},
-            {key: 's', header: '% tenant', align: 'end', width: pixel(100), renderCell: (r: any) => `${((100 * r.logs) / ov.logs).toFixed(1)}%`},
-          ] as any} />
+      <HStack hAlign="between" vAlign="start" gap={3} wrap="wrap">
+        <VStack gap={1}>
+          <Heading level={4} accessibilityLevel={2}>{title}</Heading>
+          <Text type="supporting" color="secondary">{sub}</Text>
         </VStack>
-      </Card>
+        {end}
+      </HStack>
+      {children}
     </VStack>
+  </Card>
+);
+
+/** One figure: the chosen month, the change and a bar per month. More is worse for all of them. */
+function MeasureCard({m, months}: {m: Measure; months: MonthState[]}) {
+  const last = months.length - 1;
+  const max = Math.max(1, ...m.values.map(v => v ?? 0));
+  const many = months.length > 6;  // no room for a number on every bar
+  return (
+    <Card padding={5}>
+      <VStack gap={3}>
+        <Text type="supporting" color="secondary">{m.label}</Text>
+        <HStack gap={2} vAlign="center">
+          <Heading level={2} accessibilityLevel={3}>{fmt(m.values[last] ?? 0)}</Heading>
+          {m.change != null && (
+            <Badge variant={m.change > 0 ? 'error' : m.change < 0 ? 'success' : 'neutral'} label={`${signed(m.change)} ${m.change ? 'vs' : 'as'} ${name(months[last - 1].month)}`} />
+          )}
+        </HStack>
+        {months.length > 1 && (
+          <div style={{display: 'grid', gridTemplateColumns: `repeat(${months.length}, minmax(0, 1fr))`, gap: many ? 3 : 6, alignItems: 'end'}}>
+            {months.map(({month, state}, i) => {
+              const v = m.values[i];
+              const label = v == null ? '—' : fmt(v);
+              return (
+                <div key={month} style={{display: 'grid', justifyItems: 'center', gap: 4}}
+                  title={`${name(month, 'long')} ${month.slice(0, 4)}: ${v == null ? (state === 'missing' ? 'no logs' : 'incomplete, not compared') : fmt(v)}`}>
+                  {(!many || i === last || v === max) && <Text type="supporting" color={i === last ? undefined : 'secondary'} weight={i === last ? 'semibold' : undefined}>{label}</Text>}
+                  <div style={{width: '100%', maxWidth: 24, height: v == null ? 0 : Math.max(2, (84 * v) / max), borderRadius: '4px 4px 0 0',
+                    background: i === last ? 'var(--color-data-categorical-blue)' : 'var(--color-data-gray-3)'}} />
+                  <Text type="supporting" color="secondary">{many ? name(month).slice(0, 1) : name(month)}</Text>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {m.note && <Text type="supporting" color="secondary">{m.note}</Text>}
+      </VStack>
+    </Card>
   );
 }
 
-type TrendChart = {key: string; title: string; value: (m: TrendMonth) => number | null; unit?: string};
-const CASE_TRENDS: TrendChart[] = [
-  {key: 'p1p2', title: 'P1 + P2 cases', value: m => m.cases.P1 + m.cases.P2},
-  {key: 'fp', title: 'False positive rate', value: m => m.false_positive_rate, unit: '%'},
-  {key: 'benign', title: 'Benign rate', value: m => m.benign_rate, unit: '%'},
-  {key: 'mttr', title: 'Median hours to verdict', value: m => m.mttr_hours, unit: ' h'},
-];
-const LOG_TRENDS: TrendChart[] = [
-  {key: 'logs', title: 'Threat logs', value: m => m.logs},
-  {key: 'high_allowed', title: 'High/Critical allowed', value: m => m.high_allowed},
-];
-
-function Trend({months, charts, quiet}: {months: TrendMonth[]; charts: TrendChart[]; quiet?: boolean}) {
-  if (months.length < 2) {
-    if (quiet) return null;  // the Cases section already said why there is no trend
-    return <Text type="supporting" color="secondary">The trend appears once there are two months of logs; raw logs are kept for 3 months.</Text>;
+function StatusBadge({t}: {t: Tracked}) {
+  switch (t.status) {
+    case 'new': return <Badge variant="warning" label="New" />;
+    case 'back': return <Badge variant="error" label="Back again" />;
+    case 'every': return <Badge variant="error" label="Every month" />;
+    case 'repeat': return <Badge variant="error" label={`${t.streak} months`} />;
+    case 'gone': return <Badge variant="success" label="Gone" />;
+    case 'not_yet': return <Badge variant="neutral" label="Not so far" />;
+    default: return <Text color="secondary">—</Text>;
   }
-  return (
-    <VStack gap={2}>
-      <Heading level={4} accessibilityLevel={3}>Trend</Heading>
-      <Grid columns={{minWidth: 220, max: 4, repeat: 'fit'}} gap={4}>
-        {charts.map(c => {
-          const data = months.map(m => ({month: m.month, v: c.value(m)}));
-          const empty = data.every(d => d.v == null);
-          return (
-            <Card key={c.key}>
-              <VStack gap={1}>
-                <Text type="supporting" color="secondary">{c.title}</Text>
-                {empty ? (
-                  <div style={{height: 110, display: 'grid', placeItems: 'center'}}>
-                    <Text type="supporting" color="secondary">No verdicts recorded yet</Text>
-                  </div>
-                ) : <ResponsiveContainer width="100%" height={110}>
-                  <LineChart data={data} margin={{top: 6, right: 8, left: 0, bottom: 0}}>
-                    <CartesianGrid vertical={false} stroke="var(--color-border)" />
-                    <XAxis dataKey="month" tick={axis} axisLine={false} tickLine={false} tickFormatter={monthShort} />
-                    <YAxis tick={axis} axisLine={false} tickLine={false} width={40} tickFormatter={fmt} />
-                    <Tooltip formatter={(v: number) => [v == null ? '—' : `${fmt(v)}${c.unit ?? ''}`, c.title]} />
-                    <Line dataKey="v" stroke="var(--color-data-categorical-blue)" strokeWidth={2} dot={{r: 4}} connectNulls isAnimationActive={false} />
-                  </LineChart>
-                </ResponsiveContainer>}
-              </VStack>
-            </Card>
-          );
-        })}
-      </Grid>
-    </VStack>
-  );
 }
 
-function Locations({rows, onPick}: {rows: LocationRow[]; onPick: (loc: string) => void}) {
+const KINDS: {value: string; label: string; counted: string}[] = [
+  {value: ALL, label: 'Users, domains, threats', counted: ''},
+  {value: 'user', label: 'Users', counted: 'events'},
+  {value: 'domain', label: 'Malicious domains', counted: 'users'},
+  {value: 'threat', label: 'Threats', counted: 'events'},
+];
+
+/** Users, malicious domains and threats per month, by what they do over the months. */
+function Track({view}: {view: MonthView}) {
+  const [kind, setKind] = useState<string>(ALL);
+  const {rows, totals} = view.track;
+  const used: Record<string, number> = {};
+  const shown = rows.filter(r => kind === ALL ? (used[r.kind + r.status] = (used[r.kind + r.status] ?? 0) + 1) <= PER_GROUP : r.kind === kind);
+  const total = kind === ALL ? Object.values(totals).reduce((a, b) => a + b, 0) : totals[kind as Tracked['kind']] ?? 0;
+  const compared = view.months.length > 1;
   return (
-    <Card>
-      <VStack gap={2}>
-        <VStack gap={1}>
-          <Heading level={4} accessibilityLevel={2}>Prisma Access locations</Heading>
-          <Text type="supporting" color="secondary">Where the traffic entered Prisma Access: mobile-user regions, remote networks (branches) and service connections. Pick one to see only that site.</Text>
-        </VStack>
-        <Table density="compact" idKey="location" data={rows as any} textOverflow="truncate" columns={[
-          {key: 'location', header: 'Location', width: proportional(1), renderCell: (r: LocationRow) => <Button size="sm" variant="ghost" label={r.location} onClick={() => onPick(r.location)} />},
-          {key: 'logs', header: 'Logs', align: 'end', width: pixel(100), renderCell: (r: LocationRow) => fmt(r.logs)},
-          {key: 'users', header: 'Users / hosts', align: 'end', width: pixel(110), renderCell: (r: LocationRow) => fmt(r.users)},
-          {key: 'high_allowed', header: 'High/Crit. allowed', align: 'end', width: pixel(140), renderCell: (r: LocationRow) => r.high_allowed ? <Badge variant="error" label={fmt(r.high_allowed)} /> : <Text color="secondary">0</Text>},
-          {key: 'p1', header: 'P1', align: 'end', width: pixel(70), renderCell: (r: LocationRow) => fmt(r.cases.P1)},
-          {key: 'p2', header: 'P2', align: 'end', width: pixel(70), renderCell: (r: LocationRow) => fmt(r.cases.P2)},
+    <Panel title={compared ? 'What is new, what keeps coming back, what is gone' : 'What stands out'}
+      sub={`Showing ${fmt(shown.length)} of ${fmt(total)}, most urgent first.${view.days && compared ? ' Earlier months count in full.' : ''} Select one to open its cases.`}
+      end={<Selector label="Show" isLabelHidden value={kind} onChange={v => setKind(v ?? ALL)} options={KINDS} width={220} />}>
+      <Table density="compact" idKey="key" textOverflow="truncate" data={shown.map(r => ({...r, key: `${r.kind} ${r.name}`})) as any}
+        emptyState={<EmptyState title="Nothing stands out" isCompact />} columns={[
+          ...(compared ? [{key: 'status', header: 'Status', width: pixel(125), renderCell: (r: any) => <StatusBadge t={r} />}] : []),
+          {key: 'name', header: 'What', width: proportional(1), renderCell: (r: any) => <div title={r.name} style={{overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}><Link href={queueLink(r.name)}>{r.name}</Link></div>},
+          {key: 'what', header: 'Details', width: proportional(1), renderCell: (r: any) => <span title={r.what}><Text color="secondary">{r.what}</Text></span>},
+          {key: 'counted', header: 'Counted', width: pixel(85), renderCell: (r: any) => <Text color="secondary">{KINDS.find(k => k.value === r.kind)!.counted}</Text>},
+          ...view.months.map(({month}, i) => ({key: month, header: name(month), align: 'center', width: pixel(view.months.length > 6 ? 62 : 76),
+            renderCell: (r: any) => <Cell n={r.counts[i]} max={Math.max(...r.counts.map((c: number | null) => c ?? 0))} />})),
         ] as any} />
-      </VStack>
-    </Card>
+    </Panel>
   );
 }
 
-function ReductionSummary({total, logs, highAllowed}: {total: Reduction; logs: number; highAllowed: number}) {
-  const pct = (n: number, of: number, what: string) => of ? `${Math.round((100 * n) / of)}% of ${what}` : undefined;
+/** A count, tinted by its size within the row; empty when nothing was seen, a dash when the month has no logs. */
+function Cell({n, max}: {n: number | null; max: number}) {
   return (
-    <Card>
-      <VStack gap={3}>
-        <VStack gap={1}>
-          <Heading level={4} accessibilityLevel={2}>If every fix had been in place this month</Heading>
-          <Text type="supporting" color="secondary">Expected reduction of all the gaps below together; a log that two gaps cover is counted once.</Text>
-        </VStack>
-        <Grid columns={{minWidth: 160, max: 4, repeat: 'fit'}} gap={4}>
-          <Stat label="Fewer threat events" value={fmt(total.events)} hint={pct(total.events, logs, "the month's logs")} />
-          <Stat label="Fewer allowed events" value={fmt(total.allowed)} />
-          <Stat label="Fewer High/Critical allowed" value={fmt(total.high_allowed)} hint={pct(total.high_allowed, highAllowed, 'those let through')} />
-          <Stat label="Cases fully covered" value={fmt(total.cases)} />
-        </Grid>
-      </VStack>
-    </Card>
+    <div style={{height: 26, borderRadius: 4, display: 'grid', placeItems: 'center', border: n ? 'none' : '1px solid var(--color-border)',
+      background: n ? `color-mix(in oklab, var(--color-data-categorical-blue) ${Math.round(12 + (30 * n) / max)}%, transparent)` : 'transparent'}}>
+      <Text type="supporting" color={n ? undefined : 'secondary'}>{n == null ? '—' : n ? fmt(n) : '·'}</Text>
+    </div>
+  );
+}
+
+function wouldStop(r: Reduction): string {
+  if (r.high_allowed) return `${fmt(r.high_allowed)} High/Critical let through`;
+  if (r.events) return `${fmt(r.events)} events`;
+  return r.allowed ? `${fmt(r.allowed)} let through` : 'Adds inspection';
+}
+
+function Fixes({fixes, month, onOpen}: {fixes: Fix[]; month: string; onOpen: (g: Fix) => void}) {
+  return (
+    <Panel title="What still gets through, and the fix" sub="Policy changes, the one that stops the most serious traffic first. Select one for evidence, rules and cases.">
+      <Table density="compact" idKey="id" data={fixes as any} emptyState={<EmptyState title="No policy gap this month" isCompact />} columns={[
+        {key: 'fix', header: 'Fix', width: proportional(1), renderCell: (g: any) => <Button size="sm" variant="ghost" label={`${g.id} · ${g.fix}`} onClick={() => onOpen(g)} />},
+        {key: 'stops', header: `Would stop in ${name(month, 'long')}`, width: pixel(240), renderCell: (g: any) => <Text weight="semibold">{wouldStop(g.reduction)}</Text>},
+        {key: 'effort', header: 'Effort', width: pixel(90)},
+        {key: 'months_open', header: 'Months in a row', align: 'end', width: pixel(140), renderCell: (g: any) => fmt(g.months_open)},
+      ] as any} />
+    </Panel>
+  );
+}
+
+function Places({title, sub, head, unit, rows, previous, cell}: {title: string; sub: string; head: string; unit: string;
+  rows: PlaceRow[]; previous: string | null; cell: (r: PlaceRow) => React.ReactNode}) {
+  return (
+    <Panel title={title} sub={sub}>
+      <Table density="compact" idKey="name" data={rows as any} emptyState={<EmptyState title="None" isCompact />} columns={[
+        {key: 'name', header: head, width: proportional(1), renderCell: (r: any) => cell(r)},
+        {key: 'now', header: unit, align: 'end', width: pixel(110), renderCell: (r: any) => fmt(r.now)},
+        ...(previous ? [{key: 'before', header: `vs ${name(previous)}`, align: 'end', width: pixel(90),
+          renderCell: (r: any) => r.now && !r.before ? <Badge variant="warning" label="New" />
+            : <Text type="supporting" color={r.now > r.before ? undefined : 'secondary'} weight={r.now > r.before ? 'semibold' : undefined}>{signed(r.now - r.before)}</Text>}] : []),
+      ] as any} />
+    </Panel>
   );
 }
 
@@ -361,90 +312,6 @@ function GapCard({gap, onOpen}: {gap: Gap; onOpen: (id: string) => void}) {
             {gap.case_ids.map(id => <Button key={id} size="sm" variant="ghost" label={id} onClick={() => onOpen(id)} />)}
           </HStack>
         )}
-      </VStack>
-    </Card>
-  );
-}
-
-function changeCell(r: RisingRow) {
-  if (r.new) return <Badge variant="warning" label="New" />;
-  if (!r.change) return <Text color="secondary">0</Text>;
-  const pct = r.change_pct == null ? '' : ` (${r.change_pct > 0 ? '+' : ''}${Math.round(r.change_pct)}%)`;
-  return <Text color={r.change > 0 ? undefined : 'secondary'} weight={r.change > 0 ? 'semibold' : undefined}>{`${r.change > 0 ? '+' : ''}${fmt(r.change)}${pct}`}</Text>;
-}
-
-/** MITRE techniques and threat names (malware families) of this month against the month before. */
-function RisingTables({rising}: {rising: Rising}) {
-  const counts = [
-    {key: 'logs', header: monthShort(rising.month), align: 'end', width: pixel(90), renderCell: (r: RisingRow) => fmt(r.logs)},
-    {key: 'previous_logs', header: rising.previous ? monthShort(rising.previous) : 'Month before', align: 'end', width: pixel(110), renderCell: (r: RisingRow) => rising.previous ? fmt(r.previous_logs) : '—'},
-    {key: 'change', header: 'Change', align: 'end', width: pixel(130), renderCell: changeCell},
-  ];
-  return (
-    <Card>
-      <VStack gap={3}>
-        <VStack gap={1}>
-          <Heading level={4} accessibilityLevel={2}>Rising since last month</Heading>
-          <Text type="supporting" color="secondary">{rising.previous
-            ? 'Logs per attacker technique and per threat name (malware family), this month against the month before. Biggest rise first; noise categories are left out.'
-            : 'There are no logs for the month before, so everything shows as new. The comparison starts with the second month of logs.'}</Text>
-        </VStack>
-        {rising.techniques.length === 0 && rising.threats.length === 0 ? <Text color="secondary">No technique or threat this month.</Text> : (
-          <Grid columns={{minWidth: 560, max: 2, repeat: 'fit'}} gap={4}>
-            <Table density="compact" idKey="technique" data={rising.techniques as any} textOverflow="truncate" columns={[
-              {key: 'technique', header: 'MITRE technique', width: proportional(1), renderCell: (r: Rising['techniques'][number]) => <span title={r.name}>{`${r.technique} ${r.name}`}</span>},
-              ...counts,
-            ] as any} />
-            <Table density="compact" idKey="threat" data={rising.threats as any} textOverflow="truncate" columns={[
-              {key: 'threat', header: 'Threat name', width: proportional(1), renderCell: (r: Rising['threats'][number]) => <span title={`${r.threat} · ${r.category}`}>{r.threat}</span>},
-              ...counts,
-            ] as any} />
-          </Grid>
-        )}
-      </VStack>
-    </Card>
-  );
-}
-
-function Categories({rows}: {rows: PeriodStats['categories']}) {
-  return (
-    <Card>
-      <VStack gap={2}>
-        <Heading level={4} accessibilityLevel={2}>Threat categories</Heading>
-        <Table density="compact" idKey="category" data={rows as any} columns={[
-          {key: 'category', header: 'Category', width: proportional(1)},
-          {key: 'logs', header: 'Logs', align: 'end', width: pixel(110), renderCell: (r: any) => fmt(r.logs)},
-          {key: 'cases', header: 'Cases', align: 'end', width: pixel(90), renderCell: (r: any) => fmt(r.cases)},
-          {key: 'allowed', header: 'Allowed logs', align: 'end', width: pixel(120), renderCell: (r: any) => r.allowed ? <Badge variant="error" label={fmt(r.allowed)} /> : <Text color="secondary">0</Text>},
-        ] as any} />
-      </VStack>
-    </Card>
-  );
-}
-
-function HourOfWeek({week}: {week: number[][]}) {
-  const max = useMemo(() => Math.max(1, ...week.flat()), [week]);
-  const shade = (n: number) => n ? `color-mix(in oklab, var(--color-data-categorical-blue) ${Math.round(8 + 72 * Math.log10(n + 1) / Math.log10(max + 1))}%, transparent)` : 'transparent';
-  return (
-    <Card>
-      <VStack gap={2}>
-        <VStack gap={1}>
-          <Heading level={4} accessibilityLevel={2}>When threats happen (UTC)</Heading>
-          <Text type="supporting" color="secondary">Logs per weekday and hour; darker means more. Activity at night or on weekends deserves a look.</Text>
-        </VStack>
-        <div style={{overflowX: 'auto'}}>
-          <table style={{borderCollapse: 'separate', borderSpacing: 2, fontSize: 11}}>
-            <thead><tr><th />{Array.from({length: 24}, (_, h) => <th key={h} style={{fontWeight: 400, width: 26}}><Text type="supporting" color="secondary">{h}</Text></th>)}</tr></thead>
-            <tbody>
-              {week.map((row, d) => (
-                <tr key={d}>
-                  <th style={{fontWeight: 500, paddingInlineEnd: 6, textAlign: 'start'}}><Text type="supporting">{DAYS[d]}</Text></th>
-                  {row.map((n, h) => <td key={h} title={`${DAYS[d]} ${h}:00 · ${fmt(n)} logs`} style={{height: 22, borderRadius: 3, background: shade(n), border: '1px solid var(--color-border)'}} />)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
       </VStack>
     </Card>
   );

@@ -27,7 +27,7 @@ G4 adds inspection rather than removing events, so it shows no reduction. **Fewe
 many of them were High/Critical. **Cases fully covered** counts the cases whose every log in the period falls under
 the fix: they disappear (remove, quiet) or no longer let anything through (block).
 
-The total on Insights and in the report is computed over all the gaps together (in the report: the selected ones),
+The total in the report is computed over all the selected gaps together,
 so a log that two gaps cover, for example G1 and G7, is counted once.
 
 The code is in `backend/pti/gaps.py`; each rule is one function, so adding a rule is adding a function.
