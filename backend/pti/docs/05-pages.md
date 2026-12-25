@@ -13,13 +13,13 @@ that opens the section or page of this guide that explains it best.
   - *Likely compromised hosts*: users/hosts with a P1 case, not counting inbound attacks that were blocked.
   - *Assets attacked from the internet*: internal targets of inbound traffic and how many sources hit them.
   - *High/Critical logs*: a bar split into allowed (red, reached the target) and blocked, so you see at a glance how
-    much serious traffic got through. **Details on Insights** opens the Insights page.
+    much serious traffic got through. **Compare months on Insights** opens the Insights page.
 - **Oldest open P1/P2 cases**: the 10 that have waited longest, so nothing waits forever. The heading says how many
   open P1/P2 cases there are in all and how many cases the tenant has per tier. Order: P1 before P2, then the oldest
   first, then the highest risk score. Cases first seen in the same import have the same age, so after one import
   the list is in score order, not case-number order. **See all cases in the queue** opens the full list.
 
-Special IOCs, inbound targets, daily logs, top log sources and trends are on Insights, not here.
+How the month compares with earlier ones is on Insights, not here.
 
 ## Case queue
 
@@ -92,33 +92,33 @@ its filters to all tiers and all statuses.
 
 ## Insights
 
-*For the customer: is it getting better?* Pick a month and optionally a Prisma Access location. The page has two
-tabs, **Cases** (opens first) and **Logs**; each tab shows its count for the month. Cards marked *All months*
-cover every log of the tenant; the month and location filters do not apply to them.
+*For the analyst: how does this month compare?* The chosen month against the months before it. Pick the month, how many
+months to compare (3, 6 or 12) and optionally a Prisma Access location; every figure follows all three. The figures
+are worked out from the raw logs, so it covers only the 92 days still kept (see [Data and privacy](#docs/data)).
 
-**Cases**
+- **Four figures with a bar per month**: High/Critical let through, other threats let through, P1 cases, and
+  users/hosts with a P1 or P2 case. The badge is the change against the month before. Cases count with the tier they
+  had before any verdict, so closing last month's false positives does not make this month look worse.
+- **What is new, what keeps coming back, what is gone**: users with a P1/P2 case (events per month), malicious domains
+  (users who looked them up) and other threats (events). The list shows the most urgent of each kind; choose one kind
+  to see up to 10 per status. Select a row to open its cases in the queue, with their logs.
+  - *New*: not seen in the earlier months shown. *Back again*: not seen the month before, but earlier.
+  - *Every month*, or the number of months in a row.
+  - *Gone*: seen the month before, not in this one. While the month is still in progress it says *Not so far*.
+- **What still gets through, and the fix**: the [policy gaps](#docs/policy-gaps) of the month, the one that stops the most
+  serious traffic first, with how many months in a row each was found. Select one for its evidence, rules and cases.
+- **Locations** (threats let through) and **Attacks from the internet** (events per source country).
 
-- **KPIs** compared with the month before: P1 and P2 cases, median time to verdict (hours from a case's first import
-  to its verdict), false-positive rate.
-- **Trend**: P1+P2 cases, false-positive rate, benign rate, median time to verdict. A trend is worked out from the raw
-  logs, so it covers only the 92 days still kept; the oldest month in it is usually incomplete.
-- MITRE ATT&CK techniques (cases per technique).
-- **Rising since last month**: MITRE techniques and threat names (malware families) with logs this month and the
-  month before, the change, and a *New* badge for entries the month before did not have. Biggest rise first. Noise
-  categories are left out of both, and proxy/VPN avoidance out of the threat names (it shows as technique T1090).
-- *All months*: **Special IOCs**, indicators from P1/P2 cases and from packet payloads of any case (proxy/VPN and
-  noise left out).
+**What is left out.** Proxy/VPN lookups, low-value DNS, protocol anomalies and invalid requests to the proxy are noise: a few users
+can make most of the logs that way. They are not in the figures, and the last line says how many events that is. Proxy/VPN
+users with a P1/P2 case are still in the list of users, and High/Critical events that were let through always count.
 
-**Logs**
+**Comparing fairly.** When the newest month's logs stop early, the figures, locations and countries count the same days of every
+month, and the page says so. The list of users, domains and threats counts earlier months in full, so something seen late last
+month is not called new. A month without logs shows a dash. A month whose first logs are already deleted
+shows a dash in the figures.
 
-- **KPIs**: threat logs, High/Critical allowed and blocked, number of policy gaps.
-- **Trend**: threat logs, High/Critical allowed.
-- **Policy gaps** G1-G7 with evidence and recommendations, and the expected reduction if every fix had been in place
-  (see [Policy gaps](#docs/policy-gaps)).
-- **Where threats hit**: Prisma Access locations table, and a threat map of source countries of inbound attacks or
-  destination countries of allowed threat traffic, from the SLS location columns.
-- **Statistics**: categories, weekday × hour pattern, severity × action, top users.
-- *All months*: inbound attacks by target, daily logs per tier, top log sources.
+Statistics per category, technique, severity and day are in the Excel report.
 
 ## Reports
 

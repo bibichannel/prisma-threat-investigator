@@ -33,6 +33,7 @@ export function App() {
     return () => window.removeEventListener('hashchange', h);
   }, []);
   const go = (p: string) => { window.location.hash = p; };
+  const inQueue = page === 'queue' || page.startsWith('queue/');  // queue/<text to search for>
   const inDocs = page === 'docs' || page.startsWith('docs/');
   const docSlug = inDocs ? parseDocsRoute(page).slug ?? docPages[0]?.slug : null;
   const [docsOpen, setDocsOpen] = useState(inDocs);
@@ -45,7 +46,7 @@ export function App() {
       ) : undefined}>
       <SideNavSection title="Investigate">
         <SideNavItem label="Overview" icon={HomeIcon} isSelected={page === 'overview'} onClick={() => go('overview')} />
-        <SideNavItem label="Case queue" icon={QueueListIcon} isSelected={page === 'queue'} onClick={() => go('queue')} />
+        <SideNavItem label="Case queue" icon={QueueListIcon} isSelected={inQueue} onClick={() => go('queue')} />
         <SideNavItem label="Search" icon={MagnifyingGlassIcon} isSelected={page === 'search'} onClick={() => go('search')} />
         <SideNavItem label="Insights" icon={ChartBarIcon} isSelected={page === 'insights'} onClick={() => go('insights')} />
         <SideNavItem label="Reports" icon={DocumentTextIcon} isSelected={page === 'reports'} onClick={() => go('reports')} />
@@ -78,7 +79,7 @@ export function App() {
             </>} />
         )}
         {!needsData && page === 'overview' && <Overview tenant={tenant!} go={go} />}
-        {!needsData && page === 'queue' && <Queue key={tenant} tenant={tenant!} />}
+        {!needsData && inQueue && <Queue key={`${tenant} ${page}`} tenant={tenant!} find={decodeURIComponent(page.slice('queue/'.length))} />}
         {!needsData && page === 'reports' && <Reports key={tenant} tenant={tenant!} />}
         {!needsData && page === 'insights' && <Insights key={tenant} tenant={tenant!} />}
         {!needsData && page === 'search' && <Search tenants={tenants.map(t => t.tenant)} />}

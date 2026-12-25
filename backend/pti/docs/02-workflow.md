@@ -26,7 +26,7 @@ Source Address, Action, From Zone. Missing optional columns are reported but do 
 Open [Overview](#overview). It answers "what needs doing now". The Triage panel shows open P1/P2 cases (new vs.
 investigating), the share of P1/P2 work that has a verdict and cases new in the last import; the oldest open cases
 with their age are listed below it. The Exposure panel shows likely compromised hosts, internal systems attacked from
-the internet and High/Critical traffic allowed vs. blocked. Special indicators and the attacked systems in detail are on [Insights](#insights).
+the internet and High/Critical traffic allowed vs. blocked. How the month compares with earlier ones is on [Insights](#insights).
 
 ## 3. Triage the queue
 
@@ -53,11 +53,10 @@ create an **allowlist rule** from it instead of closing it every month.
 Use [Search](#search) for any indicator from a ticket, a threat-intel feed or a colleague: IP, domain, URL, hash,
 user, threat name or case id, across cases and raw logs (including packet payloads) of the last 3 months.
 
-## 5. Look at the customer view
+## 5. Compare with earlier months
 
-[Insights](#insights) is the customer's view of the month: KPIs compared with last month, a trend over the months
-whose raw logs are kept, the policy gaps with evidence and recommendations, Prisma Access locations, a threat map and patterns by category, time and
-MITRE technique.
+[Insights](#insights) compares the month with the months before it: what is new, what keeps coming back, what is gone,
+what still gets through and which policy change stops it. Read it before writing the report.
 
 ## 6. Report
 

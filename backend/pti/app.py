@@ -25,6 +25,7 @@ from .columns import SLS_COLUMNS, db_name
 from .period import InvalidPeriod, Period
 from . import anonymize as anonymizer
 from . import ai, ai_export, allowlist, cases, db, docs, enrich, followup, gaps, ingest, insights, packets, report_excel, report_word, reports, retention, search, stats, tenants, topology, verdicts
+from . import months as months_view
 
 
 class StatusChange(BaseModel):
@@ -520,6 +521,10 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
     @app.get("/api/trend")
     def get_trend(tenant: str, location: str | None = None):
         return insights.trend(con.cursor(), tenant, location)
+
+    @app.get("/api/months")
+    def get_months(tenant: str, month: str, months: int = 6, location: str | None = None):
+        return months_view.compare(con.cursor(), tenant, month, months, location)
 
     @app.get("/api/rising")
     def get_rising(tenant: str, month: str, location: str | None = None):
