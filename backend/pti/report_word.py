@@ -3,6 +3,7 @@ page 2 explains the findings behind it. Everything else is in the workbook (repo
 from __future__ import annotations
 
 import io
+from datetime import datetime, timezone
 
 from .findings import STATES, listed, plural
 from .reports import clean, period_label
@@ -20,8 +21,8 @@ def headline(c: dict) -> str:
         rest = f"; {stopped:,} {'was' if stopped == 1 else 'were'} stopped" if stopped else ""
         return f"{plural(through, 'High or Critical event')} got through{rest}."
     if stopped:
-        return (f"{plural(stopped, 'High or Critical event')} "
-                f"{'was seen, and it was' if stopped == 1 else 'were seen, and all were'} stopped.")
+        return ("The one High or Critical event was stopped." if stopped == 1
+                else f"All {stopped:,} High or Critical events were stopped.")
     return "No High or Critical threat was seen."
 
 
@@ -33,8 +34,11 @@ def overview(c: dict) -> str:
     text = f"Prisma Access stopped {_share(k['logs'] - through, k['logs'])} of the {plural(k['logs'], 'threat event')}."
     if through:
         top = [x for x in sorted(c["kinds"], key=lambda x: -x["allowed"]) if x["allowed"]][:2]
-        text += (f" {through:,} {'was' if through == 1 else 'were'} let through, mostly "
-                 + listed([f"{x['kind'][:1].lower() + x['kind'][1:]} ({x['allowed']:,})" for x in top]) + ".")
+        if 2 * top[0]["allowed"] > through:
+            top = top[:1]
+        text += (f" {through:,} {'was' if through == 1 else 'were'} let through, mainly "
+                 + listed([f"{_lower(x['kind'])} ({x['allowed']:,})" for x in top]) + ".")
+    text += _noise(c)
     in_word = [f for f in c["findings"] if f["placement"] == "word"]
     need = [f for f in in_word if f["state"] == "action"]
     if need:
@@ -50,7 +54,7 @@ def overview(c: dict) -> str:
 
 TERMS = ("Let through: the firewall logged the threat but did not block it (action alert or allow). Stopped: any other "
          "action, such as drop, reset or sinkhole. Severity is the firewall's rating of one event, and a case counts "
-         "under its most severe one; P1 and P2 are the priority of the case.")
+         "under its most severe one. P1 cases need action first, P2 cases need a review.")
 
 
 def severity_rows(c: dict) -> list[list[str]]:
@@ -59,6 +63,21 @@ def severity_rows(c: dict) -> list[list[str]]:
     rows = [[s["severity"], *(f"{s[k]:,}" for k in counts), f"{s['main'][0]} ({s['main'][1]:,})" if s["main"] else ""]
             for s in c["severities"]]
     return [*rows, ["Total", *(f"{sum(s[k] for s in c['severities']):,}" for k in counts), ""]]
+
+
+def _lower(kind: str) -> str:
+    if kind == "Other":
+        return "events of other kinds"
+    return kind if kind[1:2].isupper() else kind[:1].lower() + kind[1:]
+
+
+def _noise(c: dict) -> str:
+    """What most High and Critical events are, when one kind makes up nearly all of them."""
+    k = c["stats"]["kpis"]
+    total = k["high_allowed"] + k["high_blocked"]
+    mains = [s["main"] for s in c["severities"] if s["severity"] in ("Critical", "High") and s["main"]]
+    kind, n = max(mains, key=lambda m: m[1], default=("", 0))
+    return f" Of the {total:,} High and Critical events, {n:,} were {_lower(kind)}." if total >= 10 and 10 * n >= 9 * total else ""
 
 
 def _few(n: int, one: str, many: str) -> str:
@@ -83,7 +102,7 @@ def compared(c: dict) -> str:
     """This month against the month before, and what is rising."""
     b, k = c["before"], c["stats"]["kpis"]
     if not b:
-        return "there are no logs for the month before, so the comparison starts next month."
+        return "this is the first month with logs, so the comparison starts next month."
     parts = [f"{name} {old:,} → {new:,}" for name, old, new in (
         ("threat events", b["logs"], k["logs"]), ("High/Critical let through", b["high_allowed"], k["high_allowed"]),
         ("P1 cases", b["cases"]["P1"], k["cases"]["P1"]))]
@@ -102,7 +121,7 @@ def earlier(c: dict) -> str:
     now = {g["id"] for g in c["all_gaps"]}
     parts = []
     if prev is None:
-        parts.append("there are no logs for the month before, so there is nothing to follow up yet.")
+        pass  # the first month: page 1 has just said so
     elif not prev:
         parts.append("no policy change was open from the month before.")
     else:
@@ -134,15 +153,16 @@ def scope(f: dict) -> str:
 
 def state(f: dict) -> str:
     refs = f" ({', '.join(a['id'] for a in f['actions'])})" if f["actions"] else ""
-    partly = (f"; {f['open_cases']} of {plural(len(f['case_ids']), 'case')} under review"
-              if f["open_cases"] and f["state"] != "review" else "")
+    partly = ("" if not f["open_cases"] or f["state"] == "review" else "; case review in progress"
+              if f["open_cases"] == len(f["case_ids"]) else
+              f"; {f['open_cases']} of {plural(len(f['case_ids']), 'case')} still under review")
     return STATES[f["state"]] + refs + partly
 
 
 def _line(f: dict) -> str:
     """A finding that is only in the workbook, as one line."""
-    how = "all stopped" if not f["allowed"] else f"{f['allowed']:,} let through"
-    high = f" ({f['high']:,} High/Critical)" if f["high"] else ""
+    how = f"{f['allowed']:,} let through" if f["allowed"] else "all stopped" if f["logs"] > 1 else "stopped"
+    high = "" if not f["high"] else " (High/Critical)" if f["high"] == f["logs"] else f" ({f['high']:,} High/Critical)"
     count = f"{plural(len(f['case_ids']), 'case')}, " if f["case_ids"] else ""
     return f"{f['title']} ({f['id']}): {count}{plural(f['logs'], f['unit'])}{high}, {how}. {state(f)}."
 
@@ -248,14 +268,15 @@ def render(c: dict) -> bytes:
     gap()
     if k["logs"]:
         doc.add_heading("Events and cases by severity", level=2)
-        table(["Severity", "Events", "Let through", "Cases", "P1/P2 cases", "Mostly"], severity_rows(c),
+        table(["Severity", "Events", "Let through", "Cases", "P1/P2 cases", "Main type"], severity_rows(c),
               [2.6, 1.9, 2.1, 1.6, 2.2, 6.6])
         para(TERMS, size=8.5, italic=True)
     para(compared(c), lead="Compared with last month: ", size=9)
 
     # -- 2. what we need from you -----------------------------------------------------------------
     doc.add_heading("2. What we need from you", level=1)
-    para(earlier(c), lead="Earlier actions: ")
+    if before := earlier(c):
+        para(before, lead="Earlier actions: ")
     if actions:
         para("Owner, due date and progress are tracked in the Excel file, sheet Actions.")
         table(["Action", "Priority", "What to do", "Done when"],
@@ -295,6 +316,10 @@ def render(c: dict) -> bytes:
         run._r.append(el)
     for run in footer.runs:
         run.font.size = Pt(8)
+    # the library's template carries its own name and a date of 2013
+    props = doc.core_properties
+    props.title, props.author, props.comments, props.last_modified_by = clean(r["title"]), "", "", ""
+    props.created = props.modified = datetime.now(timezone.utc).replace(tzinfo=None)
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()

@@ -164,7 +164,8 @@ def test_word_compares_with_last_month_and_follows_up_its_gaps(client):
 
 def test_word_without_a_previous_month_says_so(client):
     setup(client)
-    assert "There are no logs for the month before" in text_of(word(client, draft(client)["id"]))
+    text = text_of(word(client, draft(client)["id"]))
+    assert text.count("first month with logs") == 1 and "Earlier actions" not in text
 
 
 def test_a_block_that_is_not_in_effect_is_followed_up(client):
@@ -290,9 +291,9 @@ def test_word_says_how_many_high_and_critical_events_were_stopped(client):
     wait_for_enrichment(client)
     rid = draft(client)["id"]
     text = text_of(word(client, rid))
-    assert "1 High or Critical event was seen, and it was stopped." in text
+    assert "The one High or Critical event was stopped." in text
     assert "High/Critical events let through (1 stopped)" in text
-    assert "Attacks from the internet were stopped (F-01): 1 case, 1 event (1 High/Critical), all stopped." in text
+    assert "Attacks from the internet were stopped (F-01): 1 case, 1 event (High/Critical), stopped." in text
     [row] = table(workbook(client, rid)["Cases"])
     assert (row["Priority"], row["Severity"], row["Verdict"]) == ("P3", "Critical", "Stopped, no review needed")
 
@@ -344,7 +345,7 @@ def test_page_one_shows_events_and_cases_by_severity(client):
     doc = word(client, draft(client)["id"])
     [t] = [t for t in doc.tables if t.rows[0].cells[0].text == "Severity"]
     header, *rows = [[c.text for c in r.cells] for r in t.rows]
-    assert header == ["Severity", "Events", "Let through", "Cases", "P1/P2 cases", "Mostly"]
+    assert header == ["Severity", "Events", "Let through", "Cases", "P1/P2 cases", "Main type"]
     assert [r[0] for r in rows] == ["Critical", "High", "Medium", "Low", "Informational", "Total"]
     by = {r[0]: r for r in rows}
     cases = client.get("/api/cases", params={"tenant": "tenant-a"}).json()
@@ -363,3 +364,43 @@ def test_a_case_counts_once_under_its_most_severe_event(client):
     [t] = [t for t in word(client, draft(client)["id"]).tables if t.rows[0].cells[0].text == "Severity"]
     cases = {r.cells[0].text: r.cells[3].text for r in t.rows}
     assert (cases["Critical"], cases["Low"], cases["Total"]) == ("1", "0", "1")
+
+
+# ---- wording a customer reads --------------------------------------------------------------------------
+
+def test_the_overview_explains_what_most_high_events_are(client):
+    broken = [replace(e, category="dns-benign", threat="HTTP.Host header missing, ", severity="High", action="deny",
+                      to_zone="proxy") for e in inbound_blocked(n=9) + inbound_blocked(n=9)]
+    broken = [replace(e, session=str(i)) for i, e in enumerate(broken)]
+    upload(client, to_csv(broken + parked_noise()))
+    wait_for_enrichment(client)
+    text = text_of(word(client, draft(client)["id"]))
+    assert "All 18 High or Critical events were stopped." in text
+    assert "Of the 18 High and Critical events, 18 were invalid requests to the proxy." in text
+
+
+def test_a_month_that_is_not_over_is_called_partial(client):
+    setup(client)
+    assert "logs of 2026-11-01 to 2026-11-20 (partial month)" in text_of(word(client, draft(client)["id"]))
+
+
+def test_a_domain_action_says_where_the_users_are_listed(client):
+    upload(client, to_csv(malware_dns() + malware_dns(user="corp\\carol")))
+    wait_for_enrichment(client)
+    confirm(client, *[c["id"] for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()])
+    assert "The users are listed in Excel, sheet Cases." in text_of(word(client, draft(client)["id"]))
+
+
+def test_a_policy_finding_with_every_case_open_says_review_in_progress(client):
+    setup(client)
+    text = text_of(word(client, draft(client)["id"]))
+    assert "case review in progress" in text and "of 1 case" not in text
+
+
+def test_the_file_properties_do_not_name_the_library(client):
+    setup(client)
+    rid = draft(client)["id"]
+    props = word(client, rid).core_properties
+    assert (props.author, props.comments) == ("", "") and props.title.startswith("Monthly threat report")
+    assert props.created.year >= 2026
+    assert workbook(client, rid).properties.creator != "openpyxl"
