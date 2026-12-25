@@ -29,8 +29,8 @@ The window is measured from the data, not the clock, so re-opening an old export
 When old logs are deleted, each case remembers how many logs it had and when it started, so its log count and first
 seen date stay correct.
 
-What is worked out from the raw logs covers only the months still kept: the evidence of a case, [Search](#docs/case/search),
-the statistics and trends on Insights, policy gaps and reports. Create and download a month's report before its logs are deleted.
+What is worked out from the raw logs covers only the months still kept: the evidence of a case, the logs in
+[Search](#docs/case/search), the month comparison on Insights, policy gaps and reports. Create and download a month's report before its logs are deleted.
 
 ## What enrichment sends
 

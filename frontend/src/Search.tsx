@@ -95,10 +95,12 @@ export function Search({tenants}: {tenants: string[]}) {
               <Card>
                 <VStack gap={2}>
                   <Heading level={4} accessibilityLevel={2}>Logs</Heading>
-                  <Table density="compact" idKey="id" textOverflow="truncate"
-                    data={result.logs.map((l, i) => ({id: String(i), ...l})) as any}
-                    columns={[...LOG_COLS, {key: 'case_id', header: 'Case', width: pixel(150),
-                      renderCell: (r: any) => <Button size="sm" variant="ghost" label={r.case_id} onClick={() => setOpen(r.case_id)} />}] as any} />
+                  {result.logs.length === 0
+                    ? <Text color="secondary">No raw logs match. Logs older than the retention period are deleted; their cases are kept.</Text>
+                    : <Table density="compact" idKey="id" textOverflow="truncate"
+                      data={result.logs.map((l, i) => ({id: String(i), ...l})) as any}
+                      columns={[...LOG_COLS, {key: 'case_id', header: 'Case', width: pixel(150),
+                        renderCell: (r: any) => <Button size="sm" variant="ghost" label={r.case_id} onClick={() => setOpen(r.case_id)} />}] as any} />}
                 </VStack>
               </Card>
             </>

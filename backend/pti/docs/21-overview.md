@@ -13,13 +13,13 @@ Where the day starts: what needs doing now, and the list of cases to work throug
   - *Likely compromised hosts*: users/hosts with a P1 case, not counting inbound attacks that were blocked.
   - *Assets attacked from the internet*: internal targets of inbound traffic and how many sources hit them.
   - *High/Critical logs*: a bar split into allowed (red, reached the target) and blocked, so you see at a glance how
-    much serious traffic got through. **Details on Insights** opens the Insights page.
+    much serious traffic got through. **Compare months on Insights** opens the Insights page.
 - **Oldest open P1/P2 cases**: the 10 that have waited longest, so nothing waits forever. The heading says how many
   open P1/P2 cases there are in all and how many cases the tenant has per tier. Order: P1 before P2, then the oldest
   first, then the highest risk score. Cases first seen in the same import have the same age, so after one import
   the list is in score order, not case-number order. **See all cases in the queue** opens the full list.
 
-Special IOCs, inbound targets, daily logs, top log sources and trends are on Insights, not here.
+How the month compares with earlier ones is on Insights, not here.
 
 ## Case queue
 

@@ -48,6 +48,16 @@ def _evidence(con, period: Period, condition: str, params: list | None = None) -
 
 # How much work each change is for the customer, and what it achieves (for the report).
 EFFORT = {"G1": "Medium", "G2": "Low", "G3": "Medium", "G4": "High", "G5": "Low", "G6": "Medium", "G7": "Medium"}
+# The recommendation in one line, for lists.
+FIX = {
+    "G1": "Block High/Critical threats instead of only alerting",
+    "G2": "Block proxy and VPN apps, not only their DNS lookups",
+    "G3": "Block threats from the internet on the inbound rules",
+    "G4": "Decrypt more traffic, so that threats in it can be seen",
+    "G5": "Keep low-value DNS categories out of alerting",
+    "G6": "Align the rules that treat the same indicator differently",
+    "G7": "Use the stricter profile at every Prisma Access location",
+}
 EFFECT = {
     "G1": "Blocks {logs:,} High/Critical events that were let through ({share}% of the month's logs).",
     "G2": "Stops proxy/VPN avoidance on {users} user/host account(s) and removes {logs:,} DNS events ({share}%).",

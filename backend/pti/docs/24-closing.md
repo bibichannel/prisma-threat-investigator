@@ -69,9 +69,9 @@ A verdict remembers the case's log count at that moment, so later imports stay v
   re-check.
 - **Recurring**: a *TP resolved* case received new logs. The threat came back; reopen it.
 
-Benign and false-positive cases are left out of the report. Only TP resolved cases ask the customer for an action; open cases are shown as under review. The monthly trend shows the false-positive rate
-and the benign rate separately, so a noisy signature (false positives) is not mixed up with known, expected activity
-(benign).
+Benign and false-positive cases are left out of the report. Only TP resolved cases ask the customer for an action; open
+cases are shown as under review. The Trend sheet of the Excel report has the false-positive rate per month. Benign cases
+do not count in it, so a noisy signature is not mixed up with known, expected activity.
 
 ## Follow-up actions
 

@@ -81,7 +81,7 @@ export function OverviewHead({t, impact}: Props) {
         <VStack gap={5}>
           <HStack hAlign="between" vAlign="center">
             <Heading level={4} accessibilityLevel={2}>Exposure</Heading>
-            <Link href="#insights">Details on Insights</Link>
+            <Link href="#insights">Compare months on Insights</Link>
           </HStack>
           <Grid columns={2} gap={4}>
             <Big color="var(--color-data-categorical-red)" label="Likely compromised hosts" value={fmt(impact.compromised_hosts)}

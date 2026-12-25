@@ -193,7 +193,7 @@ def test_every_settings_card_is_in_the_page_guide(client):
         assert f"**{card.strip()}**" in settings, f"Settings card {card.strip()} missing from the page guide"
 
 
-def test_documented_limits_of_search_and_trend_after_retention(client):
+def test_documented_limits_of_search_and_insights_after_retention(client):
     """What the page guide says about cases and months whose raw logs were deleted is what the tool does."""
     from conftest import upload
     from fakelog import Event, to_csv
@@ -206,10 +206,11 @@ def test_documented_limits_of_search_and_trend_after_retention(client):
     upload(client, to_csv([seen(m, "corp\\new") for m in (7, 8, 9, 10, 11)]))
     text = " ".join((page(client, "case") + page(client, "insights-reports")).split())
     for q in (old["id"], "corp\\old"):
-        assert client.get("/api/search", params={"q": q}).json()["cases"] == []
+        assert [c["id"] for c in client.get("/api/search", params={"q": q}).json()["cases"]] == [old["id"]]
         groups = client.get("/api/queue", params={"tenant": "tenant-a", "q": q}).json()
         assert [c["id"] for g in groups for c in g["cases"]] == [old["id"]]
-    assert "A case whose logs have all been deleted is not found here" in text
-    months = [m["month"] for m in client.get("/api/trend", params={"tenant": "tenant-a"}).json()]
+    assert "A case whose logs have all been deleted is still found by its case id, user/host or threat name" in text
+    months = [m["month"] for m in client.get(
+        "/api/months", params={"tenant": "tenant-a", "month": "2026-11", "months": 12}).json()["months"]]
     assert months == ["2026-08", "2026-09", "2026-10", "2026-11"]      # June and July are gone
     assert f"it covers only the {retention.KEEP_DAYS} days still kept" in text
