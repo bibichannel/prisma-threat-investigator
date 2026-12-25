@@ -37,6 +37,7 @@ MEMBER_GAPS = ("G1", "G2", "G3", "G4")   # gaps whose logs are one kind of traff
 NO_FINDING_GAPS = ("G5",)                # log noise: a tuning tip for the Policy changes sheet, not a finding
 PLACEMENTS = ("word", "excel")
 TEXT_FIELDS = ("title", "what", "meaning", "action", "done")
+QUIET_DAYS = 7      # days without a lookup before the newest log: the cause may be gone already
 EDIT_KEYS = ("texts", "placement", "merged", "splits")
 TIERS = {"P1": 0, "P2": 1, "P3": 2}
 STATES = {"action": "Needs your action", "policy": "Needs a policy change", "review": "Under review by us",
@@ -397,19 +398,22 @@ def _case_actions(f: dict, members: list[dict]) -> list[dict]:
     """Actions that follow from the verdicts: only confirmed cases ask something of the customer."""
     confirmed = {c["id"]: c for c in members if c["status"] == "tp_resolved"}
     out = []
+    # "no new lookups for 7 days" would be met before the customer reads it
+    check, gone = ((f" The last lookup was on {f['last']}, so first check whether the cause is still there.",
+                    "The cause is removed, or confirmed to be gone.") if f["quiet"] else ("", None))
     if confirmed and f["kind"] == "user":
         devices = "device" if len(f["entities"]) == 1 else "devices"
         out.append(_action(f"Check the {devices} of {listed(f['entities'])}: run a full EDR scan, review browser extensions, and "
-                           "remove the cause of the lookups.",
-                           "The cause is identified and removed; no new lookups for 7 days.", "P1"))
+                           "remove the cause of the lookups." + check,
+                           gone or "The cause is identified and removed; no new lookups for 7 days.", "P1"))
     elif confirmed and f["kind"] == "domain":
         names = sorted({c["domain"] for c in members if c["domain"]})
         domains = listed(names)
         cause = "find the web page, application or browser extension that causes the lookups"
         out.append(_action((f"For {domains}, {cause}, then remove or replace it." if len(names) == 1 else
                             f"For each of {domains}, {cause}, then remove or replace it.")
-                           + " The users are listed in Excel, sheet Cases.",
-                           f"No new lookups of {domains} for 7 days.", f["priority"]))
+                           + " The users are listed in Excel, sheet Cases." + check,
+                           gone or f"No new lookups of {domains} for 7 days.", f["priority"]))
     targets: dict[str, list] = {}
     hosts: dict[str, list] = {}
     for i in f["indicators"]:
@@ -447,7 +451,8 @@ GAP_PRIORITY = {"G1": "P1", "G2": "P2", "G3": "P2", "G4": "P3", "G6": "P3", "G7"
 
 
 def _gap_action(gap: dict) -> dict:
-    rules = f" Rules: {', '.join(gap['rules'])}." if gap["rules"] else ""
+    # G2's rules are those that logged the DNS lookups, not the web access rule where the block belongs
+    rules = f" Rules: {', '.join(gap['rules'])}." if gap["rules"] and gap["id"] != "G2" else ""
     return _action(GAP_ACTION[gap["id"]] + rules, GAP_DONE[gap["id"]], GAP_PRIORITY[gap["id"]], [gap["id"]])
 
 
@@ -519,7 +524,8 @@ def build(con, report: dict, found_gaps: list[dict]) -> dict:
     for home, found in align.items():
         extra.setdefault(home, []).append(_alignment_action(sorted(found, key=lambda g: g["id"])))
 
-    out = [_finding(con, period, key, members, indicators, selected, extra.get(key, []), edits)
+    newest = con.execute(f"SELECT max(ts) FROM logs {period.where}", period.params).fetchone()[0]
+    out = [_finding(con, period, key, members, indicators, selected, extra.get(key, []), edits, newest)
            for key, members in groups.items()]
     out.sort(key=_urgency)
     word = n = 0
@@ -549,7 +555,7 @@ def _urgency(f: dict) -> tuple:
             f["key"])
 
 
-def _finding(con, period, key, members, indicators, gaps, extra_actions, edits) -> dict:
+def _finding(con, period, key, members, indicators, gaps, extra_actions, edits, newest) -> dict:
     kind, _, subject = key.partition(":")
     gap = gaps.get(subject) if kind == "gap" else None
     ids = {c["id"] for c in members}
@@ -566,6 +572,7 @@ def _finding(con, period, key, members, indicators, gaps, extra_actions, edits) 
          "unit": "lookup" if members and all(c["is_dns"] for c in members) else "event",
          "indicators": [i for i in own if i["rows"]],
          "countries": _destinations(con, period, list(ids)) if kind == "outbound" else []}
+    f["quiet"] = bool(newest and f["last"]) and (newest.date() - f["last"].date()).days >= QUIET_DAYS
     for day in ("first", "last"):
         f[day] = f[day] and f[day].date().isoformat()
     if gap and not members:

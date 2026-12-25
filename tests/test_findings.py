@@ -348,3 +348,21 @@ def test_domains_are_named_per_category(client):
     load(client, phish + [e for u in USERS[2:4] for e in lookups("mal.test", u)])
     [f] = review(client, draft(client)["id"])["findings"]
     assert "Prisma Access lists mal.test as malware and phish.test as phishing." in f["what"]
+
+
+def test_lookups_that_stopped_a_week_before_the_newest_log_ask_to_confirm_the_cause(client):
+    def action(newest_day):
+        load(client, SHARED + lookups("late.test", "corp\\zed", day=newest_day))    # SHARED is last seen on day 4
+        close(client)
+        [f] = [f for f in review(client, draft(client)["id"])["findings"] if "shared-cdn.test" in f["title"]]
+        return f["actions"][0]
+    assert action(10)["done"] == "No new lookups of shared-cdn.test for 7 days."
+    late = action(11)
+    assert "The last lookup was on 2026-11-04, so first check whether the cause is still there." in late["text"]
+    assert late["done"] == "The cause is removed, or confirmed to be gone."
+
+
+def test_the_proxy_action_does_not_name_the_rule_that_logged_the_lookups(client):
+    load(client, proxy_noise(user="corp\\dan", n=2))
+    [f] = review(client, draft(client)["id"])["findings"]
+    assert f["actions"][0]["gaps"] == ["G2"] and "Rules:" not in f["actions"][0]["text"]
