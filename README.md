@@ -97,7 +97,8 @@ Settings → API keys (stored in the local DuckDB file, never returned by the AP
 RDAP, OTX and GreyNoise Community also work without a key. After each import the IOCs of P1/P2 cases are looked
 up in the background (up to 300 per run: P1 before P2, allowed before blocked traffic, hashes/URLs before
 domains before IPs; paced for free tiers and using at most 80% of each daily quota); any case can be enriched on
-demand. Answers are cached for 7 days.
+demand. Answers are cached for 7 days. GreyNoise is only asked on demand, because its free tier allows 25 lookups
+a day.
 
 What is sent: only public IPs, external domains, URLs and file hashes. Private/CGNAT addresses, single-label
 names and domains under the internal suffixes set in Settings (add the customer's AD/intranet domains there)

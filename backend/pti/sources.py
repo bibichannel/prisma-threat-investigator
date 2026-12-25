@@ -42,6 +42,7 @@ class Source:
     signup: str
     lookup: Callable[..., Finding]  # (http, kind, value, key, now=datetime) -> Finding
     min_interval: float = 0.0  # seconds between calls in background runs (free-tier limits)
+    on_demand: bool = False  # quota too small for background runs: only asked for one case at a time
 
 
 def _get(http: httpx.Client, url: str, **kw) -> httpx.Response | None:
@@ -286,7 +287,7 @@ SOURCES: list[Source] = [
     Source("malwarebazaar", "MalwareBazaar (abuse.ch)", ("hash",), "abusech", True,
            "https://auth.abuse.ch/", malwarebazaar),
     Source("greynoise", "GreyNoise Community", ("ip",), "greynoise", False,
-           "https://viz.greynoise.io/signup", greynoise, min_interval=1.0),
+           "https://viz.greynoise.io/signup", greynoise, min_interval=1.0, on_demand=True),
     Source("internetdb", "Shodan InternetDB", ("ip",), None, False, "https://internetdb.shodan.io/", internetdb),
     Source("rdap", "RDAP (registration)", ("domain", "ip"), None, False, "https://about.rdap.org/", rdap),
     Source("ipinfo", "IPinfo Lite", ("ip",), "ipinfo", True, "https://ipinfo.io/signup", ipinfo),
