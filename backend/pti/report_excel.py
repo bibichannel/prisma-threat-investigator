@@ -19,13 +19,13 @@ NAVY, INPUT, LINK, RED = "1F3A5F", "EEF1F5", "1F5FBF", "F9DEDC"
 WHO = 10  # users named per indicator; the Cases sheet has them all
 HEAD = 4  # header row of every sheet; the data starts below it
 PROGRESS = ("Not started", "In progress", "Done", "Will not do")
-STATUS_LABEL = {"new": "Under review", "investigating": "Under review", "tp_resolved": "Confirmed threat, resolved",
+STATUS_LABEL = {"new": "Under review", "investigating": "Under review", "tp_resolved": "Confirmed threat",
                 "risk_accepted": "Risk accepted"}
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 METHODOLOGY = [
     ("Cases", "Threat logs exported from Strata Logging Service are grouped into cases by user or host, threat "
-              "category and threat. Traffic from the internet is grouped by the internal target."),
+              "category and threat. Traffic from the internet is grouped by the target address."),
     ("Findings", "Cases with the same cause are one finding: one user with several malicious domains, one domain "
                  "looked up by several users, traffic that falls under one policy gap, outbound traffic that was let "
                  "through, and the rest per category. P3 cases are included when they hold High/Critical threats."),
@@ -95,7 +95,9 @@ def render(c: dict) -> bytes:
     def put(ws, row, col, value):
         cell = ws.cell(row, col)
         if isinstance(value, str):
-            cell.value = clean(value)[:32767]  # the most a cell holds
+            # some firewall threat names end with a comma; a text shared with Word need not name this file
+            text = clean(value).rstrip(", ").replace("Excel, sheet ", "sheet ")
+            cell.value = text[:32767]          # the most a cell holds
             cell.data_type = "s"               # "=..." from a log stays text
         else:
             cell.value = value
@@ -250,7 +252,7 @@ def render(c: dict) -> bytes:
             for i in range(1, len(rows[n + 1]) + 1):
                 ws.cell(HEAD + 2 + n, i).font = Font(bold=True, color=NAVY)
 
-    rising = c["rising"]
+    rising = c["rising"] if c["before"] else {"techniques": [], "threats": []}  # else all is "New"
     up = [[f"{t['technique']} {t['name']}", t["logs"], t["previous_logs"], t["change"], "New" if t["new"] else ""]
           for t in rising["techniques"] if t["change"] > 0]
     up += [[t["threat"], t["logs"], t["previous_logs"], t["change"], "New" if t["new"] else ""]

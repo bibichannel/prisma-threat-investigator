@@ -133,7 +133,8 @@ def g4_undecrypted(con, period):
 
 
 def g5_noise(con, period):
-    ev = _evidence(con, period, f"category IN ({_in(sorted(NOISE_CATEGORIES))})")
+    # inbound, a DNS category is an invalid request to the proxy, not a lookup (see reports.INVALID_PROXY)
+    ev = _evidence(con, period, f"NOT inbound AND category IN ({_in(sorted(NOISE_CATEGORIES))})")
     if not ev or ev["share"] < 100 * NOISE_SHARE:
         return None
     return _gap("G5", "Low", "Low-value categories dominate the threat logs", ev,

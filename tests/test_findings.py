@@ -337,10 +337,11 @@ def test_the_inbound_action_names_only_rules_that_let_medium_through(client):
 
 def test_icloud_private_relay_is_told_apart_from_vpn_use(client):
     relay = [replace(e, threat="Proxy:mask.icloud.com", file_name="mask.icloud.com") for e in proxy_noise(n=3)]
+    relay += [replace(relay[0], threat="Proxy:mask.apple-dns.net", file_name="mask.apple-dns.net", session="r1")]
     load(client, proxy_noise(user="corp\\dan", n=2) + relay)
     [f] = review(client, draft(client)["id"])["findings"]
     assert "looked up proxy or VPN services" in f["title"]
-    assert "3 of the lookups are for Apple iCloud Private Relay" in f["what"]
+    assert "4 of the lookups are for Apple iCloud Private Relay" in f["what"]
 
 
 def test_domains_are_named_per_category(client):

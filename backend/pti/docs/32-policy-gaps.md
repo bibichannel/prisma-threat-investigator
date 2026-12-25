@@ -69,7 +69,7 @@ The code is in `backend/pti/gaps.py`; each rule is one function, so adding a rul
 ## G5 · Low-value categories dominate the threat logs
 
 - **Fires when** the noise categories (parked, benign, ad-tracking, new-domain DNS, protocol anomaly) are 20% or
-  more of the period's logs.
+  more of the period's logs. Traffic from the internet does not count.
 - **Why it matters**: noise hides real threats and inflates the numbers.
 - **Recommendation**: keep the sinkhole action, but exclude these categories from log forwarding or alerting and
   review them only as monthly statistics.
