@@ -37,7 +37,7 @@ last month's decisions, and leaves the customer with a list of logs instead of a
   [Policy gaps](#docs/policy-gaps), so every
   decision the tool makes can be explained to the customer. There is no black-box scoring; an AI proposal changes
   nothing until you accept it.
-- **Cases are remembered, logs are not.** Raw logs are kept for three months; cases, verdicts and their history
+- **Cases are remembered, logs are not.** Raw logs are kept for three months unless you choose longer; cases, verdicts and their history
   are kept for good, so recurring incidents stay visible. Statistics and trends need the raw logs and cover the
   months that are still kept.
 - **Blocked still matters.** A blocked threat is not ignored: repeated blocked attacks, and threats blocked in one

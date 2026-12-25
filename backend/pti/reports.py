@@ -93,9 +93,10 @@ KINDS = [
     ("Malware and C2 domains", {"dns-malware", "dns-c2"}),
     ("Phishing domains", {"dns-phishing"}),
     ("Proxy / VPN", {"dns-proxy"}),
-    ("Scanning, information leak, exploits", {"info-leak", "code-execution", "inline-cloud-exploit", "overflow",
+    ("Scanning and exploit attempts", {"info-leak", "code-execution", "inline-cloud-exploit", "overflow",
                                               "sql-injection", "brute-force"}),
-    ("Grayware, mining, botnet", {"dns-grayware", "grayware", "cryptominer", "botnet", "hacktool"}),
+    ("Protocol anomalies", {"protocol-anomaly"}),
+    ("Grayware, miners and botnets", {"dns-grayware", "grayware", "cryptominer", "botnet", "hacktool"}),
 ]
 
 # Requests from the untrust zone to the explicit proxy with a missing, wrong or mismatched host name. The firewall files
@@ -161,10 +162,16 @@ def clean(value):
     return _CONTROL.sub("", value) if isinstance(value, str) else value
 
 
+QUIET_DAYS = 2  # days without a log at the end of a month that do not make it a partial one
+
+
 def period_label(c: dict) -> str:
     """The days the logs really cover, which is not the whole month when the export was made before its end."""
     first, last = c["days"]
-    return f"logs of {first} to {last}" if first else "no logs"
+    if not first:
+        return "no logs"
+    missing = (date.fromisoformat(c["report"]["date_to"]) - date.fromisoformat(last)).days
+    return f"logs of {first} to {last}" + (" (partial month)" if missing > QUIET_DAYS else "")
 
 
 def review(con, report: dict) -> dict:

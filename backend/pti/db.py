@@ -60,6 +60,12 @@ CREATE TABLE IF NOT EXISTS purged (
     logs INTEGER, first_ts TIMESTAMP,
     PRIMARY KEY (tenant, entity, category, threat)
 );
+-- how long the raw logs of a tenant are kept (months NULL: the default, 0: for good) and up to when they were deleted
+CREATE TABLE IF NOT EXISTS log_retention (tenant VARCHAR PRIMARY KEY, months INTEGER, deleted_before TIMESTAMP);
+-- before this table existed, every deletion was at 92 days before the newest log
+INSERT INTO log_retention (tenant, deleted_before)
+    SELECT tenant, max(ts) - INTERVAL 92 DAY FROM logs WHERE tenant IN (SELECT tenant FROM purged) GROUP BY tenant
+    ON CONFLICT DO NOTHING;
 ALTER TABLE imports ADD COLUMN IF NOT EXISTS expired INTEGER;
 UPDATE cases SET opened_at = (SELECT min(imported_at) FROM imports i WHERE i.tenant = cases.tenant)
  WHERE opened_at IS NULL;

@@ -101,7 +101,7 @@ pseudonymization secret is never in it. Tool inputs and the proposal are exporte
 aliases the model used; what you wrote with real names (an edited note, a rejection reason) is pseudonymized with
 the same secret and the same per-case values as the run, so a user or address has the alias the model saw. Each run
 keeps, in the local database only, the list of values it learned, and your decision is pseudonymized when you record
-it, so the export stays pseudonymized after the case's raw logs are purged (three-month retention) or the case is
+it, so the export stays pseudonymized after the case's raw logs are purged (log retention) or the case is
 merged into another. Runs made before this was kept learn from the case and its logs as they are at export time. Keep
 the same secret between the runs and the export (see
 [Pseudonymization secret](#docs/data/pseudonymization-secret)): a new secret gives new aliases.

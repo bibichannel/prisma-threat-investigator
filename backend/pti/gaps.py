@@ -61,7 +61,7 @@ FIX = {
 EFFECT = {
     "G1": "Blocks {logs:,} High/Critical events that were let through ({share}% of the month's logs).",
     "G2": "Stops proxy/VPN avoidance on {users} user/host account(s) and removes {logs:,} DNS events ({share}%).",
-    "G3": "Blocks {logs:,} inbound threat events that reached internal systems.",
+    "G3": "Blocks {logs:,} inbound threat events that were let through.",
     "G4": "Brings {logs:,} TLS sessions that threat prevention cannot inspect today into inspection.",
     "G5": "Takes {logs:,} low-value events ({share}%) out of alerting, so real threats stand out.",
     "G6": "Stops {logs:,} allowed events for indicators that are already blocked elsewhere.",
@@ -112,8 +112,11 @@ def g3_inbound_alert(con, period):
     ev = _evidence(con, period, f"inbound AND action IN ({_in(ALLOWED)})")
     if not ev:
         return None
+    # the recommendation is about Medium and above, so name the rules that let those through
+    if worse := _evidence(con, period, f"inbound AND action IN ({_in(ALLOWED)}) AND severity IN ({_in((*HIGH, 'Medium'))})"):
+        ev["rules"] = worse["rules"]
     return _gap("G3", "Medium", "Threats from the internet are only alerted", ev,
-                f"{ev['logs']:,} inbound threat logs were allowed (action alert/allow) by the listed rules.",
+                f"{ev['logs']:,} inbound threat logs were let through (action alert/allow).",
                 "Attach a Vulnerability Protection profile that resets or drops severity medium and above to "
                 "the inbound rules, and review whether each inbound rule is still needed.")
 
@@ -141,7 +144,11 @@ def g5_noise(con, period):
 
 def g6_inconsistent(con, period):
     links = linked_indicators(con, period.tenant, period)
-    allowed_cases = [k for k, (allowed_here, _, _) in links.items() if allowed_here][:G6_CASE_LIMIT]
+    # a case that was mostly blocked is under the right rule already (see g7_locations)
+    mostly = {tuple(r) for r in con.execute(f"""
+        WITH g AS ({GROUPED_LOGS} {period.where}) SELECT entity, category, threat FROM g GROUP BY ALL
+        HAVING 2 * count(*) FILTER (WHERE action IN ({_in(ALLOWED)})) >= count(*)""", period.params).fetchall()}
+    allowed_cases = [k for k, (allowed_here, _, _) in links.items() if allowed_here and k in mostly][:G6_CASE_LIMIT]
     if not allowed_cases:
         return None
     indicators = sorted({links[k][1] for k in allowed_cases})
@@ -159,7 +166,8 @@ def g6_inconsistent(con, period):
 
 def g7_locations(con, period):
     """The same threat is let through at one Prisma Access location and blocked at another: usually the
-    security profiles attached to Mobile Users and Remote Networks differ."""
+    security profiles attached to Mobile Users and Remote Networks differ. A location that stopped a threat more often
+    than it let it through has the right profile: a few stray events are not a difference between locations."""
     skip = [*NOISE_CATEGORIES, "dns-proxy"]
     rows = con.execute(f"""
         WITH per_loc AS (
@@ -171,11 +179,11 @@ def g7_locations(con, period):
               AND coalesce(threat_category, '') NOT IN ({', '.join('?' * len(skip))})
             GROUP BY ALL)
         SELECT threat,
-               list(loc ORDER BY loc) FILTER (WHERE allowed > 0),
-               list(loc ORDER BY loc) FILTER (WHERE allowed = 0 AND blocked > 0),
+               list(loc ORDER BY loc) FILTER (WHERE allowed >= blocked),
+               list(loc ORDER BY loc) FILTER (WHERE allowed < blocked),
                sum(allowed), bool_or(high)
         FROM per_loc GROUP BY threat
-        HAVING count(*) FILTER (WHERE allowed > 0) > 0 AND count(*) FILTER (WHERE allowed = 0 AND blocked > 0) > 0
+        HAVING bool_or(allowed >= blocked) AND bool_or(allowed < blocked)
         ORDER BY bool_or(high) DESC, sum(allowed) DESC, threat LIMIT {G7_THREAT_LIMIT}
     """, [*period.params, *skip]).fetchall()
     if not rows:

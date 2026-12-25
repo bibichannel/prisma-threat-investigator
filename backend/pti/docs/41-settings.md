@@ -6,7 +6,7 @@ How logs get in, and what every card on the Settings page does.
 
 Upload a CSV or XLSX export from Strata Logging Service for one tenant. See
 [The monthly workflow](#docs/workflow) for what happens on import. The import list shows rows added, duplicates
-skipped and rows too old for the retention window.
+skipped and rows older than the logs kept for the tenant.
 
 ## Settings
 
@@ -21,6 +21,8 @@ skipped and rows too old for the retention window.
   - *Customer IP ranges*: the customer's own public ranges. Never sent out, and anonymised in exports. Fill this in
     before sharing anonymised files.
   - *Enrich P1/P2 IOCs automatically after each import*.
+- **Raw log retention**: how long each tenant's raw logs are kept: 3 (default), 6, 12 or 24 months, or everything. A
+  shorter period says how many logs it deletes before you save. See [Retention](#docs/data/retention).
 - **Pseudonymization secret**: the key behind every alias in anonymised exports, shown in plain text. Copy it to get the
   same aliases on another installation, generate a new one, or set your own (at least 8 characters). Changing it
   changes every alias from then on. See

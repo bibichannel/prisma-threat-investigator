@@ -26,7 +26,7 @@ class ImportResult:
     missing_columns: list[str]
     first_ts: str | None
     last_ts: str | None
-    expired: int = 0  # rows older than the tenant's 3-month window, not imported again
+    expired: int = 0  # rows older than the logs kept for the tenant, not imported
 
 
 def _xlsx_to_csv(src: Path, dst: Path) -> None:

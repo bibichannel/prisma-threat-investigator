@@ -57,6 +57,11 @@ class EnrichmentSettings(BaseModel):
     tls: dict[str, str | None] | None = None
 
 
+class RetentionSettings(BaseModel):
+    periods: dict[str, int]  # tenant -> months, 0 keeps everything
+    confirm_delete: bool = False  # a shorter period deletes logs
+
+
 class PseudonymSecret(BaseModel):
     secret: str
 
@@ -139,6 +144,12 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
         t = clock() if clock else datetime.now(timezone.utc)
         return t.astimezone(timezone.utc).replace(tzinfo=None) if t.tzinfo else t
 
+    def rebuild_cases(c, tenant: str) -> None:
+        """Work the tenant's cases out again after its logs changed."""
+        cases.rebuild(c, tenant, now())
+        allowlist.apply_all(c, tenant, now())
+        cases.flag_threat_lookalikes(c, tenant, tenant_lookalikes(tenant))
+
     @asynccontextmanager
     async def lifespan(_app):
         yield
@@ -164,9 +175,7 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
                 tenants.remember(c, tenant)
                 retention.purge(c, tenant)
                 packets.index_payloads(c)
-                cases.rebuild(c, tenant, now())
-                allowlist.apply_all(c, tenant, now())
-                cases.flag_threat_lookalikes(c, tenant, tenant_lookalikes(tenant))
+                rebuild_cases(c, tenant)
                 if enrich.auto_enrich(c):
                     enricher.schedule(tenant)
         except (ingest.ImportRejected, tenants.InvalidTenant) as e:
@@ -287,6 +296,24 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
         if body.tls is not None:
             enricher.reload_tls(c)
         return enrichment_settings(c)
+
+    @app.get("/api/settings/retention")
+    def get_retention():
+        return retention.settings(con.cursor())
+
+    @app.put("/api/settings/retention")
+    def put_retention(body: RetentionSettings):
+        with lock:
+            c = con.cursor()
+            try:
+                shortened = retention.change(c, body.periods, body.confirm_delete)
+            except retention.InvalidPeriods as e:
+                raise HTTPException(status_code=422, detail=str(e))
+            except retention.DeletesLogs as e:
+                raise HTTPException(status_code=409, detail=str(e))
+            for tenant in shortened:
+                rebuild_cases(c, tenant)
+            return retention.settings(c)
 
     @app.get("/api/settings/pseudonymization")
     def get_pseudonym_secret():

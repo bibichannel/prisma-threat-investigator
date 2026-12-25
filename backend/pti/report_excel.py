@@ -87,6 +87,7 @@ def render(c: dict) -> bytes:
     from openpyxl.worksheet.datavalidation import DataValidation
 
     wb = Workbook()
+    wb.properties.creator, wb.properties.title = "", c["report"]["title"]
     wb.remove(wb.active)
     line, wrap = Border(bottom=Side(style="thin", color="D5DCE5")), Alignment(wrap_text=True, vertical="top")
     head_font, head_fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor=NAVY)

@@ -60,5 +60,5 @@ Wireshark.
 One box for an IP, domain, URL, file hash, user, threat name or case id. It searches cases and raw logs, including
 decoded packet payloads, across tenants. Filter by tenant, tier, action and dates.
 
-Raw logs are kept for 3 months. A case whose logs have all been deleted is still found by its case id, user/host or
+Raw logs are kept for 3 months unless Settings says longer. A case whose logs have all been deleted is still found by its case id, user/host or
 threat name, but not by the domains, URLs, hashes, attacker IPs or payloads that were only in the deleted logs.

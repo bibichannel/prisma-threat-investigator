@@ -52,7 +52,8 @@ The code is in `backend/pti/gaps.py`; each rule is one function, so adding a rul
 
 ## G3 · Threats from the internet are only alerted
 
-- **Fires when** inbound threats (From Zone `untrust`) were allowed.
+- **Fires when** inbound threats (From Zone `untrust`) were allowed. It names the rules that let through Medium or
+  higher, or all of them when there are none.
 - **Recommendation**: attach a Vulnerability Protection profile that resets or drops medium severity and above to the
   inbound rules, and review whether each inbound rule is still needed.
 - Severity Medium · effort Medium.
@@ -77,14 +78,15 @@ The code is in `backend/pti/gaps.py`; each rule is one function, so adding a rul
 ## G6 · The same indicator is blocked in one place but allowed in another
 
 - **Fires when** an indicator (attacking IP, queried domain, URL domain, file hash) was blocked for some
-  users/rules and allowed for others. This is the period-wide view of linked escalation.
+  users/rules and allowed for others. A case that was mostly blocked does not count: a few stray events are no
+  difference between rules. This is the period-wide view of linked escalation.
 - **Recommendation**: align the security profiles of the listed rules with the stricter ones.
 - Severity High · effort Medium. Lists up to 20 of the indicators.
 
 ## G7 · A threat is blocked at one Prisma Access location but allowed at another
 
 - **Fires when** the same threat signature was allowed at one Prisma Access location and blocked at another
-  (proxy/VPN and noise left out).
+  (proxy/VPN and noise left out). What a location did with at least half of the events counts.
 - **Why it matters**: usually the profiles attached to Mobile Users, Remote Networks and Service Connections differ.
 - **Recommendation**: compare the security profile groups of those policies and apply the stricter action
   everywhere.

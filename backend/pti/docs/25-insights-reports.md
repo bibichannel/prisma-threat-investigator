@@ -6,7 +6,7 @@ How the month compares with the ones before it, and the report you send the cust
 
 *For the analyst: how does this month compare?* The chosen month against the months before it. Pick the month, how many
 months to compare (3, 6 or 12) and optionally a Prisma Access location; every figure follows all three. The figures
-are worked out from the raw logs, so it covers only the 92 days still kept (see [Retention](#docs/data/retention)).
+are worked out from the raw logs, so it covers only the logs still kept: 92 days unless Settings says longer (see [Retention](#docs/data/retention)).
 
 - **Four figures with a bar per month**: High/Critical let through, other threats let through, P1 cases, and
   users/hosts with a P1 or P2 case. The badge is the change against the month before. Cases count with the tier they

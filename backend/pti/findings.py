@@ -296,13 +296,25 @@ def _seen(f: dict) -> str:
     return f" Seen on {f['first']}." if f["first"] == f["last"] else f" Seen from {f['first']} to {f['last']}."
 
 
-def _intel(f: dict) -> str:
+def _intel(f: dict, domains: list[str] | None = None) -> str:
     flagged = [i for i in f["indicators"] if i["verdict"] in ("malicious", "suspicious")]
     if not flagged:
         return ""
     sources = list(dict.fromkeys(s for i in flagged for s in i["flagged_by"]))
-    names = listed([i["value"] for i in flagged], "Indicators")
-    return f" Flagged by threat intelligence ({listed(sources)}): {names}."
+    by = f"flagged by threat intelligence ({listed(sources)})"
+    if len(flagged) > LIST_LIMIT:
+        return f" {len(flagged):,} indicators are {by}; Excel, sheet Indicators, lists them."
+    # the text has just named the domains: say how many are flagged instead of listing them again
+    hit = {base_domain(i["value"]) or i["value"] for i in flagged if i["type"] == "domain"}
+    if domains and hit >= set(domains):
+        return f" {'It is' if len(domains) == 1 else 'All of them are'} also {by}."
+    return f" {by[0].upper()}{by[1:]}: {listed([i['value'] for i in flagged], 'Indicators')}."
+
+
+def _relay(f: dict) -> str:
+    """Apple devices look up iCloud Private Relay on their own, so those lookups say nothing about the user."""
+    n = sum(i["logs"] for i in f["indicators"] if i["type"] == "domain" and (base_domain(i["value"]) or "") == "icloud.com")
+    return f" {n:,} of the lookups {'is' if n == 1 else 'are'} for Apple iCloud Private Relay, which Apple devices use on their own." if n else ""
 
 
 def _texts(f: dict, members: list[dict], gap: dict | None) -> tuple[str, str, str]:
@@ -311,21 +323,23 @@ def _texts(f: dict, members: list[dict], gap: dict | None) -> tuple[str, str, st
     domains = sorted({c["domain"] for c in members if c["domain"]})
     if kind == "user":
         title = f"{'One user' if users == 1 else plural(users, 'user')} looked up {len(domains)} malicious domains"
-        return (title, f"{'The device' if users == 1 else 'The devices'} asked for {listed(domains)}. {_stopped(f)}{_seen(f)}{_intel(f)}",
+        return (title, f"{'The device' if users == 1 else 'The devices'} looked up {listed(domains)}.{_intel(f, domains)} {_stopped(f)}{_seen(f)}",
                 ("Some lookups were let through, so treat a device as possibly compromised until it is checked. "
                  if f["allowed"] else "Nothing was reached. ")
                 + "Several unrelated bad domains from one user point to a cause on the device itself, such as adware "
                   "or a browser extension.")
     if kind == "domain":
-        listed_as = listed(sorted({BAD_DOMAIN[c["category"]] for c in members if c["category"] in BAD_DOMAIN}))
-        what = f"Prisma Access lists {listed(domains)} as {listed_as}. {_stopped(f)}{_seen(f)}{_intel(f)}"
+        by_kind = {k: sorted({c["domain"] for c in members if c["domain"] and BAD_DOMAIN.get(c["category"]) == k})
+                   for k in sorted(set(BAD_DOMAIN.values()))}
+        listed_as = listed([f"{listed(names)} as {k}" for k, names in by_kind.items() if names])
+        what = f"Prisma Access lists {listed_as}.{_intel(f, domains)} {_stopped(f)}{_seen(f)}"
         per_domain = Counter(d for d, _ in {(c["domain"], c["entity"]) for c in members if c["domain"]})
         if len(per_domain) > 1 and max(per_domain.values()) < SHARED_CAUSE:
             meaning = ("Each of these domains was looked up by only a few users, so each may have its own cause, such as "
                        "one web page, email or application.")
         elif users >= SHARED_CAUSE:
-            meaning = ("So many users with the same lookup suggest a shared cause, such as a web page or application "
-                       f"that loads something from {'this domain' if len(domains) == 1 else 'these domains'}, rather than {users} infected devices.")
+            meaning = ("The same lookup from this many users points to a shared cause, such as a web page or application "
+                       f"that loads content from {'this domain' if len(domains) == 1 else 'these domains'}, rather than to {users} infected devices.")
         else:
             meaning = ("Several users with the same lookup may share a cause, such as one web page, email or "
                        "application.")
@@ -333,7 +347,7 @@ def _texts(f: dict, members: list[dict], gap: dict | None) -> tuple[str, str, st
         return f"{plural(users, 'user')} looked up {named}", what, meaning
     if kind == "gap" and gap:
         titles = {"G1": "High or Critical threats were let through",
-                  "G2": f"{plural(users, 'user or device', 'users or devices')} tried to use a proxy or VPN",
+                  "G2": f"{plural(users, 'user or device', 'users or devices')} looked up proxy or VPN services",
                   "G3": "Threats from the internet were let through",
                   "G4": "Encrypted traffic could not be inspected"}
         meanings = {
@@ -344,13 +358,13 @@ def _texts(f: dict, members: list[dict], gap: dict | None) -> tuple[str, str, st
                   "attack of the same kind would also pass.",
             "G4": "Threat prevention cannot see inside this traffic, so a threat in it would pass unnoticed.",
         }
-        events, top = plural(f["logs"], "event"), Counter()
+        top = Counter()
         for c in members:
             top[c["threat"]] += c["logs"]
-        most = f" Most seen: {top.most_common(1)[0][0]}." if top else ""
-        whats = {"G1": f"{events} from {plural(users, 'user or device', 'users or devices')}. {_stopped(f)}{most}",
-                 "G2": f"{plural(f['logs'], unit)} for proxy and VPN services. {_stopped(f)}",
-                 "G3": f"{events} against {plural(f['targets'], 'internal system')}. {_stopped(f)}{most}",
+        most = f" Most frequent: {top.most_common(1)[0][0]}." if top else ""
+        whats = {"G1": f"{_stopped(f)}{most}",
+                 "G2": f"{_stopped(f)}{_relay(f)}",
+                 "G3": f"{_stopped(f)}{most}",
                  "G4": gap["evidence"]}
         if gap["id"] in titles:
             return titles[gap["id"]], whats[gap["id"]] + _intel(f), meanings[gap["id"]]
@@ -358,15 +372,16 @@ def _texts(f: dict, members: list[dict], gap: dict | None) -> tuple[str, str, st
     if kind == "outbound":
         top = Counter(label(c["category"]) for c in members for _ in range(c["allowed"])).most_common()
         where = f" Main destinations: {listed([f'{n} ({k:,})' for n, k in f['countries']])}." if f["countries"] else ""
-        return ("Outbound events were let through",
+        return ("Flagged outbound connections were let through",
                 f"{plural(f['allowed'], 'event')} from {plural(users, 'user or device', 'users or devices')}: "
                 f"{listed([name for name, _ in top])}.{where}{_intel(f)}",
-                "This traffic left your network, so it matters more than scans from the internet.")
+                "The firewall flagged these connections, on what was sent or received, but did not block them."
+                + (" We are checking whether they were legitimate." if f["open_cases"] else ""))
     if f["key"] == "category:inbound":
         return ("Attacks from the internet were stopped",
-                f"{plural(f['logs'], 'event')} against {plural(f['targets'], 'internal system')}. {_stopped(f)}"
+                f"{plural(f['logs'], 'event')} against {plural(f['targets'], 'target address', 'target addresses')}. {_stopped(f)}"
                 f"{_severe(f, members)}",
-                "The firewall did its job. No sign that an attack succeeded.")
+                "The firewall blocked every event, so none of them reached its target.")
     names = listed(list(dict.fromkeys(label(c["category"]) for c in members)))
     seen = f"{plural(f['logs'], unit)} from {plural(users, 'user or device', 'users or devices')}. {_stopped(f)}{_severe(f, members)}{_intel(f)}"
     return (names[:1].upper() + names[1:], seen,
@@ -385,16 +400,16 @@ def _case_actions(f: dict, members: list[dict]) -> list[dict]:
     if confirmed and f["kind"] == "user":
         devices = "device" if len(f["entities"]) == 1 else "devices"
         out.append(_action(f"Check the {devices} of {listed(f['entities'])}: run a full EDR scan, review browser extensions, and "
-                           "remove what made the lookups.",
+                           "remove the cause of the lookups.",
                            "The cause is identified and removed; no new lookups for 7 days.", "P1"))
     elif confirmed and f["kind"] == "domain":
         names = sorted({c["domain"] for c in members if c["domain"]})
         domains = listed(names)
-        out.append(_action(f"Find what these users have in common that loads {domains} (a web page, application "
-                           "or browser extension), and remove or replace it." if len(names) == 1 else
-                           f"For each of {domains}, find what its users have in common that loads it (a web page, "
-                           "application or browser extension), and remove or replace it.",
-                           f"No device looks up {domains} any more.", f["priority"]))
+        cause = "find the web page, application or browser extension that causes the lookups"
+        out.append(_action((f"For {domains}, {cause}, then remove or replace it." if len(names) == 1 else
+                            f"For each of {domains}, {cause}, then remove or replace it.")
+                           + " The users are listed in Excel, sheet Cases.",
+                           f"No new lookups of {domains} for 7 days.", f["priority"]))
     targets: dict[str, list] = {}
     hosts: dict[str, list] = {}
     for i in f["indicators"]:
@@ -462,6 +477,7 @@ def _destinations(con, period: Period, ids: list[str]) -> list[tuple[str, int]]:
         SELECT g.destination_location, count(*) FROM g JOIN cases c
           ON c.tenant = g.tenant AND c.entity = g.entity AND c.category = g.category AND c.threat = g.threat
         WHERE c.id IN (SELECT unnest(?)) AND g.action IN ({allowed}) AND coalesce(g.destination_location, '') <> ''
+          AND NOT regexp_matches(g.destination_location, '^[0-9]')  -- a private address range, not a country
         GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {NAMED}""", [*period.params, ids]).fetchall()
     return [(country_name(code), n) for code, n in rows]
 
