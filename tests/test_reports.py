@@ -404,3 +404,9 @@ def test_the_file_properties_do_not_name_the_library(client):
     assert (props.author, props.comments) == ("", "") and props.title.startswith("Monthly threat report")
     assert props.created.year >= 2026
     assert workbook(client, rid).properties.creator != "openpyxl"
+
+
+def test_outbound_alerts_are_not_called_scanning(client):
+    leaks = [replace(e, category="info-leak", severity="Informational") for e in high_allowed()]
+    upload(client, to_csv(leaks))
+    assert "2 were let through, mainly flagged outbound connections (2)." in text_of(word(client, draft(client)["id"]))

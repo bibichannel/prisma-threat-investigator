@@ -87,13 +87,17 @@ def list_reports(con, tenant: str | None = None) -> list[dict]:
 
 # ---- content shared by Word and Excel -----------------------------------------------------------
 
+SCANNING = "Scanning and exploit attempts"
+# The same signatures on traffic that a user started: usually the content of a page or file, not an attack on the network
+OUTBOUND = "Flagged outbound connections"
+
 # Threat categories as a reader thinks of them; anything else is "Other"
 KINDS = [
     ("Low-value DNS (parked, new, ads)", {"dns-parked", "dns-new-domain", "dns-benign", "dns-adtracking"}),
     ("Malware and C2 domains", {"dns-malware", "dns-c2"}),
     ("Phishing domains", {"dns-phishing"}),
     ("Proxy / VPN", {"dns-proxy"}),
-    ("Scanning and exploit attempts", {"info-leak", "code-execution", "inline-cloud-exploit", "overflow",
+    (SCANNING, {"info-leak", "code-execution", "inline-cloud-exploit", "overflow",
                                               "sql-injection", "brute-force"}),
     ("Protocol anomalies", {"protocol-anomaly"}),
     ("Grayware, miners and botnets", {"dns-grayware", "grayware", "cryptominer", "botnet", "hacktool"}),
@@ -108,7 +112,8 @@ INVALID_PROXY = "Invalid requests to the proxy"
 def _kind(category: str | None, inbound: bool) -> str:
     if inbound and (category or "").startswith("dns"):
         return INVALID_PROXY
-    return next((name for name, members in KINDS if category in members), "Other")
+    kind = next((name for name, members in KINDS if category in members), "Other")
+    return OUTBOUND if kind == SCANNING and not inbound else kind
 
 
 def kinds(categories: list[dict]) -> list[dict]:
