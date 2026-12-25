@@ -13,7 +13,7 @@ The agent's tools, all read-only; the first ones are limited to the case:
 | `case_logs` | The case's logs, newest first, paged (filter by action, source, destination or text), each with a log ID |
 | `iocs` | Indicators with log counts, cached threat-intel answers and the suggested follow-up action |
 | `flow` | The traffic flow (location, source, application, action, destination) and matching rules |
-| `related_cases` | Cases sharing an indicator or the threat signature, their verdicts and latest notes; the look-alike |
+| `related_cases` | Up to 20 cases sharing an indicator or the threat signature, most shared first, their verdicts and latest notes; the look-alike |
 | `past_verdicts` | Earlier verdicts and notes on other cases of the same user/host |
 | `playbook` | The playbook for this kind of case |
 | `enrich_iocs` | Looks up the case's own public indicators that miss a threat-intel answer, then returns the answers |

@@ -36,10 +36,10 @@ covered the traffic. Click a row to filter the evidence table.
 
 ## Related cases
 
-A case lists up to 20 other cases of the tenant that share a signal with it: one of its indicators (IP, domain, URL,
+A case lists every other case of the tenant that shares a signal with it: one of its indicators (IP, domain, URL,
 hash) or the same threat signature. Cases sharing more signals come first.
 
-They open as a **topology** in three
+They open as a **topology** of the 20 cases sharing most signals, open or closed, in three
 columns, read left to right like the traffic flow: 1 cases (this one outlined), 2 the threats they are about, 3 the
 indicators they share, with the threat-intel verdict. Lines from a case are coloured by what the firewall did
 (red let through, orange sinkholed, green blocked) and are as wide as their log count; grey lines join a threat to
@@ -47,9 +47,11 @@ the indicators in its logs. A red banner names every case that let a shared indi
 table gives per indicator how many cases share it and how many logs were let through or stopped. Click a case to
 open it.
 
-**List** shows the same cases as a list, where several can be ticked and changed at once. Pick shared
+**List** shows all of them, 10 per page: first the open ones, with **Closed** and **All** one click away. Several can be
+ticked and changed at once, also closed ones to reopen them. Pick shared
 signals to tick the open cases sharing all of them (with none picked, those sharing two or more), and pick firewall
 actions to tick only cases whose logs all had one of those actions (say, only the blocked ones).
+The tick covers every page, and a line says how many ticked cases are not on the page you see.
 The firewall action is not a signal, because nearly every case shares one: it only narrows the tick.
 
 ## Packets

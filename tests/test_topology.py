@@ -65,3 +65,12 @@ def test_cases_with_only_the_same_threat_link_through_the_threat(client):
 
 def test_unknown_case_is_404(client):
     assert client.get("/api/cases/CASE-999999/topology").status_code == 404
+
+
+def test_topology_keeps_the_20_related_cases_sharing_most_signals(client):
+    upload(client, to_csv([e for i in range(30) for e in malware_dns(user=f"corp\\user{i:02d}", n=1)]))
+    case_id = client.get("/api/cases", params={"tenant": "tenant-a"}).json()[0]["id"]
+    related = [r["id"] for r in client.get(f"/api/cases/{case_id}").json()["related"]]
+    assert len(related) == 29
+    shown = [c["id"] for c in client.get(f"/api/cases/{case_id}/topology").json()["cases"]]
+    assert shown == [case_id, *related[:20]]

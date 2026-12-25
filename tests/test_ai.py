@@ -432,3 +432,12 @@ def test_a_malformed_claude_code_settings_file_is_ignored(client, tmp_path, monk
     claude_settings(tmp_path, monkeypatch, raw="{not json")
     s = configure(client, base_url="", token="")
     assert s["claude_code_settings"] is False and s["claude_code_models"] == [] and s["token_from_env"] is False
+
+
+def test_the_model_sees_the_20_related_cases_sharing_most_signals(client, model):
+    configure(client)
+    case_id = a_case(client, [e for i in range(30) for e in malware_dns(user=f"corp\\user{i:02d}", n=1)])
+    model.script = [tool_use(("related_cases", {})), proposal()]
+    run = run_to_end(client, case_id)
+    assert run["status"] == "done", run
+    assert run["tool_calls"][0]["summary"] == "20 related"

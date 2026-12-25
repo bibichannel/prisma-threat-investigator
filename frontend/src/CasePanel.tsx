@@ -12,6 +12,7 @@ import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
 import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {ResponsiveContainer, BarChart, Bar, Tooltip, XAxis} from 'recharts';
 import {Button} from '@astryxdesign/core/Button';
+import {Pagination} from '@astryxdesign/core/Pagination';
 import {Selector} from '@astryxdesign/core/Selector';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
@@ -180,28 +181,39 @@ function LookalikeBanner({caseId, raised, like, onOpen, onSaved}: {caseId: strin
 }
 
 const isOpen = (r: RelatedCase) => r.status === 'new' || r.status === 'investigating';
+const RELATED_PAGE = 10;
+const RELATED_TOP = 20;  // cases in the topology, as in cases.py
+type Show = 'open' | 'closed' | 'all';
 
 /** Cases that share signals with this one; tick some, all open ones sharing every chosen signal, or (with no signal
  * chosen) all open ones sharing two or more signals, to change them together. Picked firewall actions narrow the tick
- * to cases whose every action was picked, so a case with one allowed log is not closed with the blocked ones. */
+ * to cases whose every action was picked, so a case with one allowed log is not closed with the blocked ones.
+ * The tick covers every page, so cases closed earlier never hide the open ones. */
 function Related({caseId, related, onOpen, onDone}: {caseId: string; related: RelatedCase[]; onOpen: (id: string) => void; onDone: () => void}) {
   const [view, setView] = useState('topology');
+  const open = useMemo(() => related.filter(isOpen), [related]);
+  const closed = useMemo(() => related.filter(r => !isOpen(r)), [related]);
+  const [show, setShow] = useState<Show>(open.length ? 'open' : 'closed');
+  const [page, setPage] = useState(1);
+  const listed = {open, closed, all: related}[show];
+  const at = Math.min(page, Math.max(1, Math.ceil(listed.length / RELATED_PAGE)));  // a bulk close shortens the list
+  const rows = listed.slice((at - 1) * RELATED_PAGE, at * RELATED_PAGE);
   // Every signal shared by an open related case, with how many open cases share it; most shared first.
   const signals = useMemo(() => {
     const counts = new Map<string, number>();
-    related.filter(isOpen).forEach(r => r.shared.forEach(s => counts.set(s, (counts.get(s) ?? 0) + 1)));
+    open.forEach(r => r.shared.forEach(s => counts.set(s, (counts.get(s) ?? 0) + 1)));
     return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }, [related]);
   const actions = useMemo(() => {
     const counts = new Map<string, number>();
-    related.filter(isOpen).forEach(r => r.actions.forEach(a => counts.set(a, (counts.get(a) ?? 0) + 1)));
+    open.forEach(r => r.actions.forEach(a => counts.set(a, (counts.get(a) ?? 0) + 1)));
     return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }, [related]);
   const [chosen, setChosen] = useState<string[]>([]);
   const [chosenActions, setChosenActions] = useState<string[]>([]);
-  const matching = useMemo(() => related.filter(r => isOpen(r) &&
+  const matching = useMemo(() => open.filter(r =>
     (chosen.length ? chosen.every(s => r.shared.includes(s)) : r.shared.length >= 2) &&
-    (!chosenActions.length || r.actions.every(a => chosenActions.includes(a)))).map(r => r.id), [related, chosen, chosenActions]);
+    (!chosenActions.length || r.actions.every(a => chosenActions.includes(a)))).map(r => r.id), [open, chosen, chosenActions]);
   const tickLabel = [
     `Tick ${matching.length} open sharing `,
     chosen.length ? (chosen.length > 1 ? `all ${chosen.length} signals` : chosen[0]) : '2+ signals',
@@ -210,13 +222,14 @@ function Related({caseId, related, onOpen, onDone}: {caseId: string; related: Re
   const clear = (chosen.length > 0 || chosenActions.length > 0) &&
     <Button variant="ghost" size="sm" label="Clear" icon={<Icon icon={XMarkIcon} />} onClick={() => { setChosen([]); setChosenActions([]); }} />;
   const [picked, setPicked] = useState<string[]>([]);
+  const hidden = picked.filter(id => !rows.some(r => r.id === id)).length;
   const [status, setStatus] = useState<Status>('false_positive');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const apply = async () => {
     setBusy(true); setErr(null);
-    try { await api.bulkStatus(picked, status, note.trim() || null); setPicked([]); setNote(''); onDone(); }
+    try { await api.bulkStatus(picked, status, note.trim() || null); setPicked([]); setNote(''); setPage(1); onDone(); }
     catch (e: any) { setErr(String(e.message ?? e)); }
     finally { setBusy(false); }
   };
@@ -230,23 +243,35 @@ function Related({caseId, related, onOpen, onDone}: {caseId: string; related: Re
         </SegmentedControl>
       </HStack>
       {view === 'topology' ? <>
-        <Text type="supporting" color="secondary">How this case connects to others through shared indicators and the threat signature, over every log of each case.</Text>
+        <Text type="supporting" color="secondary">How this case connects to others through shared indicators and the threat signature, over every log of each case.
+          {related.length > RELATED_TOP && ` Shows the ${RELATED_TOP} cases sharing most signals; List has all ${related.length}.`}</Text>
         <Topology caseId={caseId} onOpen={onOpen} />
       </> : <>
         <Text type="supporting" color="secondary">Cases sharing an indicator or the threat signature; more shared signals first.</Text>
+        <HStack>
+          <SegmentedControl label="Related cases status" size="sm" value={show} onChange={v => { setShow(v as Show); setPage(1); }}>
+            <SegmentedControlItem value="open" label={`Open (${open.length})`} />
+            <SegmentedControlItem value="closed" label={`Closed (${closed.length})`} />
+            <SegmentedControlItem value="all" label={`All (${related.length})`} />
+          </SegmentedControl>
+        </HStack>
+        {!listed.length && <Text color="secondary">{show === 'open' ? 'Every related case is closed.' : 'No related case is closed yet.'}</Text>}
         <List hasDividers density="compact">
-          {related.map(r => (
+          {rows.map(r => (
             <ListItem key={r.id} label={`${r.entity} · ${r.threat}`} description={`${r.id} · shares ${r.shared.join(', ')} · ${r.actions.join(', ')}`}
               startContent={<span onClick={e => e.stopPropagation()}><CheckboxInput label={`Select ${r.id}`} isLabelHidden value={picked.includes(r.id)}
                 onChange={v => setPicked(p => v ? [...p, r.id] : p.filter(x => x !== r.id))} /></span>}
               onClick={() => onOpen(r.id)} endContent={<HStack gap={1}><StatusBadge status={r.status} /><TierBadge tier={r.tier} /></HStack>} />
           ))}
         </List>
+        {listed.length > RELATED_PAGE && <Pagination label="Related cases pages" size="sm" variant="count" page={at} onChange={setPage}
+          totalItems={listed.length} pageSize={RELATED_PAGE} />}
         {signals.length > 0 && (
           <VStack gap={1}>
             <Text type="supporting" color="secondary">
               Pick signals to tick the open cases sharing all of them; with none picked, the open cases sharing two or more
-              signals are ticked. Pick actions to tick only cases whose logs all had one of those actions.
+              signals are ticked. Pick actions to tick only cases whose logs all had one of those actions. Cases on the other
+              pages are ticked too.
             </Text>
             <HStack gap={1} wrap="wrap" vAlign="center">
               <span style={{width: 64}}><Text type="supporting" weight="semibold">Signals</Text></span>
@@ -274,6 +299,9 @@ function Related({caseId, related, onOpen, onDone}: {caseId: string; related: Re
           <Button variant="ghost" isDisabled={!matching.length} onClick={() => setPicked(matching)} label={tickLabel} />
           <Button label={`Apply to ${picked.length}`} isDisabled={!picked.length} isLoading={busy} onClick={apply} />
         </HStack>
+        {hidden > 0 && <Text type="supporting" color="secondary">
+          {picked.length} case{picked.length === 1 ? '' : 's'} ticked, {hidden} of them not shown on this page.
+        </Text>}
         {err && <Banner status="error" title="Could not update the cases" description={err} />}
       </>}
     </VStack>
