@@ -6,7 +6,7 @@ What a case shows and how to read it. How logs become a case, and why it has its
 ## What a case shows
 
 The case opens in a panel. It shows: tier, score and reason; status, notes and history; the follow-up action of each
-indicator (see [Follow-up actions](#docs/closing/follow-up-actions)); MITRE technique; a daily timeline; a
+indicator (see [Follow-up actions](#docs/closing/follow-up-actions)); MITRE technique; the **daily activity** chart; a
 **traffic flow** diagram; indicators with enrichment verdicts and lookup links (VirusTotal, AbuseIPDB...); a
 suggested playbook; related cases; decoded packet captures; and the newest 200 evidence logs.
 
@@ -16,6 +16,12 @@ suggested playbook; related cases; decoded packet captures; and the newest 200 e
 The **AI investigation** tab lets an AI agent read the case and propose a verdict: see
 [Investigate with AI](#docs/ai-investigation). **Allowlist…** opens the allowlist editor from the case: see
 [Allowlist](#docs/closing/allowlist).
+
+## Daily activity
+
+One bar per calendar day (UTC), from the first to the last day with logs. A day without logs stays empty, so bursts and
+quiet periods show at a glance. Point at a day to see its date and number of logs. The chart is drawn from the logs
+still in the database: days deleted by the [log retention](#docs/data/retention) are not in it.
 
 ## Traffic flow
 
