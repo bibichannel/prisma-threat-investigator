@@ -86,14 +86,14 @@ trips a signature, a known file.
 One box for an IP, domain, URL, file hash, user, threat name or case id. It searches cases and raw logs, including
 decoded packet payloads, across tenants. Filter by tenant, tier, action and dates.
 
-Raw logs are kept for 3 months. A case whose logs have all been deleted is still found by its case id, user/host or
+Raw logs are kept for 3 months unless Settings says longer. A case whose logs have all been deleted is still found by its case id, user/host or
 threat name, but not by the domains, URLs, hashes, attacker IPs or payloads that were only in the deleted logs.
 
 ## Insights
 
 *For the analyst: how does this month compare?* The chosen month against the months before it. Pick the month, how many
 months to compare (3, 6 or 12) and optionally a Prisma Access location; every figure follows all three. The figures
-are worked out from the raw logs, so it covers only the 92 days still kept (see [Data and privacy](#docs/data)).
+are worked out from the raw logs, so it covers only the logs still kept: 92 days unless Settings says longer (see [Data and privacy](#docs/data)).
 
 - **Four figures with a bar per month**: High/Critical let through, other threats let through, P1 cases, and
   users/hosts with a P1 or P2 case. The badge is the change against the month before. Cases count with the tier they
@@ -163,7 +163,7 @@ seen …; N events since then", and the Excel Cases sheet adds *First seen (ever
 
 Upload a CSV or XLSX export from Strata Logging Service for one tenant. See
 [The monthly workflow](#docs/workflow) for what happens on import. The import list shows rows added, duplicates
-skipped and rows too old for the retention window.
+skipped and rows older than the logs kept for the tenant.
 
 ## Settings
 
@@ -177,6 +177,8 @@ skipped and rows too old for the retention window.
   - *Customer IP ranges*: the customer's own public ranges. Never sent out, and anonymised in exports. Fill this in
     before sharing anonymised files.
   - *Enrich P1/P2 IOCs automatically after each import*.
+- **Raw log retention**: how long each tenant's raw logs are kept: 3 (default), 6, 12 or 24 months, or everything. A
+  shorter period says how many logs it deletes before you save. See [Data and privacy](#docs/data).
 - **Pseudonymization secret**: the key behind every alias in anonymised exports, shown in plain text. Copy it to get the
   same aliases on another installation, generate a new one, or set your own (at least 8 characters). Changing it
   changes every alias from then on. See [Data and privacy](#docs/data).

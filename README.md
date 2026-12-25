@@ -40,7 +40,7 @@ step with the rules in the code.
 
 
 1. **Import logs**: pick a tenant and a CSV/XLSX export from SLS. Re-importing the same file does not create duplicate logs.
-   Raw logs are kept for 3 months back from the tenant's newest log; older logs are deleted after each import, while
+   Raw logs are kept for 3 months back from the tenant's newest log, or longer per tenant in Settings; older logs are deleted after each import, while
    cases, verdicts and their history (including how many logs a case had) are kept for good.
 2. **Overview** (analyst, "what needs doing now"): open P1/P2 cases (new vs investigating), the oldest open
    cases with their age, cases new in the last import, the share of P1/P2 cases with a verdict, and exposure
@@ -57,7 +57,7 @@ step with the rules in the code.
    (Actions, Findings, Cases, Indicators, Evidence logs, Policy changes, Statistics, Trend, Locations, Countries).
 5. **Search**: one box for IP, domain, URL, file hash, user, threat name or case ID, across cases and raw logs
    (including decoded packet payloads), filtered by tenant, tier, action and dates.
-   A case whose logs have all been deleted after 3 months is still found by case ID, user/host or threat name.
+   A case whose logs have all been deleted is still found by case ID, user/host or threat name.
 6. **Case queue**: cases grouped by user/host or by threat, filtered by tier, searchable by user/threat/case ID.
    Tick cases (or a whole group) to change their status in one go without opening them.
    Open a case to see why it got its tier, MITRE mapping, IOCs (with VirusTotal, AbuseIPDB… lookup links),

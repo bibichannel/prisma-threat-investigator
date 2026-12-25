@@ -349,7 +349,7 @@ export function Imports({onImported}: {onImported: (tenant: string) => void}) {
           {err && <Banner status="error" title="Import failed" description={err} />}
           {result && (
             <Banner status="success" collapsible={false} title={`Imported ${fmt(result.rows)} logs into ${result.tenant}`}
-              description={`${fmt(result.duplicates)} duplicate rows skipped.${result.expired ? ` ${fmt(result.expired)} rows older than the 3-month window skipped.` : ''}${result.missing_columns.length ? ` Missing optional columns: ${result.missing_columns.join(', ')}.` : ''}`} />
+              description={`${fmt(result.duplicates)} duplicate rows skipped.${result.expired ? ` ${fmt(result.expired)} rows older than the logs kept for this tenant skipped (Settings → Raw log retention).` : ''}${result.missing_columns.length ? ` Missing optional columns: ${result.missing_columns.join(', ')}.` : ''}`} />
           )}
         </VStack>
       </Card>
