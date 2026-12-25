@@ -133,7 +133,7 @@ export function BatchProgress({batch: b, onChange, onDismiss}: {batch: AiBatch; 
 
 /** The queue's cases with a proposal that waits: each with its summary and the decision; the harmless ones can be ticked
  * and accepted together. */
-export function Proposals({groups, pending, onOpen, onDecided}: {groups: Group[]; pending: AiPending[]; onOpen: (id: string) => void;
+export function Proposals({groups, pending, onOpen, onDecided}: {groups: Group[]; pending: AiPending[]; onOpen: (id: string, run: number) => void;
   onDecided: () => void}) {
   const [picked, setPicked] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
@@ -193,7 +193,7 @@ export function Proposals({groups, pending, onOpen, onDecided}: {groups: Group[]
                     </HStack>
                     <Text>{summary(p.proposal.reasoning)}</Text>
                     <Decide run={p} p={p.proposal} onDecided={onDecided} brief
-                      more={<Button size="sm" variant="ghost" label="Full proposal" onClick={() => onOpen(c.id)} />} />
+                      more={<Button size="sm" variant="ghost" label="Full proposal" onClick={() => onOpen(c.id, p.id)} />} />
                   </VStack>
                 </div>
               </HStack>

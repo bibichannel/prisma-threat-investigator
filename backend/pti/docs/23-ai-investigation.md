@@ -49,8 +49,8 @@ from a run you started on a single case. Each shows its summary; **Full proposal
 reject there as described in [Deciding on a proposal](#docs/ai-investigation/deciding-on-a-proposal).
 
 **Accept N ticked** accepts several at once, each with its own verdict and reasoning. Only benign and false positive
-proposals can be ticked. A true positive or an accepted risk, and any case that changed since its run started, is
-decided on by itself. No verdict is ever set without you.
+proposals can be ticked. A true positive or an accepted risk, and any case that changed or got new logs since its
+run started, or that looks like a confirmed threat, is decided on by itself. No verdict is ever set without you.
 
 ## The proposal
 

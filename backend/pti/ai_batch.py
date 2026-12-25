@@ -36,22 +36,26 @@ def undecided(con) -> set[str]:
 
 def proposals(con, tenant: str) -> list[dict]:
     """The proposals of the tenant's open cases that wait for a decision, worst case first. `accept_together`: a
-    benign or false positive verdict on a case that did not change since the run started."""
+    benign or false positive verdict on a case that did not change and got no logs since the run started."""
     rows = con.execute(f"{_UNDECIDED} AND tenant = ? ORDER BY tier, score DESC, case_id", [tenant]).fetchall()
     out = []
     for run_id, _ in rows:
         run = ai.get_run(con, run_id)
         run.pop("tool_calls")
-        out.append({**run, "accept_together": together(run) is None})
+        out.append({**run, "accept_together": together(con, run) is None})
     return out
 
 
-def together(run: dict) -> str | None:
+def together(con, run: dict) -> str | None:
     """Why a run's proposal cannot be accepted with others in one click, None when it can. Undecided runs only."""
     if run["verdict"] not in verdicts.NOT_A_THREAT:
         return "Only benign and false positive proposals are accepted together; decide on this one by itself."
+    if run["id"] not in {i for i, _ in con.execute(f"{_UNDECIDED} AND case_id = ?", [run["case_id"]]).fetchall()}:
+        return "The case has a newer proposal, a decision or a verdict; reload the queue."
     if run["case_changed"]:
         return "The case changed since this run started; check it and decide on it by itself."
+    if ai.new_evidence(con, run["id"]):
+        return "New logs or a confirmed look-alike came in after this run started; check the case and decide on it by itself."
     return None
 
 

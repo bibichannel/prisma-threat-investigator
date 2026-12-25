@@ -456,7 +456,7 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
             c = con.cursor()
             for run_id in dict.fromkeys(body.runs):
                 run = ai.get_run(c, run_id)
-                why = "Run not found" if run is None else None if run["decision"] else ai_batch.together(run)
+                why = "Run not found" if run is None else ai_batch.together(c, run)
                 if why is None:
                     try:
                         decide_locked(c, run_id, AiDecision(decision="accept"))

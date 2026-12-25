@@ -888,7 +888,9 @@ class CaseTools:
         return out
 
     def t_community_context(self, indicator: str = ""):
-        return outside.community_context(self.con, self._http(), self.p, indicator)
+        vt = next(s for s in enrich.SOURCES if s.name == "virustotal")
+        return outside.community_context(self.con, self._http(), self.p, indicator,
+                                         wait=lambda: self.enricher.wait_turn(vt))
 
     def t_web_search(self, query: str = ""):
         query = outside.check_query(self.p, query)  # before anything is sent
@@ -1004,6 +1006,14 @@ def case_changed(con, run: dict) -> bool:
                        [run["case_id"], run["started_at"]]).fetchone()[0] > 0
 
 
+def new_evidence(con, run_id: int) -> bool:
+    """Whether the case got logs since the run started, or looks like a confirmed threat now. A run from before the
+    log count was kept (NULL) counts as outdated."""
+    return con.execute("""SELECT coalesce(c.log_count > r.case_log_count, true) OR c.reason LIKE ?
+                          FROM ai_runs r JOIN cases c ON c.id = r.case_id WHERE r.id = ?""",
+                       [f"looks like %, {cases.THREAT_LOOKALIKE}%", run_id]).fetchone()[0]
+
+
 def list_runs(con, case_id: str) -> list[dict]:
     rows = con.execute(f"SELECT {', '.join(RUN_COLUMNS)} FROM ai_runs WHERE case_id = ? AND status <> 'skipped' "
                        "ORDER BY id DESC",
@@ -1076,6 +1086,8 @@ class Runner:
                                       (SELECT coalesce(max(id), 0) FROM case_events WHERE case_id = ?)) RETURNING id""",
                                    [case_id, model, self._now(), verdicts.analyst(), price["input"],
                                     price["output"], case_id]).fetchone()[0]
+            c.execute("UPDATE ai_runs SET case_log_count = (SELECT log_count FROM cases WHERE id = ?) WHERE id = ?",
+                      [case_id, run_id])
             stop = self._cancel[run_id] = threading.Event()
             t = self._threads[run_id] = threading.Thread(target=self._work, args=(run_id, case_id, price, conn, stop),
                                                          daemon=True, name=f"ai-run-{run_id}")
@@ -1125,14 +1137,29 @@ class Runner:
         try:
             self._loop(con, case_id, price, conn, stop, state, save, finish)
         except Exception as e:  # noqa: BLE001 - the run fails with the reason; the app keeps going
-            finish("failed", error_text(e))
+            try:
+                finish("failed", error_text(e))
+            except Exception:  # noqa: BLE001 - e.g. an import wrote the row at the same moment: closed below
+                pass
         finally:
+            self._close(con, run_id)
             with self._lock:
                 self._cancel.pop(run_id, None)
                 self._threads.pop(run_id, None)
             con.close()
             if self.on_end:
                 self.on_end()
+
+    def _close(self, con, run_id: int) -> None:
+        """A run whose end could not be saved fails, rather than count as running until the tool restarts."""
+        for _ in range(5):
+            try:
+                con.execute("""UPDATE ai_runs SET status = 'failed', finished_at = ?,
+                               error = 'The result of the run could not be saved.'
+                               WHERE id = ? AND status = 'running'""", [self._now(), run_id])
+                return
+            except Exception:  # noqa: BLE001 - try again once the other write is done
+                time.sleep(0.2)
 
     def _loop(self, con, case_id, price, conn, stop, state, save, finish) -> None:
         tenant = json.loads(con.execute("SELECT case_key FROM cases WHERE id = ?", [case_id]).fetchone()[0])[0]

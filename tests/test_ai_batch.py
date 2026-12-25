@@ -312,10 +312,64 @@ def test_two_lookups_at_once_keep_to_a_sources_pacing(tmp_path, http_factory):
     from pti import db, enrich, sources
     src = replace(next(s for s in sources.SOURCES if s.min_interval), min_interval=0.2)
     e = enrich.Enricher(db.connect(tmp_path / "pace.duckdb"), http_factory=http_factory)
-    threads = [threading.Thread(target=e._wait_turn, args=(src,)) for _ in range(3)]
+    threads = [threading.Thread(target=e.wait_turn, args=(src,)) for _ in range(3)]
     began = time.monotonic()
     for t in threads:
         t.start()
     for t in threads:
         t.join()
     assert time.monotonic() - began >= 0.4
+
+
+def test_a_case_with_new_logs_is_not_accepted_together(client, model):
+    configure(client)
+    a, b = some_cases(client, 2)
+    model.script = [proposal(**FP)] * 2
+    start_batch(client, [a, b])
+    finished(client)
+    upload(client, to_csv([replace(e, threat="generic:site-0.test", file_name="site-0.test")
+                           for e in malware_dns(user="corp\\user0", day=9)]))
+    found = {p["case_id"]: p for p in proposals(client)}
+    assert (found[a]["accept_together"], found[b]["accept_together"]) == (False, True)
+    out = accept(client, [found[a]["id"], found[b]["id"]])
+    assert out["accepted"] == [found[b]["id"]] and "New logs" in out["skipped"][0]["reason"]
+    assert status(client, a) == "new"
+
+
+def test_a_case_that_looks_like_a_confirmed_threat_now_is_not_accepted_together(client, model):
+    configure(client)
+    a, b = some_cases(client, 2, same=True)
+    model.script = [proposal(**FP)]
+    start_batch(client, [a])
+    finished(client)
+    assert proposals(client)[0]["accept_together"] is True
+    client.post(f"/api/cases/{b}/status", json={"status": "tp_resolved", "note": "Infected."})
+    assert proposals(client)[0]["accept_together"] is False
+
+
+def test_an_older_proposal_is_not_accepted_once_there_is_a_newer_one(client, model):
+    configure(client)
+    a = some_cases(client, 1)[0]
+    model.script = [proposal(**FP)]
+    start_batch(client, [a])
+    finished(client)
+    old = proposals(client)[0]["id"]
+    model.script = [proposal(verdict="tp_resolved")]
+    new = start(client, a).json()["id"]
+    until(lambda: client.get(f"/api/ai/runs/{new}").json()["status"] == "done")
+    out = accept(client, [old])
+    assert out["accepted"] == [] and "newer" in out["skipped"][0]["reason"]
+    assert status(client, a) == "new"
+
+
+def test_a_run_whose_end_cannot_be_saved_fails_and_frees_its_place(client, model, monkeypatch):
+    from pti import ai
+    configure(client)
+    ids = some_cases(client, 3)
+
+    def broken(*_args):
+        raise RuntimeError("write conflict")
+    monkeypatch.setattr(ai, "cost", broken)  # every save of a run raises
+    start_batch(client, ids)
+    b = finished(client)
+    assert b["failed"] == 3 and "could not be saved" in b["problems"][0]["reason"]

@@ -63,7 +63,7 @@ function SpendBar({u, label}: {u: AiMonthUsage; label: string}) {
 }
 
 /** The case panel tab, top to bottom: start a run, the case's runs, the selected run. */
-export function AiTab({c, onRunning, onCaseChanged}: {c: CaseDetail; onRunning?: (running: boolean, count: number) => void;
+export function AiTab({c, startRun, onRunning, onCaseChanged}: {c: CaseDetail; startRun?: number; onRunning?: (running: boolean, count: number) => void;
   onCaseChanged?: () => void}) {
   const [settings, setSettings] = useState<AiSettings | null>(null);
   const [model, setModel] = useState<string | null>(null);
@@ -74,7 +74,7 @@ export function AiTab({c, onRunning, onCaseChanged}: {c: CaseDetail; onRunning?:
   const [busy, setBusy] = useState(false);
   const [usage, setUsage] = useState<AiMonthUsage | null>(null);
   const loadUsage = () => api.aiUsage().then(setUsage).catch(() => {});
-  const loadRuns = () => api.aiRuns(c.id).then(rs => { setRuns(rs); setSel(s => s ?? rs[0]?.id ?? null); return rs; });
+  const loadRuns = () => api.aiRuns(c.id).then(rs => { setRuns(rs); setSel(s => s ?? rs.find(r => r.id === startRun)?.id ?? rs[0]?.id ?? null); return rs; });
   useEffect(() => {
     api.aiSettings().then(s => { setSettings(s); setModel(m => m ?? s.models[0]?.name ?? null); }).catch(e => setErr(String(e.message ?? e)));
     setSel(null); setRun(null); loadRuns().catch(e => setErr(String(e.message ?? e)));

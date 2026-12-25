@@ -140,6 +140,7 @@ export function Queue({tenant, find = ''}: {tenant: string; find?: string}) {
   const [rev, setRev] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [openRun, setOpenRun] = useState<number | undefined>();
   const [aiOnly, setAiOnly] = useState(false);  // the cases with an AI proposal to decide on
   const [asking, setAsking] = useState(false);
   const [batch, setBatch] = useState<AiBatch | null>(null);
@@ -186,7 +187,7 @@ export function Queue({tenant, find = ''}: {tenant: string; find?: string}) {
     setAiOnly(on);
     if (on) { setTier('all'); setStatus('open'); setOnlyLike(null); }
   };
-  const closeCase = () => { setOpen(null); reload(); };  // a run started inside may have ended with a proposal
+  const closeCase = () => { setOpen(null); setOpenRun(undefined); reload(); };  // a run started inside may have ended with a proposal
   const dismiss = (id: number) => { localStorage.setItem(`pti.ai-batch-seen.${tenant}`, String(id)); setDismissed(id); };
   return (
     <VStack gap={4}>
@@ -238,7 +239,7 @@ export function Queue({tenant, find = ''}: {tenant: string; find?: string}) {
       {asking && <BatchDialog ids={[...picked]} onClose={() => setAsking(false)}
         onStarted={b => { setAsking(false); setPicked(new Set()); setBatch(b); }} />}
       {!groups ? <Spinner /> : aiOnly ? (
-        <Proposals groups={groups} pending={pending} onOpen={setOpen} onDecided={reload} />
+        <Proposals groups={groups} pending={pending} onOpen={(id, run) => { setOpenRun(run); setOpen(id); }} onDecided={reload} />
       ) : groups.length === 0 ? (
         <EmptyState title="No cases" description="Try another priority, status or search term." />
       ) : (
@@ -295,7 +296,7 @@ export function Queue({tenant, find = ''}: {tenant: string; find?: string}) {
         </>
       )}
       <Drawer isOpen={!!open} onOpenChange={o => !o && closeCase()} label="Case details" width={900} padding={6}>
-        {open && <CasePanel id={open} onChanged={reload} startTab={aiOnly ? 'ai' : 'case'} />}
+        {open && <CasePanel id={open} onChanged={reload} run={openRun} />}
       </Drawer>
     </VStack>
   );

@@ -305,11 +305,11 @@ class Enricher:
                                                 f"({self._quota(src.name, share)}); the rest waits for tomorrow")
                     continue
                 if throttle and src.min_interval:
-                    self._wait_turn(src)
+                    self.wait_turn(src)
                 self._last_call[src.name] = time.monotonic()
                 self._lookup(con, src, ioc["type"], ioc["value"], key, skip, errors)
 
-    def _wait_turn(self, src: Source) -> None:
+    def wait_turn(self, src: Source) -> None:
         """Wait until the source may be asked again; callers at the same time (two AI runs) go one after the other."""
         with self._lock:
             turn = self._pace.setdefault(src.name, threading.Lock())
