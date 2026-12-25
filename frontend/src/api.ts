@@ -207,6 +207,10 @@ async function send<T>(method: string, path: string, body: unknown): Promise<T> 
   return res.json();
 }
 
+/** Months a tenant's raw logs are kept; 0 keeps everything. `deletes`: logs each period would delete now. */
+export type RetentionSettings = {periods: number[]; default: number;
+  tenants: {tenant: string; months: number; logs: number; oldest: string | null; newest: string | null; deletes: Record<string, number>}[]};
+
 export type DocPage = {slug: string; title: string; summary: string};
 export type DocContent = {slug: string; title: string; markdown: string};
 
@@ -242,6 +246,9 @@ export const api = {
   enrichSettings: () => get<EnrichSettings>('settings/enrichment'),
   saveEnrichSettings: (body: {keys?: Record<string, string>; internal_suffixes?: string[]; customer_networks?: string[]; auto_enrich?: boolean; tls?: {mode: TlsMode; ca_bundle?: string | null}}) =>
     send<EnrichSettings>('PUT', 'settings/enrichment', body),
+  retention: () => get<RetentionSettings>('settings/retention'),
+  saveRetention: (periods: Record<string, number>, confirm_delete: boolean) =>
+    send<RetentionSettings>('PUT', 'settings/retention', {periods, confirm_delete}),
   pseudonymSecret: () => get<{secret: string}>('settings/pseudonymization'),
   setPseudonymSecret: (secret: string) => send<{secret: string}>('PUT', 'settings/pseudonymization', {secret}),
   generatePseudonymSecret: () => post<{secret: string}>('settings/pseudonymization/generate', {}),

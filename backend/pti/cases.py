@@ -175,7 +175,7 @@ def rebuild(con: duckdb.DuckDBPyConnection, tenant: str, now: datetime | None = 
                    list(DISTINCT action) FILTER (WHERE coalesce(action, '') <> '') AS acts,
                    bool_or(subtype = ?) AS malware
             FROM g GROUP BY ALL)
-        -- purged logs still count towards the case history (retention keeps 3 months of raw logs)
+        -- purged logs still count towards the case history (see retention.py)
         SELECT l.entity, l.category, l.threat, l.inbound, l.n + coalesce(p.logs, 0), l.days,
                least(l.first_ts, coalesce(p.first_ts, l.first_ts)), l.last_ts, l.sevs, l.acts, l.malware
         FROM live l LEFT JOIN purged p USING (tenant, entity, category, threat)

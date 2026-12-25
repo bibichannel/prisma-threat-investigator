@@ -20,7 +20,7 @@ gateway ([AI investigation](#docs/ai-investigation)).
 
 | Data | Kept |
 | --- | --- |
-| Raw logs | 92 days back from the **newest log of each tenant** |
+| Raw logs | 92 days (3 months) back from the **newest log of each tenant**, or 6, 12 or 24 months or everything, set per tenant in Settings → Raw log retention |
 | Cases, statuses, verdicts, notes, history | For good |
 | Allowlist rules, saved tenants, settings | For good |
 | Enrichment answers | 7 days (cache) |
@@ -28,6 +28,10 @@ gateway ([AI investigation](#docs/ai-investigation)).
 The window is measured from the data, not the clock, so re-opening an old export for a review does not empty it.
 When old logs are deleted, each case remembers how many logs it had and when it started, so its log count and first
 seen date stay correct.
+
+A shorter period deletes the older logs as soon as you save it. A longer one only keeps logs from then on: deleted logs
+do not come back, and importing their file again skips them, because the case has already counted them. So choose a
+longer period **before** the import that would push old logs out.
 
 What is worked out from the raw logs covers only the months still kept: the evidence of a case, the logs in [Search](#docs/pages/search),
 the month comparison on Insights, policy gaps and reports. Create and download a month's report before its logs are deleted.

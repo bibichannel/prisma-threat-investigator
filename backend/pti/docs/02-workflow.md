@@ -11,7 +11,7 @@ Export the month's threat logs for one tenant from Strata Logging Service as CSV
 On every import the tool:
 
 1. Reads the file, skipping rows it already has (re-importing the same file is safe).
-2. Deletes raw logs older than the 3-month window (see [Data and privacy](#docs/data)).
+2. Deletes raw logs older than the tenant's retention period, 3 months by default (see [Data and privacy](#docs/data)).
 3. Decodes packet captures and indexes their payloads for search.
 4. Rebuilds every case of the tenant: grouping, tier, score, linked escalation (see
    [How logs become cases](#docs/triage-rules)). Case ids, statuses and verdicts are kept.
@@ -51,7 +51,7 @@ create an **allowlist rule** from it instead of closing it every month.
 ## 4. Hunt and check
 
 Use [Search](#search) for any indicator from a ticket, a threat-intel feed or a colleague: IP, domain, URL, hash,
-user, threat name or case id, across cases and raw logs (including packet payloads) of the last 3 months.
+user, threat name or case id, across cases and raw logs (including packet payloads) still kept.
 
 ## 5. Compare with earlier months
 

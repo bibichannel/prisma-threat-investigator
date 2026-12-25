@@ -73,6 +73,9 @@ def test_tls_verification_setting_is_documented(client):
 
 def test_retention_window_is_documented(client):
     assert f"{retention.KEEP_DAYS} days" in all_docs(client)
+    text = page(client, "data")
+    for months in retention.DAYS:
+        assert str(months) in text.split("| Raw logs |")[1].split("\n")[0]
 
 
 def test_links_between_pages_point_at_existing_pages(client):
@@ -182,4 +185,4 @@ def test_documented_limits_of_search_and_insights_after_retention(client):
     months = [m["month"] for m in client.get(
         "/api/months", params={"tenant": "tenant-a", "month": "2026-11", "months": 12}).json()["months"]]
     assert months == ["2026-08", "2026-09", "2026-10", "2026-11"]      # June and July are gone
-    assert f"it covers only the {retention.KEEP_DAYS} days still kept" in text
+    assert f"it covers only the logs still kept: {retention.KEEP_DAYS} days unless Settings says longer" in text

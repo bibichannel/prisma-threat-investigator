@@ -17,6 +17,7 @@ import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {AllowlistSettings} from './Allowlist';
 import {AiSettingsCard} from './Ai';
+import {RetentionCard} from './Retention';
 import {api, type EnrichSettings, type EnrichStatus, type TlsMode} from './api';
 import {PageHeader} from './ui';
 
@@ -101,6 +102,7 @@ export function Settings({tenant}: {tenant: string | null}) {
             onChange={v => save({auto_enrich: v}, v ? 'Automatic enrichment on' : 'Automatic enrichment off')} />
         </VStack>
       </Card>
+      <RetentionCard onMessage={setMsg} />
       <PseudonymSecretCard onMessage={setMsg} />
       <Card>
         <VStack gap={3}>
