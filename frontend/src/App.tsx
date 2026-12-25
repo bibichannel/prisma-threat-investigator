@@ -7,6 +7,7 @@ import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Button} from '@astryxdesign/core/Button';
 import {ArrowUpTrayIcon, BookOpenIcon, ChartBarIcon, Cog6ToothIcon, DocumentTextIcon, HomeIcon, QueueListIcon, MagnifyingGlassIcon} from '@heroicons/react/24/outline';
 import {api, type DocPage, type TenantInfo} from './api';
+import {AppearanceSwitch, type Appearance} from './Appearance';
 import {Docs, docsHref, parseDocsRoute} from './Docs';
 import {Imports, Overview, Queue} from './pages';
 import {Search} from './Search';
@@ -16,7 +17,7 @@ import {Settings} from './Settings';
 
 const pageFromHash = () => window.location.hash.replace(/^#/, '') || 'overview';
 
-export function App() {
+export function App({appearance, onAppearance}: {appearance: Appearance; onAppearance: (a: Appearance) => void}) {
   const [page, setPage] = useState(pageFromHash());
   const [tenants, setTenants] = useState<TenantInfo[]>([]);
   const [docPages, setDocPages] = useState<DocPage[]>([]);
@@ -41,6 +42,7 @@ export function App() {
 
   const nav = (
     <SideNav header={<SideNavHeading heading="Threat Investigator" subheading="Prisma Access" />}
+      footer={<AppearanceSwitch value={appearance} onChange={onAppearance} />}
       topContent={tenants.length > 0 ? (
         <Selector label="Tenant" value={tenant} onChange={setTenant} options={tenants.map(t => t.tenant)} />
       ) : undefined}>
