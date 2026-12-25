@@ -417,7 +417,7 @@ def get_case(con, case_id: str) -> dict | None:
 
 
 RELATED_IOCS = 20
-RELATED_LIMIT = 20
+RELATED_TOP = 20  # how many related cases the topology and the AI investigation use; the case lists all of them
 
 
 SAME_THREAT = "same threat"
@@ -441,6 +441,7 @@ def ioc_match(kind: str, value: str) -> tuple[str, list] | None:
 def related_cases(con, case_id: str, tenant: str, iocs: list[dict], threat: str | None = None) -> list[dict]:
     """Other cases of the tenant that share signals with this one: its IOCs and its threat signature.
 
+    All of them are returned, so open cases stay reachable for a bulk status change however many are closed.
     Cases sharing more signals come first; `shared` lists them ("same threat" for the signature). `actions` (the
     firewall actions of the case) is not a signal: nearly every case shares one, so it only filters a bulk tick."""
     parts, params = [], []
@@ -463,7 +464,7 @@ def related_cases(con, case_id: str, tenant: str, iocs: list[dict], threat: str 
           ON c.tenant = ? AND c.entity = h.entity AND c.category = h.category AND c.threat = h.threat
         WHERE c.id <> ?
         GROUP BY c.id, c.entity, c.threat, c.tier, c.status, c.actions, c.score
-        ORDER BY count(DISTINCT h.ioc) DESC, c.score DESC, c.id LIMIT {RELATED_LIMIT}
+        ORDER BY count(DISTINCT h.ioc) DESC, c.score DESC, c.id
     """, [tenant, *params, tenant, case_id]).fetchall()
     return [{"id": i, "entity": e, "threat": t, "tier": tier, "status": st,
              "actions": acts.split(",") if acts else [], "shared": shared}

@@ -59,3 +59,18 @@ def test_related_cases_list_their_firewall_actions(client):
     cases = {c["entity"]: c["id"] for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()}
     related = client.get(f"/api/cases/{cases['corp\\bob']}").json()["related"]
     assert related[0]["actions"] == ["alert", "sinkhole"]
+
+
+def test_open_related_cases_stay_reachable_after_a_bulk_close(client):
+    users = [f"corp\\user{i:02d}" for i in range(46)]
+    upload(client, to_csv([e for u in users for e in malware_dns(user=u, n=1)]))
+    first, *_, last = [c["id"] for c in client.get("/api/cases", params={"tenant": "tenant-a"}).json()]
+    related = client.get(f"/api/cases/{first}").json()["related"]
+    assert len(related) == 45
+    closed = {r["id"] for r in related[:20]}
+    assert last not in closed
+    assert client.post("/api/cases/status", json={"ids": sorted(closed), "status": "tp_resolved"}).json() == {"updated": 20}
+    for case_id in (first, last):  # the case itself, and another open case of the same threat
+        related = client.get(f"/api/cases/{case_id}").json()["related"]
+        assert {r["id"] for r in related if r["status"] == "tp_resolved"} == closed
+        assert len([r for r in related if r["status"] == "new"]) == 25

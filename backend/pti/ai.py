@@ -750,7 +750,7 @@ class CaseTools:
         for su, du, sa, da, rule, loc in rows:
             p.learn(su, "user"); p.learn(du, "user"); p.learn(sa, "ip"); p.learn(da, "ip")
             p.learn(rule, "rule"); p.learn(loc, "location")
-        for r in c["related"]:
+        for r in c["related"][:cases.RELATED_TOP]:
             p.learn(r["entity"], "entity")
 
     def call(self, name: str, args: dict):
@@ -831,7 +831,7 @@ class CaseTools:
     def t_related_cases(self):
         related = [{"id": r["id"], "entity": r["entity"], "threat": r["threat"], "tier": r["tier"],
                     "status": r["status"], "shared": r["shared"], "latest_note": self._latest_note(r["id"])}
-                   for r in self.case["related"]]
+                   for r in self.case["related"][:cases.RELATED_TOP]]
         return {"related": related, "looks_like": self.case["lookalike"]}
 
     def t_past_verdicts(self):

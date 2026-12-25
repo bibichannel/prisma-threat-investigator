@@ -1,12 +1,13 @@
 """Related cases as a topology: this case and its related cases, the threats they are about, and the indicators they
 share, with what the firewall did to the traffic (let through, sinkholed, blocked).
 
-Built from a case's details (`cases.get_case`), so it covers the same related cases and indicators as the list.
+Built from a case's details (`cases.get_case`), so it covers the first `RELATED_TOP` cases of the related list, whatever
+their status: a closed case that let a shared indicator through still matters.
 """
 from __future__ import annotations
 
 from . import enrich
-from .cases import GROUPED_LOGS, SAME_THREAT, ioc_match
+from .cases import GROUPED_LOGS, RELATED_TOP, SAME_THREAT, ioc_match
 from .flow import ALLOWED
 
 OUTCOMES = ("allowed", "sinkhole", "blocked")
@@ -17,12 +18,13 @@ JOIN_CASES = ("JOIN cases c ON c.tenant = g.tenant AND c.entity = g.entity AND c
 
 
 def build(con, case: dict) -> dict:
-    members = [case["id"], *(r["id"] for r in case["related"])]
+    related = case["related"][:RELATED_TOP]
+    members = [case["id"], *(r["id"] for r in related)]
     in_ids = ", ".join("?" * len(members))
     info = {row[0]: row for row in con.execute(f"""
         SELECT id, entity, tier, status, inbound, threat, category, mitre, mitre_name FROM cases
         WHERE id IN ({in_ids})""", members).fetchall()}
-    shared = {v for r in case["related"] for v in r["shared"] if v != SAME_THREAT}
+    shared = {v for r in related for v in r["shared"] if v != SAME_THREAT}
     iocs = [dict(i) for i in case["iocs"] if i["value"] in shared and ioc_match(i["type"], i["value"])]
     enrich.attach(con, iocs)
 
