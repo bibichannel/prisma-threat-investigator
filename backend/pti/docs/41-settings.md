@@ -33,6 +33,12 @@ skipped and rows older than the logs kept for the tenant.
 - **Background run**: progress and errors of the automatic enrichment, and a button to start it now.
 - **Allowlist** rules of the tenant, with the option to remove them. See [Allowlist](#docs/closing/allowlist).
 
+## Light and dark
+
+The three buttons at the bottom of the side menu set the appearance of the tool: **System** (default) follows the light
+or dark setting of the computer, **Light** and **Dark** keep one. The choice is saved in this browser, not in the
+database, so another browser or computer has its own.
+
 ## AI gateway
 
 What to fill in on the **AI investigation** card:

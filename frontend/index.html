@@ -1,4 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Prisma Threat Investigator</title></head>
+<title>Prisma Threat Investigator</title>
+<script>/* Set the chosen appearance before the first paint, so the page does not flash the other one (Appearance.tsx). */
+const a = localStorage.getItem('pti.appearance'); if (a === 'light' || a === 'dark') document.documentElement.dataset.theme = a;</script></head>
 <body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
