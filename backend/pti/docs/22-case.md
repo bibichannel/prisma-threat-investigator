@@ -10,6 +10,9 @@ indicator (see [Follow-up actions](#docs/closing/follow-up-actions)); MITRE tech
 **traffic flow** diagram; indicators with enrichment verdicts and lookup links (VirusTotal, AbuseIPDB...); a
 suggested playbook; related cases; decoded packet captures; and the newest 200 evidence logs.
 
+"Enrich now" and "Refresh (ignore cache)" look up the indicators in the threat-intel sources: see
+[Look up one case](#docs/enrichment/look-up-one-case).
+
 The **AI investigation** tab lets an AI agent read the case and propose a verdict: see
 [Investigate with AI](#docs/ai-investigation). **Allowlist…** opens the allowlist editor from the case: see
 [Allowlist](#docs/closing/allowlist).

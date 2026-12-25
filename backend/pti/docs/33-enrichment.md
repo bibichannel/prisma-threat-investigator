@@ -30,7 +30,7 @@ verdict across sources.
 
 - **Automatically after each import** (if turned on in Settings): the indicators of **P1 and P2** cases only. P3
   cases are noise by definition and would waste quota.
-- **On demand** from any case, including P3, with "Refresh (ignore cache)" to skip the cache.
+- **On demand** from any case, including P3: see [Look up one case](#docs/enrichment/look-up-one-case).
 
 The background run handles up to 300 indicators, in this order: P1 before P2, allowed before blocked traffic, then
 hashes, URLs, domains, IPs (most specific first). Indicators that already have a fresh answer from every background
@@ -40,6 +40,22 @@ were never checked. A run starts after an import or from Settings, not by itself
 **GreyNoise is on demand only.** Its free tier allows 25 lookups a day, too few for a background run: a handful of
 IPs would get an answer and the rest would not. When a case deserves it, open the case and press "Enrich now"; an AI
 run on the case asks it too. No GreyNoise line on an indicator means it was not asked, not that the IP is clean.
+
+## Look up one case
+
+Two buttons above the indicators of a case look them up at once:
+
+| Button | What it asks |
+| --- | --- |
+| **Enrich now** | Every source you can use, GreyNoise included, but only for answers that are missing, failed or older than 7 days. |
+| **Refresh (ignore cache)** | Every source you can use, again, even when the answer is recent. It uses more quota. |
+
+For example, the background run got answers for an IP from VirusTotal and AbuseIPDB, but AlienVault OTX was rate
+limited. "Enrich now" then asks only OTX and GreyNoise; "Refresh" asks all of them again.
+
+Both look up the 50 busiest indicators of the case. They do not wait between calls as the background run does, so on a
+case with many indicators a source can answer "rate limited" (VirusTotal allows 4 lookups a minute, GreyNoise 25 a day).
+Press "Enrich now" again later: it asks only for what is still missing.
 
 ## Quotas and cache
 
