@@ -103,7 +103,8 @@ A new user or host is a new case, even for a threat you already closed. When an 
 case it looks like, and one click closes it with the same verdict. The note names
 that case, the signals they share and this case's own logs and actions, then repeats your reason. A reasoning written
 by the AI is not repeated, since it tells the other case's story: the note says that this case was not investigated by
-itself and where the reasoning is. Nothing
+itself and where the reasoning is. When the closest match was itself closed as a look-alike, the tool
+shows the original case it refers to, so you always land on the case that holds the reason. Nothing
 is closed until you click. One shared signal (often just the signature) is not enough. To close such cases on every
 import without a click, create an allowlist rule instead.
 
