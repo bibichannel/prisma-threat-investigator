@@ -38,5 +38,6 @@ How the month compares with earlier ones is on Insights, not here.
   the banner names the closed case and closes this one in one click. A red banner counts the open cases that look
   like a confirmed threat (*TP resolved*); they are raised to P1 (except traffic from the internet that was always blocked)
   and can only be opened, not closed in one click.
-- Tick cases or whole groups to set their status in one go.
+- Tick cases or whole groups to set their status in one go, or to have the AI investigate them. **AI proposals** lists
+  the cases whose proposal waits for you: see [Several cases at once](#docs/ai-investigation/several-cases-at-once).
 - Click a case to open it: see [Investigate a case](#docs/case).

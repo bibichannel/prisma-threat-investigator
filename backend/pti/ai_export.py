@@ -117,7 +117,8 @@ def _run(p: Pseudonymizer, case: dict | None, tenant: str | None, run: dict, sen
 def export_lines(con, now: datetime, month: str | None = None, model: str | None = None) -> Iterator[str]:
     """The export file, line by line. `month` is YYYY-MM in local time (None: every month); raises
     ai.InvalidSetting for a bad month."""
-    where, params, start, end = [], [], None, None
+    # a run of a batch that waits or never started is no run yet
+    where, params, start, end = ["started_at IS NOT NULL"], [], None, None
     if month:
         start, end = ai.month_range(month)
         where.append("started_at >= ? AND started_at < ?"); params += [start, end]

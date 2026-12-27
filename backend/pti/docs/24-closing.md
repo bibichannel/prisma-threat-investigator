@@ -100,7 +100,10 @@ the block was recommended (after the newest log seen at the TP verdict, or when 
 A new user or host is a new case, even for a threat you already closed. When an open case shares two or more signals
 (the threat signature, an IP, a domain, a URL domain or a file hash) with a case closed as *False positive* or
 *Benign*, it is a **look-alike**: the queue says how many there are and can show only them, each one names the closed
-case it looks like, and one click closes it with the same verdict and the note "Same as CASE-…: <its note>". Nothing
+case it looks like, and one click closes it with the same verdict. The note names
+that case, the signals they share and this case's own logs and actions, then repeats your reason. A reasoning written
+by the AI is not repeated, since it tells the other case's story: the note says that this case was not investigated by
+itself and where the reasoning is. Nothing
 is closed until you click. One shared signal (often just the signature) is not enough. To close such cases on every
 import without a click, create an allowlist rule instead.
 

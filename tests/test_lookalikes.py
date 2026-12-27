@@ -28,7 +28,9 @@ def test_new_case_sharing_signals_with_a_false_positive_is_suggested(client):
     amy = case_ids(client)["corp\\amy"]
     assert lookalikes(client) == [{"case_id": amy, "like": {
         "id": bob, "status": "false_positive", "kind": "not_a_threat", "note": "Known-good CDN, ticket SEC-1",
-        "shared": ["evil-cdn.test", "same threat"]}}]
+        "shared": ["evil-cdn.test", "same threat"],
+        "close_note": f"Same as {bob}, shares evil-cdn.test, same threat. This case: 3 logs (sinkhole). "
+                      "Reason: Known-good CDN, ticket SEC-1"}}]
     assert client.get(f"/api/cases/{amy}").json()["lookalike"]["id"] == bob
 
 
@@ -99,3 +101,16 @@ def test_a_blocked_scan_like_a_confirmed_threat_keeps_its_tier(client):
     assert (after["tier"], after["reason"]) == (before["tier"], before["reason"]) and after["tier"] != "P1"
     let_through = client.get(f"/api/cases/{ids[through]}").json()
     assert let_through["tier"] == "P1" and "a confirmed threat" in let_through["reason"]
+
+
+def test_a_case_closed_like_a_lookalike_is_not_quoted_and_the_original_is_preferred(client):
+    upload(client, to_csv([e for u in ("bob", "amy", "cy") for e in malware_dns(user=f"corp\\{u}")]))
+    ids = case_ids(client)
+    close(client, ids["corp\\bob"])
+    note = {x["case_id"]: x["like"]["close_note"] for x in lookalikes(client)}[ids["corp\\amy"]]
+    close(client, ids["corp\\amy"], note=note)                               # the later verdict
+    like = lookalikes(client)[0]["like"]
+    assert like["id"] == ids["corp\\bob"] and "Reason: Known-good CDN" in like["close_note"]
+    close(client, ids["corp\\bob"], status="risk_accepted", note="Only this host")
+    like = lookalikes(client)[0]["like"]                                     # only the look-alike is left
+    assert like["id"] == ids["corp\\amy"] and like["close_note"].count("Same as") == 1
