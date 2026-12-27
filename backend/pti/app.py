@@ -28,6 +28,17 @@ from . import ai, ai_batch, ai_export, allowlist, cases, db, docs, enrich, follo
 from . import months as months_view
 
 
+class UiFiles(StaticFiles):
+    """The built UI. The browser checks the page on every load, so a new build shows up at once; the files in assets/
+    have a content hash in their name and need no check."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if Path(path).parts[:1] != ("assets",):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 class StatusChange(BaseModel):
     status: str | None = None
     note: str | None = None
@@ -728,6 +739,6 @@ def create_app(db_path: Path | str, http_factory: Callable[[ssl.SSLContext | boo
         return stats.tenants(con.cursor())
 
     if STATIC.is_dir():
-        app.mount("/", StaticFiles(directory=STATIC, html=True), name="ui")
+        app.mount("/", UiFiles(directory=STATIC, html=True), name="ui")
 
     return app
