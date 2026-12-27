@@ -28,7 +28,7 @@ def test_new_case_sharing_signals_with_a_false_positive_is_suggested(client):
     amy = case_ids(client)["corp\\amy"]
     assert lookalikes(client) == [{"case_id": amy, "like": {
         "id": bob, "status": "false_positive", "kind": "not_a_threat", "note": "Known-good CDN, ticket SEC-1",
-        "shared": ["evil-cdn.test", "same threat"],
+        "shared": ["evil-cdn.test", "same threat"], "via": None,
         "close_note": f"Same as {bob}, shares evil-cdn.test, same threat. This case: 3 logs (sinkhole). "
                       "Reason: Known-good CDN, ticket SEC-1"}}]
     assert client.get(f"/api/cases/{amy}").json()["lookalike"]["id"] == bob
@@ -114,3 +114,69 @@ def test_a_case_closed_like_a_lookalike_is_not_quoted_and_the_original_is_prefer
     close(client, ids["corp\\bob"], status="risk_accepted", note="Only this host")
     like = lookalikes(client)[0]["like"]                                     # only the look-alike is left
     assert like["id"] == ids["corp\\amy"] and like["close_note"].count("Same as") == 1
+
+
+def closed_like(client, case_id):
+    """Close an open case the way the look-alike button does."""
+    like = next(x["like"] for x in lookalikes(client) if x["case_id"] == case_id)
+    close(client, case_id, status=like["status"], note=like["close_note"])
+    return like
+
+
+def three_alike(b_and_c, a_too=()):
+    """Cases A (amy), B (bob) and C (cy) of one threat. B and C also share the domains `b_and_c`."""
+    events = []
+    for user, more in (("amy", a_too), ("bob", b_and_c), ("cy", b_and_c)):
+        own = malware_dns(user=f"corp\\{user}")
+        events += own + [replace(own[0], file_name=d) for d in more]
+    return to_csv(events)
+
+
+def test_a_third_case_refers_to_the_original_even_when_it_is_closer_to_the_second(client):
+    upload(client, three_alike(["one.test", "two.test"]))
+    ids = case_ids(client)
+    a, b, c = (ids[f"corp\\{u}"] for u in ("amy", "bob", "cy"))
+    close(client, a)
+    assert closed_like(client, b)["id"] == a
+    like = closed_like(client, c)                      # shares four signals with B, two with A
+    assert like["id"] == a and like["note"] == "Known-good CDN, ticket SEC-1"
+    assert like["shared"] == ["evil-cdn.test", "same threat"]
+    assert like["via"] is None and like["close_note"].startswith(f"Same as {a}, shares evil-cdn.test, same threat. ")
+
+
+def test_a_case_linked_only_through_a_lookalike_still_names_the_original(client):
+    own = malware_dns(user="corp\\amy")
+    other = [replace(e, threat="generic:other.test", file_name="other.test") for e in malware_dns(user="corp\\cy")]
+    more = [replace(own[0], file_name="second.test"), replace(own[0], file_name="third.test")]
+    link = [replace(e, user="corp\\bob") for e in own + more]                 # like amy, and like cy by two domains
+    upload(client, to_csv(own + link + other + [replace(e, user="corp\\cy", threat="generic:other.test") for e in more]))
+    ids = case_ids(client)
+    a, b, c = (ids[f"corp\\{u}"] for u in ("amy", "bob", "cy"))
+    close(client, a)
+    assert [x["case_id"] for x in lookalikes(client)] == [b]
+    closed_like(client, b)
+    like = closed_like(client, c)
+    assert (like["id"], like["via"], like["shared"]) == (a, b, ["second.test", "third.test"])
+    assert f"Same as {a}, shares second.test, third.test with {b}, which was closed like it." in like["close_note"]
+    assert like["close_note"].endswith("Reason: Known-good CDN, ticket SEC-1")
+
+
+def test_chains_written_before_are_followed_and_a_later_comment_does_not_break_them(client):
+    upload(client, three_alike(["one.test"]))
+    ids = case_ids(client)
+    a, b, c = (ids[f"corp\\{u}"] for u in ("amy", "bob", "cy"))
+    close(client, a)
+    close(client, b, note=f"Same as {a}: Known-good CDN, ticket SEC-1")       # the note as it used to be
+    client.post(f"/api/cases/{b}/status", json={"note": "Told the user."})
+    assert lookalikes(client)[0]["like"]["id"] == a
+
+
+def test_the_original_is_not_named_once_its_verdict_differs(client):
+    upload(client, three_alike(["one.test"]))
+    ids = case_ids(client)
+    a, b = ids["corp\\amy"], ids["corp\\bob"]
+    close(client, a)
+    closed_like(client, b)
+    close(client, a, status="risk_accepted", note="Only this host")
+    like = next(x["like"] for x in lookalikes(client) if x["case_id"] == ids["corp\\cy"])
+    assert like["id"] == b and like["via"] is None

@@ -144,7 +144,7 @@ function LookalikeBanner({caseId, raised, like, onOpen, onSaved}: {caseId: strin
   const verdict = STATUS[like.status].label;
   if (like.kind === 'threat') return (
     <Banner status="error" collapsible={false} title={`Looks like ${like.id}, a confirmed threat (${verdict})`}
-      description={<>Shares {like.shared.join(', ')}. {raised
+      description={<>Shares {like.shared.join(', ')}{like.via && ` with ${like.via}, which was closed like it`}. {raised
         ? 'This may be the same threat on another user or host, so the case is raised to P1: check the host now.'
         : 'The firewall blocked all of this traffic from the internet, so the case keeps its own priority.'}{like.note && <> Note on {like.id}: “{like.note}”</>}</>}
       endContent={<Button variant="ghost" size="sm" label={`Open ${like.id}`} onClick={() => onOpen(like.id)} />} />
@@ -156,7 +156,7 @@ function LookalikeBanner({caseId, raised, like, onOpen, onSaved}: {caseId: strin
   };
   return (
     <Banner status="info" collapsible={false} title={`Looks like ${like.id}, closed as ${verdict}`}
-      description={<>Shares {like.shared.join(', ')}.{like.note && <> Its note: “{like.note}”</>}
+      description={<>Shares {like.shared.join(', ')}{like.via && ` with ${like.via}, which was closed like it`}.{like.note && <> Its note: “{like.note}”</>}
         {' '}This case gets a note of its own that refers to {like.id}.{err && <> Could not update the case: {err}</>}</>}
       endContent={<HStack gap={1}>
         <Button variant="ghost" size="sm" label={`Open ${like.id}`} onClick={() => onOpen(like.id)} />

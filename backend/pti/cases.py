@@ -502,18 +502,19 @@ cs AS (
 )"""
 
 
-SAME_AS = "Same as CASE-"  # how the note of a case closed as a look-alike starts
+SAME_AS = re.compile(r"Same as (CASE-\d+)")  # how the note of a case closed as a look-alike starts
 
 
-def close_note(done_id: str, note: str | None, ai_run: int | None, shared: list[str], logs: int, actions: str) -> str:
+def close_note(like: dict, ai_run: int | None, logs: int, actions: str) -> str:
     """The note of a case closed because it looks like another one: what the two share, and this case's own traffic.
     The analyst's reason is repeated (it holds for both). An AI reasoning is not: it tells the other case's story, with
     its user, times and counts, so the note points there instead."""
-    head = (f"Same as {done_id}, shares {', '.join(shared)}. This case: {logs} log{'' if logs == 1 else 's'} "
+    shares = f"shares {', '.join(like['shared'])}" + (f" with {like['via']}, which was closed like it" if like["via"] else "")
+    head = (f"Same as {like['id']}, {shares}. This case: {logs} log{'' if logs == 1 else 's'} "
             f"({', '.join(a for a in (actions or '').split(',') if a)}).")
-    if note and ai_run is None and not note.startswith(SAME_AS):
-        return f"{head} Reason: {note}"
-    return f"{head} Not investigated by itself, the reasoning is in {done_id}."
+    if like["note"] and ai_run is None and not SAME_AS.match(like["note"]):
+        return f"{head} Reason: {like['note']}"
+    return f"{head} Not investigated by itself, the reasoning is in {like['id']}."
 
 
 def lookalikes(con, tenant: str, case_id: str | None = None) -> dict[str, dict]:
@@ -522,8 +523,10 @@ def lookalikes(con, tenant: str, case_id: str | None = None) -> dict[str, dict]:
     Signals are as for related cases: the threat signature and the indicators in the logs (attacking IP of inbound
     traffic, destination IP of other non-DNS traffic, queried domain, URL domain, file hash). One shared signal (often
     just the signature) is not enough. Returns, per open case id, the closed case it looks like: a confirmed threat
-    first, then the one sharing most signals, then one with a reason of its own rather than closed as a look-alike
-    itself, then the latest verdict; {"id", "status", "kind", "note", "shared", "close_note"}."""
+    first, then the one sharing most signals, then the latest verdict. When that one was itself closed as a look-alike,
+    the original it refers to stands in for it, so the analyst always gets the case that holds the reason.
+    {"id", "status", "kind", "note", "shared", "via", "close_note"}: `via` is the look-alike in between when the open
+    case does not share two signals with the original itself (`shared` is then what it shares with that one)."""
     templates = list(LOOKALIKE_KINDS)
     only = "AND o.id = ?" if case_id else ""
     rows = con.execute(f"""
@@ -535,22 +538,48 @@ def lookalikes(con, tenant: str, case_id: str | None = None) -> dict[str, dict]:
               AND d.status IN ({', '.join('?' * len(templates))}) {only}
             GROUP BY ALL HAVING count(DISTINCT o.k) >= ?
         )
-        SELECT p.open_id, p.done_id, p.status, p.shared,
-               n.note, n.ai_run, o.log_count, o.actions,
+        SELECT p.open_id, p.done_id, p.status, p.shared, o.log_count, o.actions,
                (SELECT max(e.id) FROM case_events e WHERE e.case_id = p.done_id) AS latest
         FROM pairs p JOIN cases o ON o.id = p.open_id
-        LEFT JOIN (SELECT case_id, note, ai_run FROM case_events WHERE note IS NOT NULL
-                   QUALIFY row_number() OVER (PARTITION BY case_id ORDER BY id DESC) = 1) n ON n.case_id = p.done_id
-        ORDER BY p.open_id, p.status = 'tp_resolved' DESC, len(p.shared) DESC,
-                 coalesce(starts_with(n.note, '{SAME_AS}'), false), latest DESC NULLS LAST, p.done_id
+        ORDER BY p.open_id, p.status = 'tp_resolved' DESC, len(p.shared) DESC, latest DESC NULLS LAST, p.done_id
     """, [tenant, SAME_THREAT, SAME_THREAT, tenant, *verdicts.OPEN, *templates, *([case_id] if case_id else []),
           LOOKALIKE_MIN_SIGNALS]).fetchall()
+    if not rows:
+        return {}
+    # per closed case: its verdict, its latest note, and the note given with the verdict (a later comment on a case
+    # closed as a look-alike does not make it an original)
+    closed = {cid: rest for cid, *rest in con.execute(f"""
+        SELECT c.id, c.status, arg_max(e.note, e.id) FILTER (WHERE e.note IS NOT NULL),
+               max_by(coalesce(e.ai_run, 0), e.id) FILTER (WHERE e.note IS NOT NULL),
+               max_by(coalesce(e.note, ''), e.id) FILTER (WHERE e.status IS NOT NULL)
+        FROM cases c LEFT JOIN case_events e ON e.case_id = c.id
+        WHERE c.tenant = ? AND c.status IN ({', '.join('?' * len(templates))}) GROUP BY ALL
+    """, [tenant, *templates]).fetchall()}
+    shared_with = {(open_id, done_id): shared for open_id, done_id, _, shared, *_ in rows}
     out: dict[str, dict] = {}
-    for open_id, done_id, status, shared, note, ai_run, logs, actions, _ in rows:
-        out.setdefault(open_id, {"id": done_id, "status": status, "kind": LOOKALIKE_KINDS[status], "note": note,
-                                 "shared": shared, "close_note": None if LOOKALIKE_KINDS[status] == "threat"
-                                 else close_note(done_id, note, ai_run, shared, logs, actions)})
+    for open_id, done_id, status, shared, logs, actions, _ in rows:
+        if open_id in out:
+            continue
+        origin = _original(closed, done_id)
+        direct = shared_with.get((open_id, origin))
+        _, note, ai_run, _ = closed[origin]
+        like = {"id": origin, "status": status, "kind": LOOKALIKE_KINDS[status], "note": note,
+                "shared": direct or shared, "via": None if direct else done_id}
+        like["close_note"] = None if like["kind"] == "threat" else close_note(like, ai_run or None, logs, actions)
+        out[open_id] = like
     return out
+
+
+def _original(closed: dict, case_id: str) -> str:
+    """The case a chain of look-alikes started from, as far as the verdicts along it still agree."""
+    seen = {case_id}
+    while True:
+        status, _, _, given = closed[case_id]
+        ref = SAME_AS.match(given or "")
+        if not ref or ref[1] in seen or ref[1] not in closed or closed[ref[1]][0] != status:
+            return case_id
+        case_id = ref[1]
+        seen.add(case_id)
 
 
 def near_identical(con, tenant: str, case_ids: list[str]) -> dict[str, set[str]]:

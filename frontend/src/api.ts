@@ -11,6 +11,8 @@ export type Case = {
 /** A closed case that an open case shares two or more signals with: false positive or benign ("not_a_threat",
  * offered as a one-click close) or a resolved true positive ("threat", flagged and raised to P1). */
 export type Lookalike = {id: string; status: Status; kind: 'not_a_threat' | 'threat'; note: string | null; shared: string[];
+  /** The look-alike in between, when the case shares its signals with that one and not with `id` itself. */
+  via: string | null;
   /** The note to close the open case with; null for a threat. */
   close_note: string | null};
 export type Status = 'new' | 'investigating' | 'tp_resolved' | 'benign' | 'false_positive' | 'risk_accepted';
